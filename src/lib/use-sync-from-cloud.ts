@@ -3,7 +3,6 @@ import { useAuth } from "@/lib/store";
 import { syncAllTables, syncSummary, SYNC_INTERVAL } from "@/lib/sync-engine";
 import { invalidateCache } from "@/lib/db";
 import { drainOfflineQueue, getOfflineQueueCount } from "@/lib/offline-queue";
-import { syncOfflinePayments } from "@/lib/offline-sync";
 import { toast } from "sonner";
 
 /**
@@ -33,11 +32,6 @@ export function useSyncFromCloud() {
       console.error("[OfflineQueue] replay failed:", e);
     }
 
-    try {
-      await syncOfflinePayments();
-    } catch (e) {
-      console.error("[OfflinePayments] replay failed:", e);
-    }
   }, []);
 
   const runSync = useCallback(async () => {

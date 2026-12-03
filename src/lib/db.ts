@@ -228,6 +228,7 @@ async function fetchAllInner() {
       paymentMethod: (r as any).payment_method ?? "cash",
       accountId: (r as any).account_id ?? null,
       referenceNumber: (r as any).reference_number ?? null,
+      voided: Boolean((r as any).voided),
     })),
     expenses: (e.data ?? []).map((r: TableRow<"expenses">) => ({
       id: r.id, amount: Number(r.amount) / 100, category: r.category as ExpenseCategory,
@@ -337,6 +338,7 @@ async function fetchAllInner() {
       amount: Number(r.amount) / 100, type: r.type as "receipt" | "payment",
       paymentMethod: r.payment_method, description: r.description,
       voucherDate: r.voucher_date, createdAt: r.created_at, partyName: r.party_name, partyPhone: r.party_phone,
+      paymentId: (r as any).payment_id ?? null,
     })),
     carriers: (sc.data ?? []).map((r: CarrierRow) => ({
       id: r.id, name: r.name, contactPerson: r.contact_person, phone: r.phone,
@@ -1106,6 +1108,54 @@ export const db = {
     } as Invoice));
     return { rows, total: count ?? rows.length };
   },
+  async listPaymentVouchersPage(
+    page: number,
+    pageSize: number,
+    filters: { search?: string; type?: "all" | "receipt" | "payment"; dateFrom?: string; dateTo?: string } = {},
+  ): Promise<{ rows: PaymentVoucher[]; total: number }> {
+    const from = Math.max(0, page - 1) * pageSize;
+    const to = from + pageSize - 1;
+    let query: any = supabase
+      .from("payment_vouchers")
+      .select("*", { count: "exact" })
+      .order("voucher_date", { ascending: false })
+      .order("created_at", { ascending: false });
+    if (filters.type && filters.type !== "all") query = query.eq("type", filters.type);
+    if (filters.dateFrom) query = query.gte("voucher_date", filters.dateFrom);
+    if (filters.dateTo) query = query.lte("voucher_date", filters.dateTo);
+
+    const search = filters.search?.trim().replace(/[,%()]/g, " ");
+    if (search) {
+      const [customersResult, suppliersResult] = await Promise.all([
+        supabase.from("customers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
+        supabase.from("suppliers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
+      ]);
+      if (customersResult.error) throw customersResult.error;
+      if (suppliersResult.error) throw suppliersResult.error;
+      const customerIds = ((customersResult.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+      const supplierIds = ((suppliersResult.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+      const parts = [`description.ilike.%${search}%`];
+      if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
+      if (supplierIds.length) parts.push(`supplier_id.in.(${supplierIds.join(",")})`);
+      query = query.or(parts.join(","));
+    }
+
+    const { data, count, error } = await query.range(from, to);
+    if (error) throw error;
+    const rows = ((data ?? []) as Array<any>).map((row) => ({
+      id: row.id,
+      customerId: row.customer_id,
+      supplierId: row.supplier_id,
+      amount: Number(row.amount ?? 0) / 100,
+      type: row.type as "receipt" | "payment",
+      paymentMethod: row.payment_method,
+      description: row.description,
+      voucherDate: row.voucher_date,
+      createdAt: row.created_at,
+      paymentId: row.payment_id ?? null,
+    })) as PaymentVoucher[];
+    return { rows, total: count ?? rows.length };
+  },
   async addInvoiceItem(invoiceId: string, item: { name: string; cost: number; price: number; quantity?: number; discountPct?: number; taxPct?: number; serialNumbers?: string[]; stockId?: string | null }) {
     const current = cache.invoiceItems.filter((row) => row.invoiceId === invoiceId).map((row) => ({
       name: row.name, cost: row.cost, price: row.price, quantity: row.quantity,
@@ -1222,13 +1272,31 @@ export const db = {
   },
 
   async addPaymentVoucher(v: Omit<PaymentVoucher, "id" | "createdAt">) {
-    const user_id = await uid();
-    const { error } = await supabase.from("payment_vouchers").insert({
+    let user_id: string;
+    try {
+      user_id = await uid();
+    } catch {
+      const { data } = await supabase.auth.getSession();
+      user_id = data.session?.user?.id ?? "";
+      if (!user_id) throw new Error("Not authenticated");
+    }
+    const id = crypto.randomUUID();
+    const row = {
+      id,
       user_id, customer_id: v.customerId, supplier_id: v.supplierId,
       amount: (v.amount ?? 0) * 100, type: v.type, payment_method: v.paymentMethod,
-      description: v.description, voucher_date: v.voucherDate
-    });
-    if (error) throw error;
+      description: v.description, voucher_date: v.voucherDate,
+      payment_id: v.paymentId ?? null,
+    };
+    try {
+      const { error } = await supabase.from("payment_vouchers").insert(row as never);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      const { enqueueOffline } = await import("./offline-queue");
+      enqueueOffline({ tableName: "payment_vouchers", operation: "upsert", payload: row, onConflict: "id" });
+      return;
+    }
     await fetchAll();
   },
   async removePaymentVoucher(id: string) {
@@ -1291,16 +1359,30 @@ export const db = {
     await fetchAll();
   },
   async updatePayment(id: string, amount: number) {
-    const { error } = await supabase.rpc("update_invoice_payment", { p_payment_id: id, p_amount: (amount ?? 0) * 100 });
-    if (error) throw error;
+    const rpcArgs = { p_payment_id: id, p_amount: (amount ?? 0) * 100 };
+    try {
+      const { error } = await supabase.rpc("update_invoice_payment", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("update_invoice_payment", rpcArgs);
+      return;
+    }
     await fetchAll();
   },
   async removePayment(id: string) {
-    const { error } = await supabase.rpc("delete_invoice_payment", { p_payment_id: id });
-    if (error) throw error;
+    const rpcArgs = { p_payment_id: id, p_reason: "إلغاء دفعة من سجل العميل" };
+    try {
+      const { error } = await supabase.rpc("void_invoice_payment", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("void_invoice_payment", rpcArgs);
+      return;
+    }
     await fetchAll();
   },
-  async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null }) {
+  async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null }): Promise<string> {
     const rpcArgs = {
       p_invoice_id: invoiceId,
       p_amount: (amount ?? 0) * 100,
@@ -1315,9 +1397,10 @@ export const db = {
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
       await enqueueFinancialRpc("record_invoice_payment", rpcArgs);
-      return;
+      return rpcArgs.p_payment_id;
     }
     await fetchAll();
+    return rpcArgs.p_payment_id;
   },
   async addExpense(exp: Omit<Expense, "id" | "createdAt">): Promise<string | undefined> {
     let user_id: string;

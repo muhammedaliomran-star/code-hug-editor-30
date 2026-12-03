@@ -98,7 +98,19 @@ export function QuickPayCustomerDialog({
         if (target) {
           const invRem = Math.max(0, target.total - target.paid);
           const payAmt = Math.min(remainingToAllocate, invRem);
-          await db.recordPayment(target.id, payAmt);
+          const paymentId = await db.recordPayment(target.id, payAmt, {
+            paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
+          });
+          await db.addPaymentVoucher({
+            customerId: customer.id,
+            supplierId: null,
+            amount: payAmt,
+            type: "receipt",
+            paymentMethod: paymentMethod === "cash" ? "نقدي" : paymentMethod === "vodafone" ? "فودافون كاش" : paymentMethod === "instapay" ? "إنستاباي" : "تحويل بنكي",
+            description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
+            voucherDate: new Date().toISOString().slice(0, 10),
+            paymentId,
+          });
         }
       } else if (openInvoices.length > 0) {
         // Auto distribute across oldest unpaid invoices
@@ -107,31 +119,23 @@ export function QuickPayCustomerDialog({
           const invRem = Math.max(0, inv.total - inv.paid);
           if (invRem > 0) {
             const payAmt = Math.min(remainingToAllocate, invRem);
-            await db.recordPayment(inv.id, payAmt);
+            const paymentId = await db.recordPayment(inv.id, payAmt, {
+              paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
+            });
+            await db.addPaymentVoucher({
+              customerId: customer.id,
+              supplierId: null,
+              amount: payAmt,
+              type: "receipt",
+              paymentMethod: paymentMethod === "cash" ? "نقدي" : paymentMethod === "vodafone" ? "فودافون كاش" : paymentMethod === "instapay" ? "إنستاباي" : "تحويل بنكي",
+              description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
+              voucherDate: new Date().toISOString().slice(0, 10),
+              paymentId,
+            });
             remainingToAllocate -= payAmt;
           }
         }
       }
-
-      // Record a voucher or note if needed
-      await db.addPaymentVoucher({
-        customerId: customer.id,
-        supplierId: null,
-        amount: numAmount,
-        type: "receipt",
-        paymentMethod:
-          paymentMethod === "cash"
-            ? "نقدي"
-            : paymentMethod === "vodafone"
-              ? "فودافون كاش"
-              : paymentMethod === "instapay"
-                ? "إنستاباي"
-                : "تحويل بنكي",
-        partyName: customer.name,
-        partyPhone: customer.phone,
-        description: notes || `تحصيل دفعة نقدية - كود العميل ${getCustomerCode(customer)}`,
-        voucherDate: new Date().toISOString().slice(0, 10),
-      });
 
       toast.success(`تم تسجيل دفعة بقيمة ${fmt(numAmount)} ج.م بنجاح`);
 

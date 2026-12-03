@@ -19,7 +19,7 @@ export function DeleteTimelineEntry({ kind, id }: { kind: "invoice" | "payment";
     try {
       if (kind === "invoice") await db.removeInvoice(id);
       else await db.removePayment(id);
-      toast.success("تم الحذف وتحديث الرصيد");
+      toast.success(kind === "payment" ? "تم إلغاء الدفعة وتحديث الرصيد" : "تم الحذف وتحديث الرصيد");
     } catch (e: any) {
       toast.error(e.message || "تعذّر الحذف");
     }
@@ -40,7 +40,7 @@ export function DeleteTimelineEntry({ kind, id }: { kind: "invoice" | "payment";
         <AlertDialogHeader>
           <AlertDialogTitle className="text-right">هل أنت متأكد؟</AlertDialogTitle>
           <AlertDialogDescription className="text-right">
-            سيتم تحديث إجمالي مديونية العميل بناءً على هذا الحذف. لا يمكن التراجع.
+            سيتم إلغاء الدفعة والحفاظ على سجلها، مع تحديث إجمالي مديونية العميل.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -49,7 +49,7 @@ export function DeleteTimelineEntry({ kind, id }: { kind: "invoice" | "payment";
             onClick={onConfirm}
             className="bg-danger text-danger-foreground hover:bg-danger/90"
           >
-            حذف
+            إلغاء الدفعة
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

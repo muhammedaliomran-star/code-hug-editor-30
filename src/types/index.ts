@@ -81,6 +81,7 @@ export interface PaymentVoucher {
   partyName?: string;
   partyPhone?: string;
   createdAt: string;
+  paymentId?: string | null;
 }
 
 export interface Customer {
@@ -155,6 +156,7 @@ export interface Payment {
   paymentMethod?: string;
   accountId?: string | null;
   referenceNumber?: string | null;
+  voided?: boolean;
 }
 
 export interface InvoiceItem {

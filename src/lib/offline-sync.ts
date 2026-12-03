@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { drainOfflineQueue } from "@/lib/offline-queue";
+import { enqueueOffline, drainOfflineQueue, getOfflineQueue as getUnifiedQueue } from "@/lib/offline-queue";
 import { toast } from "sonner";
 
 export interface PendingOfflinePayment {
@@ -12,23 +11,23 @@ export interface PendingOfflinePayment {
   customerName?: string;
 }
 
-const OFFLINE_QUEUE_KEY = "sejelly_offline_payments_queue";
-
 export function getOfflineQueue(): PendingOfflinePayment[] {
-  try {
-    const data = localStorage.getItem(OFFLINE_QUEUE_KEY);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
+  return getUnifiedQueue()
+    .filter((item) => item.operation === "rpc" && (item.payload as any)?.name === "record_invoice_payment")
+    .map((item) => {
+      const args = ((item.payload as any)?.args ?? {}) as Record<string, any>;
+      return {
+        id: String(args.p_payment_id ?? item.id),
+        invoiceId: String(args.p_invoice_id ?? ""),
+        amount: Number(args.p_amount ?? 0) / 100,
+        paidAt: String(args.p_paid_at ?? item.createdAt),
+        createdAt: item.createdAt,
+      };
+    });
 }
 
 export function saveOfflineQueue(queue: PendingOfflinePayment[]) {
-  try {
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
-  } catch {
-    // LocalStorage full or blocked
-  }
+  void queue;
 }
 
 /**
@@ -40,7 +39,6 @@ export function enqueueOfflinePayment(payment: {
   paidAt?: string;
   customerName?: string;
 }): PendingOfflinePayment {
-  const queue = getOfflineQueue();
   const newPayment: PendingOfflinePayment = {
     id: crypto.randomUUID(),
     invoiceId: payment.invoiceId,
@@ -50,8 +48,19 @@ export function enqueueOfflinePayment(payment: {
     customerName: payment.customerName,
   };
 
-  queue.push(newPayment);
-  saveOfflineQueue(queue);
+  enqueueOffline({
+    tableName: "__rpc__",
+    operation: "rpc",
+    payload: {
+      name: "record_invoice_payment",
+      args: {
+        p_invoice_id: payment.invoiceId,
+        p_amount: Math.round(payment.amount * 100),
+        p_payment_id: newPayment.id,
+        p_paid_at: newPayment.paidAt,
+      },
+    },
+  });
   return newPayment;
 }
 
@@ -59,30 +68,7 @@ export function enqueueOfflinePayment(payment: {
  * مزامنة الدفعات العالقة عند عودة الاتصال
  */
 export async function syncOfflinePayments(onSynced?: (count: number) => void): Promise<number> {
-  const queue = getOfflineQueue();
-  if (queue.length === 0) return 0;
-
-  let successCount = 0;
-  const remainingQueue: PendingOfflinePayment[] = [];
-
-  for (const item of queue) {
-    try {
-      const { error: payErr } = await supabase.rpc("record_invoice_payment", {
-        p_invoice_id: item.invoiceId,
-        p_amount: item.amount,
-        p_payment_id: item.id,
-        p_paid_at: item.paidAt,
-      });
-      if (payErr) throw payErr;
-
-      successCount++;
-    } catch {
-      // إذا فشلت واحدة نحتفظ بها في الطابور
-      remainingQueue.push(item);
-    }
-  }
-
-  saveOfflineQueue(remainingQueue);
+  const successCount = await drainOfflineQueue();
 
   if (successCount > 0) {
     toast.success(`النت رجع وتمت مزامنة ${successCount} دفعة مسجلة أوفلاين بنجاح ✓`);
@@ -99,11 +85,11 @@ export function useNetworkStatus() {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
-  const [pendingCount, setPendingCount] = useState<number>(() => getOfflineQueue().length);
+  const [pendingCount, setPendingCount] = useState<number>(() => getUnifiedQueue().length);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   const refreshPendingCount = useCallback(() => {
-    setPendingCount(getOfflineQueue().length);
+    setPendingCount(getUnifiedQueue().length);
   }, []);
 
   const triggerSync = useCallback(async () => {

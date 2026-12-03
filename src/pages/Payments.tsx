@@ -3,7 +3,7 @@ import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
 import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff } from "lucide-react";
-import { useDB, PaymentVoucher } from "@/lib/store";
+import { db, useDB, PaymentVoucher } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
@@ -42,6 +42,10 @@ export default function PaymentsPage() {
     to: format(endOfMonth(new Date()), "yyyy-MM-dd")
   });
   const [voucherDate, setVoucherDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [page, setPage] = useState(1);
+  const [serverVouchers, setServerVouchers] = useState<PaymentVoucher[] | null>(null);
+  const [serverTotal, setServerTotal] = useState(0);
+  const PAGE_SIZE = 25;
 
   useEffect(() => {
     const create = new URLSearchParams(location.search).get("create");
@@ -74,10 +78,40 @@ export default function PaymentsPage() {
 
 
   const stats = useMemo(() => {
-    const receipts = paymentVouchers.filter(v => v.type === "receipt").reduce((s, v) => s + v.amount, 0);
-    const payments = paymentVouchers.filter(v => v.type === "payment").reduce((s, v) => s + v.amount, 0);
+    const from = dateFilter.from ? new Date(`${dateFilter.from}T00:00:00`) : null;
+    const to = dateFilter.to ? new Date(`${dateFilter.to}T23:59:59.999`) : null;
+    const inRange = paymentVouchers.filter((v) => {
+      const date = new Date(v.voucherDate);
+      return (!from || date >= from) && (!to || date <= to) && (typeFilter === "all" || v.type === typeFilter);
+    });
+    const receipts = inRange.filter(v => v.type === "receipt").reduce((s, v) => s + v.amount, 0);
+    const payments = inRange.filter(v => v.type === "payment").reduce((s, v) => s + v.amount, 0);
     return { receipts, payments, balance: receipts - payments };
-  }, [paymentVouchers]);
+  }, [paymentVouchers, dateFilter, typeFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, typeFilter, dateFilter.from, dateFilter.to]);
+
+  useEffect(() => {
+    let cancelled = false;
+    db.listPaymentVouchersPage(page, PAGE_SIZE, {
+      search,
+      type: typeFilter,
+      dateFrom: dateFilter.from,
+      dateTo: dateFilter.to,
+    }).then((result) => {
+      if (cancelled) return;
+      setServerVouchers(result.rows);
+      setServerTotal(result.total);
+    }).catch(() => {
+      if (!cancelled) setServerVouchers(null);
+    });
+    return () => { cancelled = true; };
+  }, [page, search, typeFilter, dateFilter.from, dateFilter.to]);
+
+  const displayVouchers = serverVouchers ?? filteredVouchers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil((serverVouchers ? serverTotal : filteredVouchers.length) / PAGE_SIZE));
 
   if (loading) return <PageLoadingSkeleton type="table" />;
 
@@ -206,13 +240,13 @@ export default function PaymentsPage() {
 
           {/* Vouchers List */}
           <div className="flex flex-col gap-3">
-            {filteredVouchers.length === 0 ? (
+            {displayVouchers.length === 0 ? (
               <EmptyState
                 icon={Banknote}
                 title="لا توجد سندات دفع مطابقة."
                 hint="سجّل أول سند قبض أو صرف لبدء تتبع الحركة المالية."
               />
-            ) : filteredVouchers.map((voucher, idx) => {
+            ) : displayVouchers.map((voucher, idx) => {
               const customer = customers.find(c => c.id === voucher.customerId);
               const supplier = suppliers.find(s => s.id === voucher.supplierId);
               const partyName = customer?.name || supplier?.name || "جهة غير محددة";
@@ -291,9 +325,16 @@ export default function PaymentsPage() {
               );
             })}
 
-            {filteredVouchers.length === 0 && !loading && (
+            {displayVouchers.length === 0 && !loading && (
               <div className="py-20 text-center text-muted-foreground rounded-2xl border border-dashed border-foreground/10 bg-card/50 italic">
                 {search || typeFilter !== "all" ? "لا توجد نتائج مطابقة للبحث" : "لا توجد سندات مسجلة حالياً"}
+              </div>
+            )}
+            {pageCount > 1 && (
+              <div className="flex items-center justify-center gap-3 pt-4">
+                <Button variant="outline" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>السابق</Button>
+                <span className="text-sm font-bold text-muted-foreground">صفحة {page} من {pageCount}</span>
+                <Button variant="outline" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>التالي</Button>
               </div>
             )}
           </div>

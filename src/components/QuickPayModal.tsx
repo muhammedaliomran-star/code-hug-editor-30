@@ -1,6 +1,5 @@
 import { useState, useMemo } from "react";
 import { useDB, db, fmt, customerBalance } from "@/lib/store";
-import { enqueueOfflinePayment } from "@/lib/offline-sync";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,18 +59,10 @@ export function QuickPayModal({ open, onOpenChange, defaultCustomerId }: QuickPa
 
     setIsProcessing(true);
     try {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        // تسجيل أوفلاين
-        enqueueOfflinePayment({
-          invoiceId: activeInvoice.id,
-          amount: amountToPay,
-          customerName: selectedCustomer?.name,
-        });
-        toast.success(`تم حفظ الدفعة (${fmt(amountToPay)} ج.م) محلياً — سيتم المزامنة عند عودة النت ✓`);
-      } else {
-        await db.recordPayment(activeInvoice.id, amountToPay);
-        toast.success(`تم تحصيل ${fmt(amountToPay)} ج.م بنجاح ✓`);
-      }
+      await db.recordPayment(activeInvoice.id, Math.min(amountToPay, remainingInvoice));
+      toast.success(typeof navigator !== "undefined" && !navigator.onLine
+        ? `تم حفظ الدفعة (${fmt(amountToPay)} ج.م) محلياً — سيتم المزامنة عند عودة النت ✓`
+        : `تم تحصيل ${fmt(amountToPay)} ج.م بنجاح ✓`);
       onOpenChange(false);
       setCustomAmount("");
       setSelectedCustomerId("");

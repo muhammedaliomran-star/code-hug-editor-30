@@ -103,6 +103,32 @@ describe.skipIf(!ready)("sales integrity against Supabase", () => {
     const payments = await client.from("payments").select("id").eq("id", paymentId);
     if (payments.error) throw payments.error;
     expect(payments.data).toHaveLength(1);
+
+    const treasury = await client
+      .from("treasury_transactions")
+      .select("id,amount,reference_number")
+      .eq("id", paymentId)
+      .eq("reference_number", `invoice-payment:${paymentId}`);
+    if (treasury.error) throw treasury.error;
+    expect(treasury.data).toHaveLength(1);
+    expect(Number(treasury.data[0].amount)).toBe(10);
+
+    const voided = await client.rpc("void_invoice_payment" as never, {
+      p_payment_id: paymentId,
+      p_reason: "integration-test",
+    } as never);
+    if (voided.error) throw voided.error;
+
+    const paymentAfterVoid = await client.from("payments").select("voided").eq("id", paymentId).single();
+    if (paymentAfterVoid.error) throw paymentAfterVoid.error;
+    expect(paymentAfterVoid.data.voided).toBe(true);
+
+    const treasuryAfterVoid = await client
+      .from("treasury_transactions")
+      .select("id")
+      .eq("id", paymentId);
+    if (treasuryAfterVoid.error) throw treasuryAfterVoid.error;
+    expect(treasuryAfterVoid.data).toHaveLength(0);
     await cleanup(invoiceId);
   });
 

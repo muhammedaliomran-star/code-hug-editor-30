@@ -39,6 +39,8 @@ const CONFLICT_TARGETS: Record<string, string> = {
 const ALLOWED_OFFLINE_RPCS = new Set([
   "create_sale_with_workflow_v3",
   "record_invoice_payment",
+  "update_invoice_payment",
+  "void_invoice_payment",
   "create_sale_return_with_refund",
   "update_sale_invoice_workflow",
   "create_sales_draft",
