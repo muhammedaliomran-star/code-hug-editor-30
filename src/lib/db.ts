@@ -756,7 +756,7 @@ export const db = {
     expiresAt?: string | null;
   }): Promise<{ id: string; draftNumber: number }> {
     const id = input.id ?? crypto.randomUUID();
-    const { data, error } = await (supabase.rpc as any)("create_sales_draft", {
+    const rpcArgs = {
       p_draft_id: id,
       p_customer_id: input.customerId ?? null,
       p_total: input.total * 100,
@@ -779,15 +779,31 @@ export const db = {
       p_deposit_account_id: input.depositAccountId ?? null,
       p_deposit_reference: input.depositReference ?? null,
       p_expires_at: input.expiresAt ?? null,
-    });
-    if (error) throw error;
+    };
+    let data: any;
+    try {
+      const result = await (supabase.rpc as any)("create_sales_draft", rpcArgs);
+      if (result.error) throw result.error;
+      data = result.data;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("create_sales_draft", rpcArgs);
+      return { id, draftNumber: 0 };
+    }
     await fetchAll();
     const result = data as { id: string; draft_number: number };
     return { id: result.id, draftNumber: Number(result.draft_number) };
   },
   async cancelSalesDraft(id: string, refund = true) {
-    const { error } = await (supabase.rpc as any)("cancel_sales_draft", { p_draft_id: id, p_refund: refund });
-    if (error) throw error;
+    const rpcArgs = { p_draft_id: id, p_refund: refund };
+    try {
+      const { error } = await (supabase.rpc as any)("cancel_sales_draft", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("cancel_sales_draft", rpcArgs);
+      return;
+    }
     await fetchAll();
   },
   async expireSalesDrafts() {
@@ -820,7 +836,7 @@ export const db = {
     source?: string | null;
     externalOrderNumber?: string | null;
   }) {
-    const { data, error } = await (supabase.rpc as any)("convert_sales_draft", {
+    const rpcArgs = {
       p_draft_id: id,
       p_invoice_id: input.invoiceId,
       p_down_payment: input.downPayment * 100,
@@ -844,10 +860,17 @@ export const db = {
       p_cashier_id: input.cashierId ?? null,
       p_source: input.source ?? "pos",
       p_external_order_number: input.externalOrderNumber ?? null,
-    });
-    if (error) throw error;
-    await fetchAll();
-    return data as string;
+    };
+    try {
+      const { data, error } = await (supabase.rpc as any)("convert_sales_draft", rpcArgs);
+      if (error) throw error;
+      await fetchAll();
+      return data as string;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("convert_sales_draft", rpcArgs);
+      return input.invoiceId;
+    }
   },
   async revertInvoiceToSalesDraft(invoiceId: string) {
     const draftId = crypto.randomUUID();
@@ -980,16 +1003,70 @@ export const db = {
       remainingTotal: money("remaining_total"),
     };
   },
-  async listInvoicesPage(page: number, pageSize: number): Promise<{ rows: Invoice[]; total: number }> {
+  async listInvoicesPage(
+    page: number,
+    pageSize: number,
+    filters: {
+      search?: string;
+      tab?: "active" | "overdue" | "settled" | "cancelled" | "archived" | "deleted" | "all";
+      dateFrom?: string | null;
+      dateTo?: string | null;
+      customerId?: string | null;
+      paymentFilter?: "all" | "cash" | "installments";
+      paymentStatus?: "all" | "paid" | "partial" | "overdue" | "unpaid";
+      branchId?: string | null;
+    } = {},
+  ): Promise<{ rows: Invoice[]; total: number }> {
     const from = Math.max(0, page - 1) * pageSize;
     const to = from + pageSize - 1;
-    const { data, count, error } = await supabase
+    const tab = filters.tab ?? "active";
+    let query: any = supabase
       .from("invoices")
       .select("*", { count: "exact" })
-      .eq("deleted", false)
-      .neq("status", "cancelled")
-      .order("created_at", { ascending: false })
-      .range(from, to);
+      .order("created_at", { ascending: false });
+
+    if (tab === "deleted") query = query.eq("deleted", true);
+    else if (tab === "archived") query = query.eq("archived", true).eq("deleted", false);
+    else if (tab === "cancelled") query = query.eq("deleted", false).eq("status", "cancelled");
+    else {
+      query = query.eq("deleted", false).neq("status", "cancelled");
+      if (tab !== "all") query = query.eq("archived", false);
+      if (tab === "settled") query = query.eq("status", "paid");
+      if (tab === "active") query = query.neq("status", "paid");
+      if (tab === "overdue") {
+        query = query.neq("status", "paid").lt("first_due_date", new Date().toISOString().slice(0, 10));
+      }
+    }
+
+    if (filters.customerId && filters.customerId !== "all") query = query.eq("customer_id", filters.customerId);
+    if (filters.branchId && filters.branchId !== "all") query = query.eq("branch_id", filters.branchId);
+    if (filters.dateFrom) query = query.gte("created_at", `${filters.dateFrom}T00:00:00`);
+    if (filters.dateTo) query = query.lt("created_at", `${filters.dateTo}T23:59:59.999`);
+
+    if (filters.paymentFilter === "installments") query = query.gt("monthly_installment", 0);
+    if (filters.paymentFilter === "cash") query = query.lte("monthly_installment", 0).eq("status", "paid");
+    if (filters.paymentStatus === "paid") query = query.eq("status", "paid");
+    if (filters.paymentStatus === "partial") query = query.gt("paid", 0).neq("status", "paid");
+    if (filters.paymentStatus === "unpaid") query = query.lte("paid", 0).neq("status", "paid");
+    if (filters.paymentStatus === "overdue") query = query.neq("status", "paid").lt("first_due_date", new Date().toISOString().slice(0, 10));
+
+    const search = filters.search?.trim().replace(/[,%()]/g, " ");
+    if (search) {
+      const customerSearch: any = supabase
+        .from("customers")
+        .select("id")
+        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
+        .limit(200);
+      const { data: matchingCustomers, error: customerError } = await customerSearch;
+      if (customerError) throw customerError;
+      const ids = ((matchingCustomers ?? []) as Array<{ id: string }>).map((row) => row.id);
+      const invoicePart = `invoice_number.ilike.%${search}%`;
+      query = ids.length > 0
+        ? query.or(`${invoicePart},customer_id.in.(${ids.join(",")})`)
+        : query.ilike("invoice_number", `%${search}%`);
+    }
+
+    const { data, count, error } = await query.range(from, to);
     if (error) throw error;
     const rows = ((data ?? []) as Array<any>).map((r) => ({
       id: r.id,

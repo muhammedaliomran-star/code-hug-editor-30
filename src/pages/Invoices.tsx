@@ -456,15 +456,7 @@ function InvoicesPage() {
       .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   }, [data, q, tab, dateFrom, dateTo, customerFilter, paymentFilter, invoicePaymentStatusFilter, branchFilter, isAllBranches, activeBranchId, mainBranchId, shopSettings.invoicePrefix]);
 
-  const serverPagingEligible = tab === "all"
-    && !q.trim()
-    && !dateFrom
-    && !dateTo
-    && customerFilter === "all"
-    && paymentFilter === "all"
-    && invoicePaymentStatusFilter === "all"
-    && branchFilter === "all"
-    && isAllBranches;
+  const serverPagingEligible = true;
   useEffect(() => {
     if (!serverPagingEligible) {
       setServerPageRows(null);
@@ -473,7 +465,20 @@ function InvoicesPage() {
     }
     let cancelled = false;
     setServerPageRows(null);
-    db.listInvoicesPage(invoicePage, INVOICE_PAGE_SIZE)
+    const toIsoDate = (value?: Date) => value ? format(value, "yyyy-MM-dd") : null;
+    const effectiveBranchId = branchFilter !== "all"
+      ? branchFilter
+      : isAllBranches ? null : (activeBranchId === "all" ? null : activeBranchId);
+    db.listInvoicesPage(invoicePage, INVOICE_PAGE_SIZE, {
+      search: q,
+      tab,
+      dateFrom: toIsoDate(dateFrom),
+      dateTo: toIsoDate(dateTo),
+      customerId: customerFilter === "all" ? null : customerFilter,
+      paymentFilter,
+      paymentStatus: invoicePaymentStatusFilter,
+      branchId: effectiveBranchId,
+    })
       .then((result) => {
         if (cancelled) return;
         setServerPageRows(result.rows);
@@ -483,7 +488,7 @@ function InvoicesPage() {
         if (!cancelled) setServerPageRows(null);
       });
     return () => { cancelled = true; };
-  }, [serverPagingEligible, invoicePage]);
+  }, [serverPagingEligible, invoicePage, q, tab, dateFrom, dateTo, customerFilter, paymentFilter, invoicePaymentStatusFilter, branchFilter, isAllBranches, activeBranchId]);
   const pagedList = serverPagingEligible && serverPageRows
     ? serverPageRows
     : list.slice((invoicePage - 1) * INVOICE_PAGE_SIZE, invoicePage * INVOICE_PAGE_SIZE);

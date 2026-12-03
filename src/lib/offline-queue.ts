@@ -41,6 +41,9 @@ const ALLOWED_OFFLINE_RPCS = new Set([
   "record_invoice_payment",
   "create_sale_return_with_refund",
   "update_sale_invoice_workflow",
+  "create_sales_draft",
+  "cancel_sales_draft",
+  "convert_sales_draft",
 ]);
 
 
@@ -100,7 +103,7 @@ export function dequeueOffline(id: string): void {
 export async function syncOfflineQueue(
   syncFn: (item: OfflineQueueItem) => Promise<void>,
 ): Promise<number> {
-  const queue = readQueue();
+  const queue = readQueue().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (queue.length === 0) return 0;
 
   let synced = 0;

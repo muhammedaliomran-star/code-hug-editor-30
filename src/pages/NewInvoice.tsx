@@ -438,7 +438,9 @@ function NewInvoicePage() {
           quantity: Math.max(1, Number(p.quantity || 1)), discountPct: Number(p.discount || 0), taxPct: Number(p.taxPct || 0), stockId: p.stockId ?? null,
         })),
       });
-      toast.success(`تم حفظ المسودة D-${String(result.draftNumber).padStart(4, "0")} وحجز الكمية مؤقتًا`);
+      toast.success(result.draftNumber > 0
+        ? `تم حفظ المسودة D-${String(result.draftNumber).padStart(4, "0")} وحجز الكمية مؤقتًا`
+        : "تم حفظ المسودة محليًا وستتم مزامنتها عند عودة الاتصال");
       reset();
     } catch (error: any) {
       toast.error(error?.message ?? "تعذر حفظ المسودة");
