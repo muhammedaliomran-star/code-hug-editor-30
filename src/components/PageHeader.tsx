@@ -9,6 +9,7 @@ export function PageHeader({
   eyebrow,
   badge,
   actionWidth,
+  className,
 }: {
   title: string;
   subtitle?: string;
@@ -17,9 +18,10 @@ export function PageHeader({
   eyebrow?: string;
   badge?: ReactNode;
   actionWidth?: string;
+  className?: string;
 }) {
   return (
-    <header className="relative mb-12 grid grid-cols-[minmax(0,1fr)] gap-6 md:mb-16 md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:justify-between">
+    <header className={cn("relative mb-12 grid grid-cols-[minmax(0,1fr)] gap-6 md:mb-16 md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:justify-between", className)}>
       {/* هالة زمردية خفيفة تحت العنوان — عمق بدون ثقل */}
       <span
         aria-hidden

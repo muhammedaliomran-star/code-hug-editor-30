@@ -236,8 +236,9 @@ export default function PaymentsPage() {
             title="الدفعات" 
             icon={<Banknote className="h-7 w-7" />} 
             subtitle="إدارة سندات القبض والصرف" 
+            className="mb-8 md:mb-10"
             action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-full bg-card/60 p-1.5 ring-1 ring-foreground/10">
               <ActionButton
                 tone={privacy ? "primary" : "surface"}
                 onClick={toggle}
@@ -248,6 +249,7 @@ export default function PaymentsPage() {
               <ActionButton onClick={() => window.print()} title="طباعة / حفظ PDF" icon={<FileText className="h-4 w-4" />} />
               <ActionButton
                 onClick={openNewVoucher}
+                className="min-h-10"
                 icon={<Plus className="h-4 w-4" />}
               >
                 إضافة سند جديد
@@ -263,8 +265,8 @@ export default function PaymentsPage() {
           </Reveal>
 
           {/* Filters Bar */}
-          <div className="sticky-search-bar flex flex-col md:flex-row gap-4 p-2">
-            <div className="relative flex-1">
+          <div className="sticky-search-bar rounded-[1.75rem] p-2">
+            <div className="relative">
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
                 placeholder="ابحث عن عميل، مورد، أو وصف..." 
@@ -273,10 +275,10 @@ export default function PaymentsPage() {
                 className="h-12 pr-11 rounded-2xl bg-background/50 border-none shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
               />
             </div>
-            <div className="flex gap-2 items-center rounded-2xl border border-foreground/10 bg-background/50 p-1.5">
-              <div className="flex items-center gap-2 px-3 border-l border-[var(--hairline)]">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-                <div className="flex items-center gap-1">
+            <div className="mt-2 grid grid-cols-1 gap-2 rounded-2xl bg-background/35 p-1.5 md:grid-cols-[auto_1fr_auto_auto] md:items-center">
+              <div className="flex min-h-11 items-center gap-2 rounded-xl px-3 ring-1 ring-foreground/5">
+                <Calendar className="h-4 w-4 shrink-0 text-primary" />
+                <div className="flex min-w-0 items-center gap-1">
                   <DatePickerField
                     value={dateFilter.from}
                     onChange={(value) => setDateFilter(prev => ({ ...prev, from: value }))}
@@ -290,17 +292,20 @@ export default function PaymentsPage() {
                   />
                 </div>
               </div>
-              <StatTabs
-                value={typeFilter}
-                onChange={setTypeFilter}
-                options={[
-                  { value: "all", label: "الكل" },
-                  { value: "receipt", label: "قبض", icon: <ArrowDownLeft className="h-3 w-3 text-success" /> },
-                  { value: "payment", label: "صرف", icon: <ArrowUpRight className="h-3 w-3 text-danger" /> },
-                ]}
-              />
+              <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-2 ring-1 ring-foreground/5">
+                <span className="flex items-center gap-1.5 px-2 text-[11px] font-bold text-muted-foreground"><Filter className="h-3.5 w-3.5 text-primary" />نوع الحركة</span>
+                <StatTabs
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                  options={[
+                    { value: "all", label: "الكل" },
+                    { value: "receipt", label: "قبض", icon: <ArrowDownLeft className="h-3 w-3 text-success" /> },
+                    { value: "payment", label: "صرف", icon: <ArrowUpRight className="h-3 w-3 text-danger" /> },
+                  ]}
+                />
+              </div>
               <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
-                <SelectTrigger className="h-9 min-w-[130px] border-none bg-transparent text-xs font-bold">
+                <SelectTrigger className="h-11 min-w-[150px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
                   <SelectValue placeholder="طريقة الدفع" />
                 </SelectTrigger>
                 <SelectContent>
@@ -313,7 +318,7 @@ export default function PaymentsPage() {
                 </SelectContent>
               </Select>
               <Select value={accountFilter} onValueChange={setAccountFilter}>
-                <SelectTrigger className="h-9 min-w-[145px] border-none bg-transparent text-xs font-bold">
+                <SelectTrigger className="h-11 min-w-[160px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
                   <SelectValue placeholder="الخزينة / الحساب" />
                 </SelectTrigger>
                 <SelectContent>
