@@ -31,7 +31,7 @@ const SYNC_TABLES: Record<string, { select: string; orderBy: string }> = {
   return_records: { select: "id,invoice_id,type,total_amount,reason,notes,created_at,updated_at", orderBy: "updated_at" },
   return_items: { select: "id,return_id,name,unit_price,quantity,created_at,updated_at", orderBy: "updated_at" },
   branches: { select: "id,name,location,phone,manager_name,is_main,created_at,updated_at", orderBy: "updated_at" },
-  payment_vouchers: { select: "id,customer_id,supplier_id,amount,type,payment_method,description,voucher_date,created_at,party_name,party_phone,updated_at", orderBy: "updated_at" },
+  payment_vouchers: { select: "id,customer_id,supplier_id,payment_id,amount,type,payment_method,account_id,voucher_number,status,voided_at,void_reason,description,voucher_date,created_at,party_name,party_phone,updated_at", orderBy: "updated_at" },
   shipping_carriers: { select: "id,name,contact_person,phone,email,base_cost,active,created_at,updated_at", orderBy: "updated_at" },
   shipping_zones: { select: "id,name,carrier_id,delivery_cost,estimated_days,created_at,updated_at", orderBy: "updated_at" },
   shipments: { select: "id,invoice_id,carrier_id,zone_id,tracking_number,status,recipient_name,recipient_phone,delivery_address,actual_delivery_date,processing_at,shipped_at,delivered_at,returned_at,status_updated_by,shipping_cost,cod_amount,collection_status,collected_at,settled_at,weight_kg,pieces,expected_delivery_date,notes,created_at,updated_at", orderBy: "updated_at" },

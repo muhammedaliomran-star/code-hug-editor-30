@@ -339,6 +339,11 @@ async function fetchAllInner() {
       paymentMethod: r.payment_method, description: r.description,
       voucherDate: r.voucher_date, createdAt: r.created_at, partyName: r.party_name, partyPhone: r.party_phone,
       paymentId: (r as any).payment_id ?? null,
+      voucherNumber: r.voucher_number == null ? null : Number(r.voucher_number),
+      accountId: r.account_id ?? null,
+      status: (r.status ?? "active") as "active" | "voided",
+      voidedAt: r.voided_at ?? null,
+      voidReason: r.void_reason ?? null,
     })),
     carriers: (sc.data ?? []).map((r: CarrierRow) => ({
       id: r.id, name: r.name, contactPerson: r.contact_person, phone: r.phone,
@@ -1111,7 +1116,7 @@ export const db = {
   async listPaymentVouchersPage(
     page: number,
     pageSize: number,
-    filters: { search?: string; type?: "all" | "receipt" | "payment"; dateFrom?: string; dateTo?: string } = {},
+    filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; dateFrom?: string; dateTo?: string } = {},
   ): Promise<{ rows: PaymentVoucher[]; total: number }> {
     const from = Math.max(0, page - 1) * pageSize;
     const to = from + pageSize - 1;
@@ -1121,6 +1126,8 @@ export const db = {
       .order("voucher_date", { ascending: false })
       .order("created_at", { ascending: false });
     if (filters.type && filters.type !== "all") query = query.eq("type", filters.type);
+    if (filters.paymentMethod && filters.paymentMethod !== "all") query = query.eq("payment_method", filters.paymentMethod);
+    if (filters.accountId && filters.accountId !== "all") query = query.eq("account_id", filters.accountId);
     if (filters.dateFrom) query = query.gte("voucher_date", filters.dateFrom);
     if (filters.dateTo) query = query.lte("voucher_date", filters.dateTo);
 
@@ -1153,6 +1160,11 @@ export const db = {
       voucherDate: row.voucher_date,
       createdAt: row.created_at,
       paymentId: row.payment_id ?? null,
+      voucherNumber: row.voucher_number == null ? null : Number(row.voucher_number),
+      accountId: row.account_id ?? null,
+      status: (row.status ?? "active") as "active" | "voided",
+      voidedAt: row.voided_at ?? null,
+      voidReason: row.void_reason ?? null,
     })) as PaymentVoucher[];
     return { rows, total: count ?? rows.length };
   },
@@ -1281,27 +1293,60 @@ export const db = {
       if (!user_id) throw new Error("Not authenticated");
     }
     const id = crypto.randomUUID();
-    const row = {
-      id,
-      user_id, customer_id: v.customerId, supplier_id: v.supplierId,
-      amount: (v.amount ?? 0) * 100, type: v.type, payment_method: v.paymentMethod,
-      description: v.description, voucher_date: v.voucherDate,
-      payment_id: v.paymentId ?? null,
+    const rpcArgs = {
+      p_voucher_id: id,
+      p_customer_id: v.customerId ?? null,
+      p_supplier_id: v.supplierId ?? null,
+      p_payment_id: v.paymentId ?? null,
+      p_amount: (v.amount ?? 0) * 100,
+      p_type: v.type,
+      p_payment_method: v.paymentMethod ?? "cash",
+      p_account_id: v.accountId ?? null,
+      p_description: v.description ?? null,
+      p_voucher_date: v.voucherDate,
     };
     try {
-      const { error } = await supabase.from("payment_vouchers").insert(row as never);
+      const { error } = await (supabase.rpc as any)("create_payment_voucher", rpcArgs);
       if (error) throw error;
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
-      const { enqueueOffline } = await import("./offline-queue");
-      enqueueOffline({ tableName: "payment_vouchers", operation: "upsert", payload: row, onConflict: "id" });
+      await enqueueFinancialRpc("create_payment_voucher", rpcArgs);
+      return;
+    }
+    await fetchAll();
+  },
+  async updatePaymentVoucher(id: string, v: Omit<PaymentVoucher, "id" | "createdAt">) {
+    const rpcArgs = {
+      p_voucher_id: id,
+      p_customer_id: v.customerId ?? null,
+      p_supplier_id: v.supplierId ?? null,
+      p_amount: (v.amount ?? 0) * 100,
+      p_type: v.type,
+      p_payment_method: v.paymentMethod ?? "cash",
+      p_account_id: v.accountId ?? null,
+      p_description: v.description ?? null,
+      p_voucher_date: v.voucherDate,
+    };
+    try {
+      const { error } = await (supabase.rpc as any)("update_payment_voucher", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("update_payment_voucher", rpcArgs);
       return;
     }
     await fetchAll();
   },
   async removePaymentVoucher(id: string) {
-    const { error } = await supabase.from("payment_vouchers").delete().eq("id", id);
-    if (error) throw error;
+    const rpcArgs = { p_voucher_id: id, p_reason: "إلغاء سند من شاشة الدفعات" };
+    try {
+      const { error } = await (supabase.rpc as any)("void_payment_voucher", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("void_payment_voucher", rpcArgs);
+      return;
+    }
     await fetchAll();
   },
   async removeInvoice(id: string) {
