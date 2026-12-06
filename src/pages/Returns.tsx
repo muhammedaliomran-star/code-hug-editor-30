@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
-import { Plus, History, TrendingUp, X, Check, Receipt, Package, Undo2, Search, Eye, EyeOff } from "lucide-react";
+import { Plus, History, TrendingUp, X, Check, Receipt, Package, Undo2, Search, Eye, EyeOff, Loader2 } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { ActionButton } from "@/components/ActionButton";
 import { motion, AnimatePresence } from "framer-motion";
@@ -60,6 +60,8 @@ function ReturnsPage() {
   const [items, setItems] = useState<Array<{ id: string; name: string; unitPrice: number; quantity: number; maxQuantity: number }>>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reasonTouched, setReasonTouched] = useState(false);
   const [returnRows, setReturnRows] = useState<Array<any>>([]);
   const [returnTotal, setReturnTotal] = useState(0);
   const [returnPage, setReturnPage] = useState(1);
@@ -110,26 +112,35 @@ function ReturnsPage() {
   const total = items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
 
   const handleAddReturn = async () => {
-    if (!sourceId || !reason.trim() || items.length === 0) {
+    setReasonTouched(true);
+    if (!sourceId || !reason.trim() || items.length === 0 || isSubmitting) {
       toast.error("اختر المستند وأضف السبب والصنف المرتجع أولاً");
       return;
     }
-    await db.addReturn({
-      invoiceId: returnType === "sale" ? sourceId : null,
-      purchaseId: returnType === "supplier" ? sourceId : null,
-      type: returnType,
-      totalAmount: total,
-      reason,
-      notes: null,
-      items
-    });
-    setSourceId("");
-    setReason("");
-    setItems([]);
-    setNewItemId("");
-    setNewQuantity(1);
-    setIsDialogOpen(false);
-    toast.success("تم تسجيل المرتجع بنجاح");
+    setIsSubmitting(true);
+    try {
+      await db.addReturn({
+        invoiceId: returnType === "sale" ? sourceId : null,
+        purchaseId: returnType === "supplier" ? sourceId : null,
+        type: returnType,
+        totalAmount: total,
+        reason,
+        notes: null,
+        items
+      });
+      setSourceId("");
+      setReason("");
+      setReasonTouched(false);
+      setItems([]);
+      setNewItemId("");
+      setNewQuantity(1);
+      setIsDialogOpen(false);
+      toast.success("تم تسجيل المرتجع بنجاح");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const addItem = () => {
@@ -151,6 +162,10 @@ function ReturnsPage() {
   const activeReturns = data.returns.filter((r) => r.status !== "voided");
   const filteredReturns = returnRows;
   const returnPageCount = Math.max(1, Math.ceil(returnTotal / RETURN_PAGE_SIZE));
+  const selectedSupplier = returnType === "supplier" && selectedSource
+    ? data.suppliers.find((supplier) => supplier.id === (selectedSource as any).supplierId)
+    : null;
+  const isReady = Boolean(sourceId && reason.trim() && items.length > 0);
 
   return (
     <>
@@ -172,74 +187,95 @@ function ReturnsPage() {
                   تسجيل مرتجع جديد
                 </ActionButton>
               </DialogTrigger>
-            <DialogContent className="flex h-[min(760px,calc(100dvh-1rem))] w-[min(94vw,760px)] max-w-none flex-col overflow-hidden border-none bg-card/95 p-0">
+            <DialogContent className="flex h-[min(680px,calc(100dvh-1rem))] w-[min(94vw,680px)] max-w-none flex-col overflow-hidden border-border/50 bg-card/95 p-0">
               <DialogHeader className="shrink-0 border-b border-[var(--hairline)] bg-card/95 p-5 sm:p-6">
                 <DialogTitle className="text-right text-xl font-black">تسجيل مرتجع جديد</DialogTitle>
-                <p className="mt-1 text-right text-xs font-bold text-muted-foreground">اربط المرتجع بالمستند الأصلي لتحديث المخزون تلقائياً.</p>
+                <p className="mt-1 text-right text-xs font-bold text-muted-foreground">اربط المرتجع بالمستند الأصلي لمراجعة المخزون والخزينة قبل التسجيل.</p>
               </DialogHeader>
 
               <ScrollArea className="min-h-0 flex-1">
-                <div className="space-y-5 p-4 text-right sm:p-6" dir="rtl">
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted/20 p-1.5 ring-1 ring-inset ring-[var(--hairline)]">
-                    <Button type="button" variant={returnType === "sale" ? "default" : "ghost"} className="h-11 rounded-xl font-black" onClick={() => { setReturnType("sale"); setSourceId(""); setItems([]); }}>
+                <div className="space-y-6 p-4 text-right sm:p-6" dir="rtl">
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
+                      <h3 className="text-sm font-black">بيانات المرتجع</h3>
+                      <span className="text-xs font-bold text-muted-foreground">الخطوة 1</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/20 p-1 ring-1 ring-inset ring-[var(--hairline)]">
+                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setSourceId(""); setItems([]); }}>
                       مرتجع بيع
                     </Button>
-                    <Button type="button" variant={returnType === "supplier" ? "default" : "ghost"} className={cn("h-11 rounded-xl font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setSourceId(""); setItems([]); }}>
+                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setSourceId(""); setItems([]); }}>
                       مرتجع مورد
                     </Button>
                   </div>
 
-                  <div className="space-y-2 rounded-2xl bg-muted/15 p-4 ring-1 ring-inset ring-[var(--hairline)]">
-                    <Label className="text-xs font-black text-muted-foreground">{returnType === "sale" ? "الفاتورة الأصلية" : "المشتريات الأصلية"}</Label>
+                  <div className="space-y-2 pt-1">
+                    <Label className="text-xs font-black">{returnType === "sale" ? "الفاتورة الأصلية" : "المشتريات الأصلية"}</Label>
                     <Select value={sourceId} onValueChange={(value) => { setSourceId(value); setItems([]); }}>
                       <SelectTrigger className="h-12 bg-background/50 text-right font-bold"><SelectValue placeholder={returnType === "sale" ? "اختر فاتورة" : "اختر عملية شراء"} /></SelectTrigger>
                       <SelectContent>
                         {(returnType === "sale" ? data.invoices : data.purchases).map((source: any) => (
                           <SelectItem key={source.id} value={source.id}>
-                            {returnType === "sale" ? `فاتورة ${invoiceNumber(data.invoices, source.id)}` : `شراء ${source.id.slice(0, 8)}`} — {fmt(Number(source.total || 0))} ج.م
+                            {returnType === "sale"
+                              ? `فاتورة ${invoiceNumber(data.invoices, source.id)}`
+                              : `شراء #${source.purchaseNumber ?? source.supplierInvoiceNumber ?? source.id.slice(0, 8)}`}
+                            {returnType === "supplier" && data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name
+                              ? ` — ${data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name}`
+                              : ""} — {format(new Date(source.purchaseDate ?? source.date ?? source.createdAt), "yyyy/MM/dd")} — {fmt(Number(source.total || 0))} ج.م
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    {selectedSource && <p className="text-xs font-bold text-muted-foreground">المستند المختار جاهز لاختيار الأصناف المتاحة للمرتجع.</p>}
+                    {selectedSource && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-muted-foreground"><span>{returnType === "sale" ? `فاتورة ${invoiceNumber(data.invoices, selectedSource.id)}` : `شراء #${(selectedSource as any).purchaseNumber ?? (selectedSource as any).supplierInvoiceNumber ?? selectedSource.id.slice(0, 8)}`}</span>{selectedSupplier && <span>{selectedSupplier.name}</span>}<span>{fmt(Number(selectedSource.total || 0))} ج.م</span></div>}
                   </div>
+                  </section>
 
-                  <div className="space-y-3 rounded-2xl border border-[var(--hairline)] bg-muted/10 p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <Label className="text-xs font-black text-muted-foreground">إضافة أصناف المرتجع</Label>
-                      <Badge variant="outline" className={cn("rounded-full", returnType === "sale" ? "border-success/30 bg-success/10 text-success" : "border-danger/30 bg-danger/10 text-danger")}>{returnType === "sale" ? "تُضاف للمخزون" : "تُخصم من المخزون"}</Badge>
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
+                      <h3 className="text-sm font-black">الأصناف</h3>
+                      <span className={cn("text-xs font-bold", returnType === "sale" ? "text-danger" : "text-warning")}>{returnType === "sale" ? "تُضاف للمخزون" : "تُخصم من المخزون"}</span>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-[1fr_110px_auto]">
+                    <div className="grid gap-3 sm:grid-cols-[1fr_100px_auto]">
                       <Select value={newItemId} onValueChange={setNewItemId} disabled={!sourceId || availableItems.length === 0}>
-                        <SelectTrigger className="h-11 text-right font-bold"><SelectValue placeholder={sourceId ? "اختر الصنف" : "اختر المستند أولاً"} /></SelectTrigger>
+                        <SelectTrigger className="h-11 text-right font-bold"><SelectValue placeholder={sourceId ? (availableItems.length ? "اختر الصنف" : "لا توجد أصناف متاحة للإرجاع") : "اختر المستند أولاً"} /></SelectTrigger>
                         <SelectContent>{availableItems.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} — متاح {item.maxQuantity}</SelectItem>)}</SelectContent>
                       </Select>
                       <Input type="number" min={1} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className="h-11 text-right font-black" aria-label="الكمية" />
                       <Button type="button" onClick={addItem} disabled={!newItemId} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
                     </div>
-                  </div>
+                    {sourceId && availableItems.length === 0 && <p className="text-xs font-bold text-muted-foreground">لا توجد أصناف متاحة للإرجاع من هذا المستند.</p>}
+                    <AnimatePresence initial={false}>
+                      {items.length > 0 && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+                        {items.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+                          <button type="button" onClick={() => setItems(items.filter((current) => current.id !== item.id))} className="rounded-xl p-2 text-danger hover:bg-danger/10" aria-label={`حذف ${item.name}`}><X className="h-4 w-4" /></button>
+                          <div className="min-w-0 flex-1"><div className="truncate font-black">{item.name}</div><div className="text-xs font-bold text-muted-foreground">{item.quantity} × {fmt(item.unitPrice)} ج.م</div></div>
+                          <div className={cn("shrink-0 font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(item.unitPrice * item.quantity)} ج.م</div>
+                        </div>)}
+                      </motion.div>}
+                    </AnimatePresence>
+                  </section>
 
-                  <AnimatePresence initial={false}>
-                    {items.length > 0 && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-2 rounded-2xl bg-muted/15 p-4 ring-1 ring-inset ring-[var(--hairline)]">
-                      {items.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border-b border-[var(--hairline)]/60 py-2 last:border-0">
-                        <button type="button" onClick={() => setItems(items.filter((current) => current.id !== item.id))} className="rounded-xl p-2 text-danger hover:bg-danger/10" aria-label={`حذف ${item.name}`}><X className="h-4 w-4" /></button>
-                        <div className="min-w-0 flex-1"><div className="truncate font-black">{item.name}</div><div className="text-xs font-bold text-muted-foreground">{item.quantity} × {fmt(item.unitPrice)} ج.م</div></div>
-                        <div className={cn("shrink-0 font-black text-primary", blurCls)}>{fmt(item.unitPrice * item.quantity)} ج.م</div>
-                      </div>)}
-                    </motion.div>}
-                  </AnimatePresence>
-
-                  <div className="space-y-2 rounded-2xl bg-muted/15 p-4 ring-1 ring-inset ring-[var(--hairline)]">
-                    <Label className="text-xs font-black text-muted-foreground">السبب / ملاحظات <span className="text-danger">*</span></Label>
-                    <Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="مثال: تلف في المنتج أو خطأ في المقاس..." className="h-12 text-right font-bold" />
-                  </div>
+                  <section className="space-y-3">
+                    <div className="border-b border-[var(--hairline)] pb-2"><h3 className="text-sm font-black">السبب والمراجعة</h3></div>
+                    <div className="space-y-2">
+                      <Label className="text-xs font-black">السبب / ملاحظات <span className="text-danger">*</span></Label>
+                      <Input value={reason} onChange={(event) => { setReason(event.target.value); setReasonTouched(true); }} placeholder="مثال: تلف في المنتج أو خطأ في المقاس..." className={cn("h-12 text-right font-bold", reasonTouched && !reason.trim() && "border-danger focus-visible:ring-danger")} aria-invalid={reasonTouched && !reason.trim()} />
+                      {reasonTouched && !reason.trim() && <p className="text-xs font-bold text-danger">سبب المرتجع مطلوب</p>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/15 p-3 text-xs font-bold">
+                      <div><span className="text-muted-foreground">نوع العملية</span><div>{returnType === "sale" ? "مرتجع بيع" : "مرتجع مورد"}</div></div>
+                      <div><span className="text-muted-foreground">تأثير الخزينة</span><div>{isReady ? (returnType === "sale" ? "رد مبلغ للعميل" : "استرداد من المورد") : "سيظهر بعد اختيار الأصناف"}</div></div>
+                      <div><span className="text-muted-foreground">تأثير المخزون</span><div>{returnType === "sale" ? "إضافة للمخزون" : "خصم من المخزون"}</div></div>
+                      <div><span className="text-muted-foreground">الإجمالي</span><div className={cn("font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(total)} ج.م</div></div>
+                    </div>
+                  </section>
                 </div>
               </ScrollArea>
 
               <div className="shrink-0 border-t border-[var(--hairline)] bg-card/95 p-4 sm:p-6">
-                <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-black text-muted-foreground">الإجمالي النهائي</span><span className={cn("text-xl font-black text-primary", blurCls)}>{fmt(total)} ج.م</span></div>
-                <Button type="button" className={cn("w-full gap-2 rounded-2xl py-6 text-lg font-black", returnType === "sale" ? "bg-danger text-danger-foreground hover:bg-danger/90" : "bg-warning text-warning-foreground hover:bg-warning/90")} disabled={!sourceId || !reason.trim() || items.length === 0} onClick={handleAddReturn}>
-                  <Check className="h-5 w-5" /> تأكيد وتسجيل المرتجع
+                <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-black text-muted-foreground">الإجمالي النهائي</span><span className={cn("text-xl font-black", isReady ? (returnType === "sale" ? "text-danger" : "text-warning") : "text-muted-foreground", blurCls)}>{fmt(total)} ج.م</span></div>
+                <Button type="button" className={cn("w-full gap-2 rounded-2xl py-5 text-base font-black transition-colors", isReady ? (returnType === "sale" ? "bg-danger text-danger-foreground hover:bg-danger/90" : "bg-warning text-warning-foreground hover:bg-warning/90") : "bg-muted text-muted-foreground")} disabled={!isReady || isSubmitting} onClick={handleAddReturn}>
+                  {isSubmitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />} {isSubmitting ? "جاري تسجيل المرتجع..." : "تأكيد وتسجيل المرتجع"}
                 </Button>
               </div>
             </DialogContent>
