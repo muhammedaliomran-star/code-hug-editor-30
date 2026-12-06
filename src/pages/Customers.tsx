@@ -585,7 +585,7 @@ function CustomersPage() {
                   <FilterChips
                     value={filter}
                     onChange={setFilter}
-                    options={FILTERS.filter((item) => !BASIC_FILTERS.includes(item.value) && (counts[item.value] > 0 || filter === item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+                    options={FILTERS.filter((item) => !BASIC_FILTERS.includes(item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
                     className="flex-wrap"
                   />
                 </div>
