@@ -797,9 +797,10 @@ export default function PaymentsPage() {
                       ? `${recordLabel} #${String(voucherNumber)}`
                       : recordLabel;
                 const amountValue = after.amount ?? before.amount;
+                const amountScale = event.recordType === "treasury_transactions" ? 1 : 100;
                 const displayAmount = amountValue == null
                   ? "—"
-                  : `${fmt(Number(amountValue) / (event.recordType === "payments" ? 100 : 1))} ج.م`;
+                  : `${fmt(Number(amountValue) / amountScale)} ج.م`;
                 return (
                   <div key={event.id} className="rounded-2xl border border-foreground/10 bg-card/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -811,8 +812,8 @@ export default function PaymentsPage() {
                       <span>السبب: {event.reason || "—"}</span>
                       <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
                       <span>المبلغ: {displayAmount}</span>
-                      <span>القيمة القديمة: {before.amount == null ? "—" : `${fmt(Number(before.amount) / (event.recordType === "payments" ? 100 : 1))} ج.م`}</span>
-                      <span>القيمة الجديدة: {after.amount == null ? "—" : `${fmt(Number(after.amount) / (event.recordType === "payments" ? 100 : 1))} ج.م`}</span>
+                      <span>القيمة القديمة: {before.amount == null ? "—" : `${fmt(Number(before.amount) / amountScale)} ج.م`}</span>
+                      <span>القيمة الجديدة: {after.amount == null ? "—" : `${fmt(Number(after.amount) / amountScale)} ج.م`}</span>
                     </div>
                     <details className="mt-3 text-[10px] text-muted-foreground">
                       <summary className="cursor-pointer select-none">تفاصيل تقنية</summary>
