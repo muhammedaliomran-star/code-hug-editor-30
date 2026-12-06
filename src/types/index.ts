@@ -82,6 +82,7 @@ export interface PaymentVoucher {
   partyPhone?: string;
   createdAt: string;
   paymentId?: string | null;
+  invoiceNumber?: string | number | null;
   voucherNumber?: number | null;
   accountId?: string | null;
   status?: "active" | "voided";

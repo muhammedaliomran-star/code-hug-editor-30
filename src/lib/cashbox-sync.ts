@@ -29,20 +29,26 @@ async function uid(): Promise<string | null> {
 
 const accountToRow = (a: TreasuryAccount, user_id: string) => ({
   user_id,
-  id: a.id,
+  ...(a.id.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) ? { id: a.id } : {}),
+  local_key: a.id,
   name: a.name,
   type: a.type,
-  balance: a.initialBalance ?? 0,
-  currency: "ج.م",
-  is_active: a.active !== false,
+  initial_balance: a.initialBalance ?? 0,
+  active: a.active !== false,
+  account_number: a.accountNumber ?? null,
+  bank_name: a.bankName ?? null,
+  color: a.color ?? "emerald",
 });
 
 const rowToAccount = (r: any): TreasuryAccount => ({
-  id: r.id,
+  id: r.local_key || r.id,
   name: r.name,
   type: r.type,
-  initialBalance: Number(r.balance || 0),
-  active: r.is_active !== false,
+  initialBalance: Number(r.initial_balance ?? r.balance ?? 0),
+  accountNumber: r.account_number ?? undefined,
+  bankName: r.bank_name ?? undefined,
+  color: r.color ?? undefined,
+  active: r.active !== false && r.is_active !== false,
   createdAt: r.created_at,
 });
 
@@ -134,7 +140,7 @@ export async function pushAccount(acc: TreasuryAccount): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
   try {
-    await withRetry(() => table("treasury_accounts").upsert(accountToRow(acc, user_id)));
+    await withRetry(() => table("treasury_accounts").upsert(accountToRow(acc, user_id), { onConflict: "user_id,local_key" }));
   } catch {
     enqueueOffline({ tableName: "treasury_accounts", operation: "upsert", payload: accountToRow(acc, user_id) });
   }

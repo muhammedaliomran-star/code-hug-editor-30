@@ -24,7 +24,7 @@ import { useLocation } from "@/lib/router-compat";
 import { usePrivacy } from "@/lib/privacy";
 import { DatePickerField } from "@/components/DatePickerField";
 import { getTreasuryAccounts } from "@/lib/cashbox-system";
-import { exportPaymentsToExcel, printPaymentVoucherA4 } from "@/lib/payment-docs";
+import { exportPaymentsToExcel, printPaymentVoucherA4, printPaymentVouchersReportA4 } from "@/lib/payment-docs";
 
 
 export default function PaymentsPage() {
@@ -36,7 +36,7 @@ export default function PaymentsPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [dialogType, setDialogType] = useState<"receipt" | "payment">("receipt");
-  const [dialogPaymentMethod, setDialogPaymentMethod] = useState("كاش");
+  const [dialogPaymentMethod, setDialogPaymentMethod] = useState("cash");
   const [dialogPartyId, setDialogPartyId] = useState("");
   const [dialogAccountId, setDialogAccountId] = useState("acc-cash-main");
   const [dialogAmount, setDialogAmount] = useState("");
@@ -46,6 +46,7 @@ export default function PaymentsPage() {
   const [typeFilter, setTypeFilter] = useState<"all" | "receipt" | "payment">("all");
   const [paymentMethodFilter, setPaymentMethodFilter] = useState("all");
   const [accountFilter, setAccountFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "voided">("active");
   const [dateFilter, setDateFilter] = useState<{ from: string; to: string }>({
     from: format(startOfMonth(new Date()), "yyyy-MM-dd"),
     to: format(endOfMonth(new Date()), "yyyy-MM-dd")
@@ -55,7 +56,13 @@ export default function PaymentsPage() {
   const [serverVouchers, setServerVouchers] = useState<PaymentVoucher[] | null>(null);
   const [serverTotal, setServerTotal] = useState(0);
   const PAGE_SIZE = 25;
-  const treasuryAccounts = useMemo(() => getTreasuryAccounts().filter((account) => account.active), [isDialogOpen]);
+  const [treasuryAccounts, setTreasuryAccounts] = useState(() => getTreasuryAccounts().filter((account) => account.active));
+
+  useEffect(() => {
+    db.listTreasuryAccounts()
+      .then((accounts) => { if (accounts.length) setTreasuryAccounts(accounts as typeof treasuryAccounts); })
+      .catch(() => { /* keep local accounts while offline */ });
+  }, [isDialogOpen]);
 
   useEffect(() => {
     const create = new URLSearchParams(location.search).get("create");
@@ -82,9 +89,12 @@ export default function PaymentsPage() {
         end: new Date(dateFilter.to)
       });
 
-      return matchesSearch && matchesType && matchesDate;
+      const matchesMethod = paymentMethodFilter === "all" || v.paymentMethod === paymentMethodFilter;
+      const matchesAccount = accountFilter === "all" || (v.accountId || "acc-cash-main") === accountFilter;
+      const matchesStatus = statusFilter === "all" || (v.status ?? "active") === statusFilter;
+      return matchesSearch && matchesType && matchesDate && matchesMethod && matchesAccount && matchesStatus;
     });
-  }, [paymentVouchers, search, typeFilter, dateFilter, customers, suppliers]);
+  }, [paymentVouchers, search, typeFilter, dateFilter, customers, suppliers, paymentMethodFilter, accountFilter, statusFilter]);
 
 
   const stats = useMemo(() => {
@@ -95,16 +105,17 @@ export default function PaymentsPage() {
       return (!from || date >= from) && (!to || date <= to)
         && (typeFilter === "all" || v.type === typeFilter)
         && (paymentMethodFilter === "all" || v.paymentMethod === paymentMethodFilter)
-        && (accountFilter === "all" || (v.accountId || "acc-cash-main") === accountFilter);
+        && (accountFilter === "all" || (v.accountId || "acc-cash-main") === accountFilter)
+        && (statusFilter === "all" ? true : (v.status ?? "active") === statusFilter);
     });
     const receipts = inRange.filter(v => v.type === "receipt").reduce((s, v) => s + v.amount, 0);
     const payments = inRange.filter(v => v.type === "payment").reduce((s, v) => s + v.amount, 0);
     return { receipts, payments, balance: receipts - payments };
-  }, [paymentVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter]);
+  }, [paymentVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, typeFilter, paymentMethodFilter, accountFilter, dateFilter.from, dateFilter.to]);
+  }, [search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,6 +124,7 @@ export default function PaymentsPage() {
       type: typeFilter,
       paymentMethod: paymentMethodFilter,
       accountId: accountFilter,
+      status: statusFilter,
       dateFrom: dateFilter.from,
       dateTo: dateFilter.to,
     }).then((result) => {
@@ -123,7 +135,7 @@ export default function PaymentsPage() {
       if (!cancelled) setServerVouchers(null);
     });
     return () => { cancelled = true; };
-  }, [page, search, typeFilter, paymentMethodFilter, accountFilter, dateFilter.from, dateFilter.to]);
+  }, [page, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
 
   const displayVouchers = serverVouchers ?? filteredVouchers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil((serverVouchers ? serverTotal : filteredVouchers.length) / PAGE_SIZE));
@@ -184,7 +196,7 @@ export default function PaymentsPage() {
     setDialogType("receipt");
     setDialogPartyId("");
     setDialogAccountId(treasuryAccounts[0]?.id || "acc-cash-main");
-    setDialogPaymentMethod("كاش");
+    setDialogPaymentMethod("cash");
     setDialogAmount("");
     setDialogDescription("");
     setVoucherDate(format(new Date(), "yyyy-MM-dd"));
@@ -197,15 +209,43 @@ export default function PaymentsPage() {
     setDialogType(voucher.type);
     setDialogPartyId(voucher.customerId || voucher.supplierId || "");
     setDialogAccountId(voucher.accountId || treasuryAccounts[0]?.id || "acc-cash-main");
-    setDialogPaymentMethod(voucher.paymentMethod || "كاش");
+    setDialogPaymentMethod(canonicalPaymentMethod(voucher.paymentMethod));
     setDialogAmount(String(voucher.amount));
     setDialogDescription(voucher.description || "");
     setVoucherDate(voucher.voucherDate);
     setIsDialogOpen(true);
   };
 
-  const exportExcel = () => {
-    exportPaymentsToExcel(filteredVouchers, {
+  const paymentMethodLabel = (method?: string | null) => ({
+    cash: "نقدي (كاش)",
+    bank_transfer: "تحويل بنكي",
+    check: "شيك بنكي",
+    vodafone_cash: "فودافون كاش",
+    other: "وسيلة أخرى",
+  }[method || ""] || method || "نقدي");
+
+  const canonicalPaymentMethod = (method?: string | null) => {
+    const value = (method || "").trim().toLowerCase();
+    if (["cash", "كاش", "نقدي", "نقدى", "نقدي (كاش)"].includes(value)) return "cash";
+    if (["bank_transfer", "bank", "electronic", "تحويل", "تحويل بنكي", "إنستاباي", "instapay"].includes(value)) return "bank_transfer";
+    if (["check", "cheque", "شيك", "شيك بنكي"].includes(value)) return "check";
+    if (["vodafone_cash", "vodafone", "فودافون كاش"].includes(value)) return "vodafone_cash";
+    return "other";
+  };
+
+  const reportFilters = {
+    search,
+    type: typeFilter,
+    paymentMethod: paymentMethodFilter,
+    accountId: accountFilter,
+    status: statusFilter,
+    dateFrom: dateFilter.from,
+    dateTo: dateFilter.to,
+  };
+
+  const exportExcel = async () => {
+    const report = await db.listPaymentVouchersPage(1, 10000, reportFilters);
+    exportPaymentsToExcel(report.rows, {
       customers: new Map(customers.map((customer) => [customer.id, customer])),
       suppliers: new Map(suppliers.map((supplier) => [supplier.id, supplier])),
       carriers: new Map(),
@@ -222,9 +262,10 @@ export default function PaymentsPage() {
       partyName: customer?.name || supplier?.name || "جهة غير محددة",
       partyPhone: customer?.phone || supplier?.phone || null,
       amount: voucher.amount,
-      paymentMethod: voucher.paymentMethod,
+      paymentMethod: paymentMethodLabel(voucher.paymentMethod),
       voucherDate: voucher.voucherDate,
       description: voucher.description,
+      invoiceNumber: voucher.invoiceNumber,
     });
   };
 
@@ -246,7 +287,20 @@ export default function PaymentsPage() {
                 icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               />
               <ActionButton onClick={exportExcel} title="تصدير Excel" icon={<Download className="h-4 w-4" />} />
-              <ActionButton onClick={() => window.print()} title="طباعة / حفظ PDF" icon={<FileText className="h-4 w-4" />} />
+              <ActionButton
+                onClick={async () => {
+                  const report = await db.listPaymentVouchersPage(1, 10000, reportFilters);
+                  printPaymentVouchersReportA4(report.rows.map((voucher) => ({
+                    ...voucher,
+                    voucherNo: String(voucher.voucherNumber || voucher.id.slice(0, 8)),
+                    partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
+                    paymentMethod: paymentMethodLabel(voucher.paymentMethod),
+                    accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
+                  })), { from: dateFilter.from, to: dateFilter.to, receipts: stats.receipts, payments: stats.payments, balance: stats.balance });
+                }}
+                title="تصدير PDF"
+                icon={<FileText className="h-4 w-4" />}
+              />
               <ActionButton
                 onClick={openNewVoucher}
                 className="min-h-10"
@@ -310,11 +364,11 @@ export default function PaymentsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">كل طرق الدفع</SelectItem>
-                  <SelectItem value="كاش">نقدي (كاش)</SelectItem>
-                  <SelectItem value="تحويل بنكي">تحويل بنكي</SelectItem>
-                  <SelectItem value="شيك">شيك بنكي</SelectItem>
-                  <SelectItem value="فودافون كاش">فودافون كاش</SelectItem>
-                  <SelectItem value="أخرى">أخرى</SelectItem>
+                  <SelectItem value="cash">نقدي (كاش)</SelectItem>
+                  <SelectItem value="bank_transfer">تحويل بنكي</SelectItem>
+                  <SelectItem value="check">شيك بنكي</SelectItem>
+                  <SelectItem value="vodafone_cash">فودافون كاش</SelectItem>
+                  <SelectItem value="other">أخرى</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={accountFilter} onValueChange={setAccountFilter}>
@@ -326,6 +380,16 @@ export default function PaymentsPage() {
                   {treasuryAccounts.map((account) => (
                     <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+                <SelectTrigger className="h-11 min-w-[130px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
+                  <SelectValue placeholder="حالة السند" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">السندات الفعالة</SelectItem>
+                  <SelectItem value="voided">السندات الملغاة</SelectItem>
+                  <SelectItem value="all">كل الحالات</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -380,7 +444,7 @@ export default function PaymentsPage() {
                           </span>
                           <span className="text-[11px]">إنشاء: {format(new Date(voucher.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</span>
                           <span className={cn("text-[10px] font-bold", voucher.paymentId ? "text-primary" : "text-muted-foreground")}>
-                            {voucher.paymentId ? "مرتبط بدفعة فاتورة" : "سند مستقل"}
+                            {voucher.paymentId ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
                           </span>
                           <span className="flex items-center gap-1 truncate max-w-[200px]">
                             <Receipt className="h-3 w-3" />
@@ -400,7 +464,7 @@ export default function PaymentsPage() {
                       )} dir="ltr">
                         {voucher.type === "receipt" ? "+" : "-"}{voucher.amount.toLocaleString()}
                       </span>
-                      <span className="text-[10px] text-muted-foreground font-medium">{voucher.paymentMethod}</span>
+                      <span className="text-[10px] text-muted-foreground font-medium">{paymentMethodLabel(voucher.paymentMethod)}</span>
                       <span className="text-[10px] text-muted-foreground">{treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || voucher.accountId || "الخزينة الرئيسية"}</span>
                     </div>
 
@@ -544,11 +608,11 @@ export default function PaymentsPage() {
                     </div>
                   </SelectTrigger>
                   <SelectContent dir="rtl" className="max-h-[min(18rem,calc(100dvh-12rem))]">
-                    <SelectItem value="كاش" className="font-bold">نقدي (كاش)</SelectItem>
-                    <SelectItem value="تحويل بنكي" className="font-bold">تحويل بنكي</SelectItem>
-                    <SelectItem value="شيك" className="font-bold">شيك بنكي</SelectItem>
-                    <SelectItem value="فودافون كاش" className="font-bold">فودافون كاش</SelectItem>
-                    <SelectItem value="أخرى" className="font-bold">وسيلة أخرى</SelectItem>
+                    <SelectItem value="cash" className="font-bold">نقدي (كاش)</SelectItem>
+                    <SelectItem value="bank_transfer" className="font-bold">تحويل بنكي</SelectItem>
+                    <SelectItem value="check" className="font-bold">شيك بنكي</SelectItem>
+                    <SelectItem value="vodafone_cash" className="font-bold">فودافون كاش</SelectItem>
+                    <SelectItem value="other" className="font-bold">وسيلة أخرى</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

@@ -23,6 +23,7 @@ export interface PaymentVoucherPrintData {
   };
   voucherDate: string;
   description?: string | null;
+  invoiceNumber?: string | number | null;
   allocations?: Array<{
     title: string;
     amount: number;
@@ -39,6 +40,29 @@ const egp = (n: number) =>
   new Intl.NumberFormat("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(
     Math.round(n || 0)
   );
+
+export function printPaymentVouchersReportA4(
+  vouchers: Array<any>,
+  summary: { from: string; to: string; receipts: number; payments: number; balance: number },
+) {
+  const rows = vouchers.map((voucher, index) => `
+    <tr>
+      <td>${index + 1}</td>
+      <td>#${esc(String(voucher.voucherNumber || voucher.voucherNo || "—"))}</td>
+      <td>${esc(voucher.voucherDate || "—")}</td>
+      <td>${voucher.type === "receipt" ? "قبض" : "صرف"}</td>
+      <td>${esc(voucher.partyName || "—")}</td>
+      <td>${esc(voucher.invoiceNumber ? `#${voucher.invoiceNumber}` : "مستقل")}</td>
+      <td>${egp(voucher.amount)} ج.م</td>
+      <td>${esc(voucher.paymentMethod || "—")}</td>
+      <td>${esc(voucher.description || "—")}</td>
+    </tr>`).join("");
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الدفعات</title>${pdfFontLink}<style>${pdfCss}body{background:#fff;color:#111827}.sheet{max-width:1100px;margin:0 auto;padding:28px}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:18px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:20px;font-weight:900}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#ecfdf5;color:#065f46}th,td{padding:8px;border:1px solid #dbe4e8;text-align:right}@media print{.sheet{padding:0}button{display:none}}</style></head><body><main class="sheet"><div class="head"><div><h1>كشف سندات القبض والصرف</h1><p>الفترة: ${esc(summary.from)} إلى ${esc(summary.to)}</p></div><strong>التاريخ: ${esc(new Date().toLocaleDateString("ar-EG"))}</strong></div><section class="summary"><div class="box"><div class="label">إجمالي المقبوضات</div><div class="value">${egp(summary.receipts)} ج.م</div></div><div class="box"><div class="label">إجمالي المدفوعات</div><div class="value">${egp(summary.payments)} ج.م</div></div><div class="box"><div class="label">صافي الرصيد</div><div class="value">${egp(summary.balance)} ج.م</div></div></section><table><thead><tr><th>م</th><th>رقم السند</th><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>الفاتورة</th><th>المبلغ</th><th>طريقة الدفع</th><th>البيان</th></tr></thead><tbody>${rows}</tbody></table></main><script>window.onload=()=>window.print()</script></body></html>`;
+  const popup = window.open("", "_blank", "width=1100,height=800");
+  if (!popup) return;
+  popup.document.write(html);
+  popup.document.close();
+}
 
 /**
  * 1. طباعة سند قبض / صرف A4 رسمي احترافي بالتفقيط والترويسة
@@ -492,7 +516,7 @@ export function exportPaymentsToExcel(
 
     return {
       "م": index + 1,
-      "رقم السند": v.id ? v.id.slice(0, 8) : "-",
+      "رقم السند": v.voucherNumber || (v.id ? v.id.slice(0, 8) : "-"),
       "التاريخ": v.voucherDate || v.createdAt?.slice(0, 10) || "-",
       "نوع السند": v.type === "receipt" ? "قبض (تحصيل)" : "صرف (مدفوعات)",
       "المبلغ (ج.م)": Number(v.amount || 0),
@@ -501,6 +525,9 @@ export function exportPaymentsToExcel(
       "رقم الهاتف": phone,
       "طريقة الدفع": v.paymentMethod || "نقدي",
       "البيان والتفاصيل": v.description || "-",
+      "الحالة": v.status === "voided" ? "ملغى" : "فعال",
+      "الخزينة": v.accountName || v.accountId || "الخزينة الرئيسية",
+      "الفاتورة": v.invoiceNumber ? `#${v.invoiceNumber}` : "مستقل",
     };
   });
 

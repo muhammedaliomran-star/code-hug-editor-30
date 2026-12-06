@@ -1116,7 +1116,7 @@ export const db = {
   async listPaymentVouchersPage(
     page: number,
     pageSize: number,
-    filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; dateFrom?: string; dateTo?: string } = {},
+    filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},
   ): Promise<{ rows: PaymentVoucher[]; total: number }> {
     const from = Math.max(0, page - 1) * pageSize;
     const to = from + pageSize - 1;
@@ -1128,6 +1128,7 @@ export const db = {
     if (filters.type && filters.type !== "all") query = query.eq("type", filters.type);
     if (filters.paymentMethod && filters.paymentMethod !== "all") query = query.eq("payment_method", filters.paymentMethod);
     if (filters.accountId && filters.accountId !== "all") query = query.eq("account_id", filters.accountId);
+    if (filters.status && filters.status !== "all") query = query.eq("status", filters.status);
     if (filters.dateFrom) query = query.gte("voucher_date", filters.dateFrom);
     if (filters.dateTo) query = query.lte("voucher_date", filters.dateTo);
 
@@ -1149,7 +1150,24 @@ export const db = {
 
     const { data, count, error } = await query.range(from, to);
     if (error) throw error;
-    const rows = ((data ?? []) as Array<any>).map((row) => ({
+    const rawRows = (data ?? []) as Array<any>;
+    const paymentIds = rawRows.map((row) => row.payment_id).filter(Boolean);
+    const invoiceByPayment = new Map<string, string | number | null>();
+    if (paymentIds.length) {
+      const { data: payments, error: paymentsError } = await supabase
+        .from("payments")
+        .select("id,invoice_id")
+        .in("id", paymentIds);
+      if (paymentsError) throw paymentsError;
+      const invoiceIds = (payments ?? []).map((payment: any) => payment.invoice_id).filter(Boolean);
+      const { data: invoices, error: invoicesError } = invoiceIds.length
+        ? await supabase.from("invoices").select("id,invoice_number").in("id", invoiceIds)
+        : { data: [], error: null };
+      if (invoicesError) throw invoicesError;
+      const invoiceNumbers = new Map((invoices ?? []).map((invoice: any) => [invoice.id, invoice.invoice_number]));
+      for (const payment of payments ?? []) invoiceByPayment.set(payment.id, invoiceNumbers.get(payment.invoice_id) ?? null);
+    }
+    const rows = rawRows.map((row) => ({
       id: row.id,
       customerId: row.customer_id,
       supplierId: row.supplier_id,
@@ -1160,6 +1178,7 @@ export const db = {
       voucherDate: row.voucher_date,
       createdAt: row.created_at,
       paymentId: row.payment_id ?? null,
+      invoiceNumber: row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
       voucherNumber: row.voucher_number == null ? null : Number(row.voucher_number),
       accountId: row.account_id ?? null,
       status: (row.status ?? "active") as "active" | "voided",
@@ -1167,6 +1186,21 @@ export const db = {
       voidReason: row.void_reason ?? null,
     })) as PaymentVoucher[];
     return { rows, total: count ?? rows.length };
+  },
+  async listTreasuryAccounts(): Promise<Array<{ id: string; name: string; type: string; initialBalance: number; active: boolean; createdAt: string }>> {
+    const { data, error } = await (supabase.from as any)("treasury_accounts")
+      .select("id,local_key,name,type,initial_balance,active,created_at")
+      .eq("active", true)
+      .order("created_at", { ascending: true });
+    if (error) throw error;
+    return ((data ?? []) as Array<any>).map((row) => ({
+      id: row.local_key || row.id,
+      name: row.name,
+      type: row.type || "cash",
+      initialBalance: Number(row.initial_balance ?? 0),
+      active: row.active !== false,
+      createdAt: row.created_at,
+    }));
   },
   async addInvoiceItem(invoiceId: string, item: { name: string; cost: number; price: number; quantity?: number; discountPct?: number; taxPct?: number; serialNumbers?: string[]; stockId?: string | null }) {
     const current = cache.invoiceItems.filter((row) => row.invoiceId === invoiceId).map((row) => ({
