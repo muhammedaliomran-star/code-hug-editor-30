@@ -780,6 +780,19 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setViewFor(c)}>
                               <Info className="me-2 h-4 w-4" /> تفاصيل العميل
                             </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={async () => {
+                                try {
+                                  await db.updateCustomer(c.id, { frozen: !c.frozen });
+                                  toast.success(c.frozen ? "تم إلغاء تجميد العميل" : "تم تجميد العميل ومنع البيع الآجل له");
+                                } catch (error) {
+                                  toast.error(error instanceof Error ? error.message : "تعذر تغيير حالة تجميد العميل");
+                                }
+                              }}
+                            >
+                              <Lock className={cn("me-2 h-4 w-4", c.frozen ? "text-success" : "text-warning")} />
+                              {c.frozen ? "إلغاء تجميد العميل" : "تجميد العميل"}
+                            </DropdownMenuItem>
                             <CustomerDialog
                               customer={c}
                               trigger={
