@@ -652,6 +652,33 @@ async function enqueueFinancialRpc(name: string, args: Record<string, unknown>):
 }
 
 export const db = {
+  async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[] }> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_account_details", { p_customer_id: customerId });
+    if (error) throw error;
+    const payload = (data ?? {}) as any;
+    const c = payload.customer ?? {};
+    return {
+      customer: {
+        id: c.id, customerCode: Number(c.customer_code ?? 0) || undefined, name: c.name, phone: c.phone ?? "",
+        rating: Number(c.rating ?? 0), status: c.status ?? "neutral", customerType: c.customer_type ?? "installment",
+        notes: c.notes ?? null, frozen: Boolean(c.frozen), address: c.address ?? null, joiningDate: c.joining_date,
+        creditLimit: Number(c.credit_limit ?? 0), dueDay: Number(c.due_day ?? 1), openingBalance: Number(c.opening_balance ?? 0),
+        nationalId: c.national_id ?? undefined, paperLedgerNumber: c.paper_ledger_number ?? undefined,
+        createdAt: c.created_at,
+      },
+      invoices: (payload.invoices ?? []).map((i: any) => ({
+        id: i.id, customerId: i.customer_id, total: Number(i.total ?? 0) / 100, downPayment: Number(i.down_payment ?? 0) / 100,
+        monthlyInstallment: Number(i.monthly_installment ?? 0) / 100, firstDueDate: i.first_due_date, paid: Number(i.paid ?? 0) / 100,
+        notes: i.notes ?? null, createdAt: i.created_at, status: i.status ?? "pending", invoiceNumber: i.invoice_number,
+        archived: Boolean(i.archived), deleted: Boolean(i.deleted), date: i.date || i.created_at,
+      })),
+      payments: (payload.payments ?? []).map((p: any) => ({
+        id: p.id, invoiceId: p.invoice_id, amount: Number(p.amount ?? 0) / 100, paidAt: p.paid_at,
+        paymentMethod: p.payment_method ?? "cash", accountId: p.account_id ?? null,
+        referenceNumber: p.reference_number ?? null, voided: Boolean(p.voided),
+      })),
+    };
+  },
 
   invalidate: fetchAll,
   async addCustomer(c: Partial<Omit<Customer, "id" | "createdAt">> & { name: string }): Promise<Customer | undefined> {
