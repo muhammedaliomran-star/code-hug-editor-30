@@ -169,6 +169,13 @@ function ReturnsPage() {
       toast.error("اختر المستند وأضف السبب والصنف المرتجع أولاً");
       return;
     }
+    const approved = await confirm({
+      title: "تأكيد تسجيل المرتجع",
+      description: `سيتم ${returnType === "sale" ? "إضافة الأصناف للمخزون ورد مبلغ" : "خصم الأصناف من المخزون وتسوية مبلغ"} ${fmt(total)} ج.م. هل تريد المتابعة؟`,
+      tone: returnType === "sale" ? "danger" : "warning",
+      confirmLabel: "تأكيد التسجيل",
+    });
+    if (!approved) return;
     setIsSubmitting(true);
     try {
       await db.addReturn({
@@ -224,6 +231,11 @@ function ReturnsPage() {
   const selectedSupplier = returnType === "supplier" && selectedSource
     ? data.suppliers.find((supplier) => supplier.id === (selectedSource as any).supplierId)
     : null;
+  const selectedQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+  const selectedNewItem = availableItems.find((item) => item.id === newItemId);
+  const existingNewItemQuantity = items.find((item) => item.id === newItemId)?.quantity ?? 0;
+  const remainingNewItemQuantity = selectedNewItem ? Math.max(0, selectedNewItem.maxQuantity - existingNewItemQuantity) : 0;
+  const quantityExceeded = Boolean(selectedNewItem && newQuantity > remainingNewItemQuantity);
   const isReady = Boolean(sourceId && reason.trim() && items.length > 0);
 
   const exportReturnsCsv = async () => {
@@ -342,16 +354,18 @@ function ReturnsPage() {
                         <SelectTrigger className="h-11 text-right font-bold"><SelectValue placeholder={sourceId ? (availableItems.length ? "اختر الصنف" : "لا توجد أصناف متاحة للإرجاع") : "اختر المستند أولاً"} /></SelectTrigger>
                         <SelectContent>{availableItems.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} — متاح {item.maxQuantity}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Input type="number" min={1} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className="h-11 text-right font-black" aria-label="الكمية" />
-                      <Button type="button" onClick={addItem} disabled={!newItemId} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
+                      <Input type="number" min={1} max={remainingNewItemQuantity || undefined} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className={cn("h-11 text-right font-black", quantityExceeded && "border-danger focus-visible:ring-danger")} aria-label="الكمية" aria-invalid={quantityExceeded} />
+                      <Button type="button" onClick={addItem} disabled={!newItemId || quantityExceeded} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
                     </div>
+                    {selectedNewItem && <p className={cn("text-xs font-bold", quantityExceeded ? "text-danger" : "text-muted-foreground")}>{quantityExceeded ? `الكمية المطلوبة تتجاوز المتاح. الحد الأقصى: ${remainingNewItemQuantity}` : `المتاح للإرجاع: ${remainingNewItemQuantity} — الكمية المختارة: ${newQuantity}`}</p>}
+                    {items.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted/15 px-3 py-2 text-xs font-black"><span>{items.length} أصناف محددة</span><span className="text-muted-foreground">إجمالي الكمية: {selectedQuantity}</span></div>}
                     {!sourceId && <p className="text-xs font-bold text-muted-foreground">اختر الفاتورة أولًا لعرض الأصناف المتاحة للإرجاع.</p>}
                     {sourceId && availableItems.length === 0 && <p className="text-xs font-bold text-muted-foreground">لا توجد أصناف متاحة للإرجاع من هذا المستند.</p>}
                     <AnimatePresence initial={false}>
                       {items.length > 0 && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
                         {items.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3">
                           <button type="button" onClick={() => setItems(items.filter((current) => current.id !== item.id))} className="rounded-xl p-2 text-danger hover:bg-danger/10" aria-label={`حذف ${item.name}`}><X className="h-4 w-4" /></button>
-                          <div className="min-w-0 flex-1"><div className="truncate font-black">{item.name}</div><div className="text-xs font-bold text-muted-foreground">{item.quantity} × {fmt(item.unitPrice)} ج.م</div></div>
+                          <div className="min-w-0 flex-1"><div className="truncate font-black">{item.name}</div><div className="text-xs font-bold text-muted-foreground">{item.quantity} × {fmt(item.unitPrice)} ج.م</div><div className="text-[11px] font-bold text-muted-foreground">المتاح للإرجاع: {item.maxQuantity} — الكمية المختارة: {item.quantity}</div></div>
                           <div className={cn("shrink-0 font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(item.unitPrice * item.quantity)} ج.م</div>
                         </div>)}
                       </motion.div>}
