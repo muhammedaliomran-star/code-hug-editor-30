@@ -1121,7 +1121,7 @@ export const db = {
   async listReturnsPage(
     page: number,
     pageSize: number,
-    filters: { search?: string; type?: "all" | "sale" | "supplier"; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},
+    filters: { search?: string; type?: "all" | "sale" | "supplier"; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string; partyId?: string; actorId?: string } = {},
   ): Promise<{ rows: Array<ReturnRecord & { items: ReturnItem[] }>; total: number }> {
     const from = Math.max(0, page - 1) * pageSize;
     const to = from + pageSize - 1;
@@ -1134,8 +1134,16 @@ export const db = {
     if (filters.dateFrom) query = query.gte("created_at", `${filters.dateFrom}T00:00:00`);
     if (filters.dateTo) query = query.lt("created_at", `${filters.dateTo}T23:59:59.999`);
     const search = filters.search?.trim().replace(/[,%()]/g, " ");
-    if (search) {
-      const { data: matchingIds, error: searchError } = await (supabase.rpc as any)("search_return_ids", { p_search: search });
+    if (search || (filters.type && filters.type !== "all") || (filters.status && filters.status !== "all") || filters.dateFrom || filters.dateTo || filters.partyId || filters.actorId) {
+      const { data: matchingIds, error: searchError } = await (supabase.rpc as any)("search_return_ids_filtered", {
+        p_search: search || null,
+        p_type: filters.type && filters.type !== "all" ? filters.type : null,
+        p_status: filters.status && filters.status !== "all" ? filters.status : null,
+        p_date_from: filters.dateFrom || null,
+        p_date_to: filters.dateTo || null,
+        p_party_id: filters.partyId || null,
+        p_actor_id: filters.actorId || null,
+      });
       if (searchError) throw searchError;
       const ids = ((matchingIds ?? []) as Array<{ id: string }>).map((row) => row.id);
       if (!ids.length) return { rows: [], total: 0 };
@@ -1170,6 +1178,80 @@ export const db = {
       items: itemsByReturn.get(row.id) ?? [],
     }));
     return { rows, total: count ?? rows.length };
+  },
+  async getReturnsSummary(filters: { search?: string; type?: "all" | "sale" | "supplier"; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string; partyId?: string; actorId?: string } = {}) {
+    const { data, error } = await (supabase.rpc as any)("get_returns_summary", {
+      p_search: filters.search?.trim() || null,
+      p_type: filters.type && filters.type !== "all" ? filters.type : null,
+      p_status: filters.status && filters.status !== "all" ? filters.status : null,
+      p_date_from: filters.dateFrom || null,
+      p_date_to: filters.dateTo || null,
+      p_party_id: filters.partyId || null,
+      p_actor_id: filters.actorId || null,
+    });
+    if (error) throw error;
+    const summary = (data ?? {}) as Record<string, unknown>;
+    return {
+      totalAmount: Number(summary.total_amount ?? 0) / 100,
+      salesAmount: Number(summary.sales_amount ?? 0) / 100,
+      supplierAmount: Number(summary.supplier_amount ?? 0) / 100,
+      operationCount: Number(summary.operation_count ?? 0),
+    };
+  },
+  async listReturnActors() {
+    const { data, error } = await (supabase.from("return_records") as any)
+      .select("created_by")
+      .not("created_by", "is", null);
+    if (error) throw error;
+    const ids = [...new Set((data ?? []).map((row: any) => row.created_by).filter(Boolean))];
+    if (!ids.length) return [];
+    const { data: profiles, error: profileError } = await supabase.from("profiles").select("id,display_name").in("id", ids);
+    if (profileError) throw profileError;
+    return (profiles ?? []).map((profile: any) => ({ id: profile.id, name: profile.display_name || profile.id }));
+  },
+  async listReturnSources(type: "sale" | "supplier", search = "", limit = 50) {
+    const term = search.trim().replace(/[,%()]/g, " ");
+    if (type === "sale") {
+      let query: any = supabase.from("invoices").select("id,invoice_number,total,date,created_at,customer_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
+      if (term) {
+        const parts = [`invoice_number.ilike.%${term}%`];
+        if (/^\d+(\.\d+)?$/.test(term)) parts.push(`total.eq.${Math.round(Number(term) * 100)}`);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(term)) parts.push(`date.eq.${term}`);
+        query = query.or(parts.join(","));
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []).map((row: any) => ({
+        id: row.id,
+        invoiceNumber: row.invoice_number,
+        total: Number(row.total ?? 0) / 100,
+        date: row.date,
+        createdAt: row.created_at,
+        customerId: row.customer_id,
+      }));
+    }
+    let query: any = supabase.from("purchases").select("id,purchase_number,supplier_invoice_number,total,purchase_date,created_at,supplier_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
+    if (term) {
+      const supplierResult = await supabase.from("suppliers").select("id").or(`name.ilike.%${term}%,contact.ilike.%${term}%`).limit(100);
+      if (supplierResult.error) throw supplierResult.error;
+      const parts = [`purchase_number.eq.${Number(term) || -1}`, `supplier_invoice_number.ilike.%${term}%`];
+      const supplierIds = (supplierResult.data ?? []).map((row: any) => row.id);
+      if (supplierIds.length) parts.push(`supplier_id.in.(${supplierIds.join(",")})`);
+      if (/^\d+(\.\d+)?$/.test(term)) parts.push(`total.eq.${Math.round(Number(term) * 100)}`);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(term)) parts.push(`purchase_date.eq.${term}`);
+      query = query.or(parts.join(","));
+    }
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []).map((row: any) => ({
+      id: row.id,
+      purchaseNumber: row.purchase_number,
+      supplierInvoiceNumber: row.supplier_invoice_number,
+      total: Number(row.total ?? 0) / 100,
+      purchaseDate: row.purchase_date,
+      createdAt: row.created_at,
+      supplierId: row.supplier_id,
+    }));
   },
   async listPaymentVouchersPage(
     page: number,

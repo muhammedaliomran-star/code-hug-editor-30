@@ -55,22 +55,37 @@ function ReturnsPage() {
   const [returnType, setReturnType] = useState<"sale" | "supplier">("sale");
   const [sourceId, setSourceId] = useState("");
   const [reason, setReason] = useState("");
+  const [refundPaymentMethod, setRefundPaymentMethod] = useState("cash");
+  const [refundAccountId, setRefundAccountId] = useState("acc-cash-main");
+  const [refundReferenceNumber, setRefundReferenceNumber] = useState("");
   const [newItemId, setNewItemId] = useState("");
   const [newQuantity, setNewQuantity] = useState(1);
   const [items, setItems] = useState<Array<{ id: string; name: string; unitPrice: number; quantity: number; maxQuantity: number }>>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sourceSearch, setSourceSearch] = useState("");
+  const [sourceOptions, setSourceOptions] = useState<Array<any>>([]);
+  const [treasuryAccounts, setTreasuryAccounts] = useState<Array<{ id: string; name: string; active: boolean }>>([]);
+  const [returnFilterType, setReturnFilterType] = useState<"all" | "sale" | "supplier">("all");
+  const [returnFilterStatus, setReturnFilterStatus] = useState<"all" | "active" | "voided">("active");
+  const [returnPartyId, setReturnPartyId] = useState("all");
+  const [returnActorId, setReturnActorId] = useState("all");
+  const [returnActors, setReturnActors] = useState<Array<{ id: string; name: string }>>([]);
+  const [returnDateFrom, setReturnDateFrom] = useState("");
+  const [returnDateTo, setReturnDateTo] = useState("");
+  const [returnSummary, setReturnSummary] = useState({ totalAmount: 0, salesAmount: 0, supplierAmount: 0, operationCount: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reasonTouched, setReasonTouched] = useState(false);
   const [returnRows, setReturnRows] = useState<Array<any>>([]);
+  const [returnRefreshKey, setReturnRefreshKey] = useState(0);
   const [returnTotal, setReturnTotal] = useState(0);
   const [returnPage, setReturnPage] = useState(1);
   const [returnsLoading, setReturnsLoading] = useState(false);
   const RETURN_PAGE_SIZE = 20;
 
-  const selectedSource = returnType === "sale"
-    ? data.invoices.find((invoice) => invoice.id === sourceId)
-    : data.purchases.find((purchase) => purchase.id === sourceId);
+  const selectedSource = sourceOptions.find((source) => source.id === sourceId)
+    ?? (returnType === "sale" ? data.invoices : data.purchases).find((source) => source.id === sourceId)
+    ?? null;
   const sourceItems = returnType === "sale"
     ? data.invoiceItems.filter((item) => item.invoiceId === sourceId)
     : data.purchaseItems.filter((item) => item.purchaseId === sourceId);
@@ -94,18 +109,48 @@ function ReturnsPage() {
   useEffect(() => {
     let cancelled = false;
     setReturnsLoading(true);
-    db.listReturnsPage(returnPage, RETURN_PAGE_SIZE, { search: searchQuery })
-      .then((result) => {
+    const filters = {
+      search: searchQuery,
+      type: returnFilterType,
+      status: returnFilterStatus,
+      dateFrom: returnDateFrom || undefined,
+      dateTo: returnDateTo || undefined,
+      partyId: returnPartyId === "all" ? undefined : returnPartyId,
+      actorId: returnActorId === "all" ? undefined : returnActorId,
+    } as const;
+    Promise.all([db.listReturnsPage(returnPage, RETURN_PAGE_SIZE, filters), db.getReturnsSummary(filters)])
+      .then(([result, summary]) => {
         if (cancelled) return;
         setReturnRows(result.rows);
         setReturnTotal(result.total);
+        setReturnSummary(summary);
       })
       .catch((error) => {
         if (!cancelled) toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل المرتجعات");
       })
       .finally(() => { if (!cancelled) setReturnsLoading(false); });
     return () => { cancelled = true; };
-  }, [returnPage, searchQuery]);
+  }, [returnPage, searchQuery, returnFilterType, returnFilterStatus, returnPartyId, returnActorId, returnDateFrom, returnDateTo, returnRefreshKey]);
+
+  useEffect(() => {
+    db.listReturnActors().then(setReturnActors).catch(() => setReturnActors([]));
+  }, []);
+
+  useEffect(() => {
+    if (!isDialogOpen) return;
+    let cancelled = false;
+    Promise.all([
+      db.listTreasuryAccounts(),
+      db.listReturnSources(returnType, sourceSearch, 50),
+    ]).then(([accounts, sources]) => {
+      if (cancelled) return;
+      setTreasuryAccounts(accounts.filter((account) => account.active));
+      setSourceOptions(sources);
+    }).catch((error) => {
+      if (!cancelled) toast.error(error instanceof Error ? error.message : "تعذر تحميل المستندات");
+    });
+    return () => { cancelled = true; };
+  }, [isDialogOpen, returnType, sourceSearch]);
 
   if (data.loading) return <PageLoadingSkeleton type="table" />;
 
@@ -126,15 +171,20 @@ function ReturnsPage() {
         totalAmount: total,
         reason,
         notes: null,
-        items
+        items,
+        refundPaymentMethod,
+        refundAccountId,
+        refundReferenceNumber: refundReferenceNumber.trim() || null,
       });
       setSourceId("");
       setReason("");
+      setRefundReferenceNumber("");
       setReasonTouched(false);
       setItems([]);
       setNewItemId("");
       setNewQuantity(1);
       setIsDialogOpen(false);
+      setReturnRefreshKey((value) => value + 1);
       toast.success("تم تسجيل المرتجع بنجاح");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع");
@@ -159,7 +209,6 @@ function ReturnsPage() {
     setNewQuantity(1);
   };
 
-  const activeReturns = data.returns.filter((r) => r.status !== "voided");
   const filteredReturns = returnRows;
   const returnPageCount = Math.max(1, Math.ceil(returnTotal / RETURN_PAGE_SIZE));
   const selectedSupplier = returnType === "supplier" && selectedSource
@@ -211,13 +260,14 @@ function ReturnsPage() {
 
                   <div className="space-y-2 pt-1">
                     <Label className="text-xs font-black">{returnType === "sale" ? "الفاتورة الأصلية" : "المشتريات الأصلية"}</Label>
+                    <Input value={sourceSearch} onChange={(event) => setSourceSearch(event.target.value)} placeholder={returnType === "sale" ? "ابحث برقم الفاتورة..." : "ابحث برقم الشراء أو فاتورة المورد..."} className="h-10 bg-background/30 text-right text-sm" />
                     <Select value={sourceId} onValueChange={(value) => { setSourceId(value); setItems([]); }}>
                       <SelectTrigger className="h-12 bg-background/50 text-right font-bold"><SelectValue placeholder={returnType === "sale" ? "اختر فاتورة" : "اختر عملية شراء"} /></SelectTrigger>
                       <SelectContent>
-                        {(returnType === "sale" ? data.invoices : data.purchases).map((source: any) => (
+                        {sourceOptions.map((source: any) => (
                           <SelectItem key={source.id} value={source.id}>
                             {returnType === "sale"
-                              ? `فاتورة ${invoiceNumber(data.invoices, source.id)}`
+                              ? `فاتورة ${source.invoiceNumber ?? invoiceNumber(data.invoices, source.id)}`
                               : `شراء #${source.purchaseNumber ?? source.supplierInvoiceNumber ?? source.id.slice(0, 8)}`}
                             {returnType === "supplier" && data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name
                               ? ` — ${data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name}`
@@ -226,7 +276,7 @@ function ReturnsPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                    {selectedSource && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-muted-foreground"><span>{returnType === "sale" ? `فاتورة ${invoiceNumber(data.invoices, selectedSource.id)}` : `شراء #${(selectedSource as any).purchaseNumber ?? (selectedSource as any).supplierInvoiceNumber ?? selectedSource.id.slice(0, 8)}`}</span>{selectedSupplier && <span>{selectedSupplier.name}</span>}<span>{fmt(Number(selectedSource.total || 0))} ج.م</span></div>}
+                    {selectedSource && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-muted-foreground"><span>{returnType === "sale" ? `فاتورة ${(selectedSource as any).invoiceNumber ?? invoiceNumber(data.invoices, selectedSource.id)}` : `شراء #${(selectedSource as any).purchaseNumber ?? (selectedSource as any).supplierInvoiceNumber ?? selectedSource.id.slice(0, 8)}`}</span>{selectedSupplier && <span>{selectedSupplier.name}</span>}<span>{fmt(Number(selectedSource.total || 0))} ج.م</span></div>}
                   </div>
                   </section>
 
@@ -268,6 +318,34 @@ function ReturnsPage() {
                       <div><span className="text-muted-foreground">تأثير المخزون</span><div>{returnType === "sale" ? "إضافة للمخزون" : "خصم من المخزون"}</div></div>
                       <div><span className="text-muted-foreground">الإجمالي</span><div className={cn("font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(total)} ج.م</div></div>
                     </div>
+                    <div className="grid gap-3 border-t border-[var(--hairline)] pt-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-black">طريقة رد المبلغ</Label>
+                        <Select value={refundPaymentMethod} onValueChange={setRefundPaymentMethod}>
+                          <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="cash">نقدي</SelectItem>
+                            <SelectItem value="bank">تحويل بنكي</SelectItem>
+                            <SelectItem value="transfer">تحويل إلكتروني</SelectItem>
+                            <SelectItem value="none">بدون رد مالي</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-black">الخزينة / الحساب</Label>
+                        <Select value={refundAccountId} onValueChange={setRefundAccountId}>
+                          <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue placeholder="اختر الخزينة" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="acc-cash-main">الخزينة الرئيسية</SelectItem>
+                            {treasuryAccounts.filter((account) => account.id !== "acc-cash-main").map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label className="text-xs font-black">رقم مرجع العملية <span className="font-normal text-muted-foreground">(اختياري)</span></Label>
+                        <Input value={refundReferenceNumber} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
+                      </div>
+                    </div>
                   </section>
                 </div>
               </ScrollArea>
@@ -290,7 +368,7 @@ function ReturnsPage() {
         className="h-full"
           icon={Undo2}
           label="إجمالي المرتجعات"
-          value={activeReturns.reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={returnSummary.totalAmount}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -300,7 +378,7 @@ function ReturnsPage() {
         className="h-full"
           icon={TrendingUp}
           label="مرتجعات مبيعات"
-          value={activeReturns.filter(r => r.type === "sale").reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={returnSummary.salesAmount}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -310,7 +388,7 @@ function ReturnsPage() {
         className="h-full"
           icon={Package}
           label="مرتجعات موردين"
-          value={activeReturns.filter(r => r.type === "supplier").reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={returnSummary.supplierAmount}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -320,7 +398,7 @@ function ReturnsPage() {
         className="h-full"
           icon={History}
           label="عدد العمليات"
-          value={activeReturns.length}
+          value={returnSummary.operationCount}
           format={(n) => String(Math.round(n))}
           tone="neutral"
           masked={privacy}
@@ -331,7 +409,8 @@ function ReturnsPage() {
       {/* Full Width History Table/List */}
       <div className="space-y-4">
         <div className="sticky-search-bar mb-4">
-          <div className="bg-card/50 rounded-2xl border border-foreground/10 bg-card/70 p-5 flex flex-col lg:flex-row gap-5 items-center justify-between">
+          <div className="bg-card/50 rounded-2xl border border-foreground/10 bg-card/70 p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row gap-5 items-center justify-between">
             <div className="flex items-center gap-4 order-2 lg:order-1 w-full lg:w-auto">
               <div className="relative flex-1 lg:w-80">
                 <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -352,6 +431,31 @@ function ReturnsPage() {
                 <History className="w-5 h-5 text-foreground" />
               </div>
             </h3>
+            </div>
+            <div className="grid gap-2 border-t border-[var(--hairline)] pt-4 sm:grid-cols-2 lg:grid-cols-6">
+              <Select value={returnFilterType} onValueChange={(value) => { setReturnFilterType(value as typeof returnFilterType); setReturnPage(1); }}>
+                <SelectTrigger className="h-10 text-right text-xs font-bold"><SelectValue placeholder="نوع المرتجع" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">كل الأنواع</SelectItem><SelectItem value="sale">مرتجعات البيع</SelectItem><SelectItem value="supplier">مرتجعات الموردين</SelectItem></SelectContent>
+              </Select>
+              <Select value={returnFilterStatus} onValueChange={(value) => { setReturnFilterStatus(value as typeof returnFilterStatus); setReturnPage(1); }}>
+                <SelectTrigger className="h-10 text-right text-xs font-bold"><SelectValue placeholder="الحالة" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">كل الحالات</SelectItem><SelectItem value="active">فعال</SelectItem><SelectItem value="voided">ملغى</SelectItem></SelectContent>
+              </Select>
+              <Select value={returnPartyId} onValueChange={(value) => { setReturnPartyId(value); setReturnPage(1); }}>
+                <SelectTrigger className="h-10 text-right text-xs font-bold"><SelectValue placeholder="العميل / المورد" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">كل العملاء والموردين</SelectItem>
+                  {data.customers.map((customer) => <SelectItem key={`customer-${customer.id}`} value={customer.id}>عميل: {customer.name}</SelectItem>)}
+                  {data.suppliers.map((supplier) => <SelectItem key={`supplier-${supplier.id}`} value={supplier.id}>مورد: {supplier.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={returnActorId} onValueChange={(value) => { setReturnActorId(value); setReturnPage(1); }}>
+                <SelectTrigger className="h-10 text-right text-xs font-bold"><SelectValue placeholder="المستخدم" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">كل المستخدمين</SelectItem>{returnActors.map((actor) => <SelectItem key={actor.id} value={actor.id}>{actor.name}</SelectItem>)}</SelectContent>
+              </Select>
+              <Input type="date" value={returnDateFrom} onChange={(event) => { setReturnDateFrom(event.target.value); setReturnPage(1); }} className="h-10 text-right text-xs font-bold" aria-label="من تاريخ" />
+              <Input type="date" value={returnDateTo} onChange={(event) => { setReturnDateTo(event.target.value); setReturnPage(1); }} className="h-10 text-right text-xs font-bold" aria-label="إلى تاريخ" />
+            </div>
           </div>
         </div>
 
@@ -451,6 +555,7 @@ function ReturnsPage() {
                           if (!approved) return;
                           try {
                             await db.removeReturn(r.id);
+                            setReturnRefreshKey((value) => value + 1);
                             toast.success("تم إلغاء المرتجع وعكس آثاره");
                           } catch (error) {
                             toast.error(error instanceof Error ? error.message : "تعذر إلغاء المرتجع");
