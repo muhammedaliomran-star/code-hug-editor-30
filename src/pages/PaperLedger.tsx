@@ -33,6 +33,7 @@ export default function PaperLedgerPage() {
   const [legacyInstallments, setLegacyInstallments] = useState<any[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [operationId, setOperationId] = useState<string | null>(null);
   const [period, setPeriod] = useState<LedgerPeriod>("12");
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
 
@@ -172,10 +173,13 @@ export default function PaperLedgerPage() {
     if (!paidDate || !Number.isFinite(numericAmount) || numericAmount <= 0) return toast.error("حدد تاريخ السداد وأدخل مبلغًا صحيحًا");
     try {
       setSubmitting(true);
-      await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null);
+      const currentOperationId = operationId ?? crypto.randomUUID();
+      setOperationId(currentOperationId);
+      await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null, currentOperationId);
       toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
       setAmount("");
       setNotes("");
+      setOperationId(null);
       await loadRecords(selectedCustomer);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ السداد");
@@ -193,8 +197,8 @@ export default function PaperLedgerPage() {
       <div className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
         <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/25"><WalletCards className="h-5 w-5" /></span><div><h2 className="text-lg font-black">تسجيل سداد قديم</h2><p className="mt-1 text-sm text-muted-foreground">اختر العميل ثم سجّل تاريخ اليوم الذي تم فيه السداد فعلًا.</p></div></div>
         <div className="space-y-2"><label className="text-sm font-bold">العميل</label><div className="relative"><Search className="absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => { setQuery(event.target.value); if (selectedCustomerId && event.target.value !== selectedCustomer?.name) setSelectedCustomerId(null); }} placeholder="ابحث بالاسم أو كود العميل أو الهاتف..." className="pe-10" /></div>{!selectedCustomer && <div className="max-h-56 overflow-y-auto rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-1">{filteredCustomers.map((customer) => <button key={customer.id} type="button" onClick={() => selectCustomer(customer)} className="flex w-full items-center justify-between rounded-xl px-3 py-3 text-right transition hover:bg-primary/10"><span className="flex items-center gap-2"><UserRound className="h-4 w-4 text-primary" /><span><b>{customer.name}</b><span className="block text-xs text-muted-foreground">كود {getCustomerCode(customer)}{customer.phone ? ` · ${customer.phone}` : ""}</span></span></span><span className="text-xs text-muted-foreground">اختيار</span></button>)}{filteredCustomers.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">لا يوجد عميل مطابق.</p>}</div>}{selectedCustomer && <div className="flex items-center justify-between rounded-2xl border border-primary/25 bg-primary/8 px-4 py-3"><span><b>{selectedCustomer.name}</b><span className="ms-2 text-xs text-muted-foreground">كود {getCustomerCode(selectedCustomer)}</span></span><Button type="button" size="sm" variant="ghost" onClick={() => { setSelectedCustomerId(null); setQuery(""); }}>تغيير</Button></div>}</div>
-        <div className="grid gap-4 sm:grid-cols-2"><label className="space-y-2 text-sm font-bold">تاريخ السداد<DatePickerField value={paidDate} onChange={setPaidDate} placeholder="اختر تاريخ السداد" disabled={submitting} /></label><label className="space-y-2 text-sm font-bold">المبلغ<Input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="مثال: 500" disabled={submitting} /></label></div>
-        <label className="block space-y-2 text-sm font-bold">ملاحظات اختيارية<Input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="مثال: مثبت في الدفتر الورقي" disabled={submitting} /></label>
+        <div className="grid gap-4 sm:grid-cols-2"><label className="space-y-2 text-sm font-bold">تاريخ السداد<DatePickerField value={paidDate} onChange={(value) => { setPaidDate(value); setOperationId(null); }} placeholder="اختر تاريخ السداد" disabled={submitting} /></label><label className="space-y-2 text-sm font-bold">المبلغ<Input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setOperationId(null); }} placeholder="مثال: 500" disabled={submitting} /></label></div>
+        <label className="block space-y-2 text-sm font-bold">ملاحظات اختيارية<Input value={notes} onChange={(event) => { setNotes(event.target.value); setOperationId(null); }} placeholder="مثال: مثبت في الدفتر الورقي" disabled={submitting} /></label>
         <div className="rounded-2xl border border-warning/25 bg-warning/8 p-4 text-sm leading-7 text-muted-foreground"><b className="text-warning">مرجعية فقط:</b> هذا السداد لا يغيّر المديونية الحالية، ولا يظهر في تحصيلات اليوم أو الشهر، ولا ينشئ حركة خزينة.</div>
         <Button className="w-full" onClick={save} disabled={submitting || !selectedCustomer}>{submitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}<Check className="me-2 h-4 w-4" /></Button>
       </div></div>

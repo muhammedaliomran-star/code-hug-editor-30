@@ -715,12 +715,13 @@ export const db = {
     return data;
   },
 
-  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null): Promise<any> {
+  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment", {
       p_customer_id: customerId,
       p_paid_date: paidDate,
       p_amount: amount,
       p_notes: notes ?? null,
+      p_operation_id: operationId ?? null,
     });
     if (error) throw error;
     return data;
