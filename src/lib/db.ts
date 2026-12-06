@@ -714,7 +714,19 @@ export const db = {
   },
   async removeCustomer(id: string) {
     const { error } = await supabase.from("customers").delete().eq("id", id);
-    if (error) throw error;
+    if (error) {
+      if ((error as any).code === "23503" || /foreign key|violates.*constraint/i.test(error.message ?? "")) {
+        throw new Error("لا يمكن حذف العميل لأنه مرتبط بفواتير أو دفعات مالية. استخدم تجميد العميل للحفاظ على السجل المحاسبي.");
+      }
+      throw error;
+    }
+    const { data: stillThere, error: verifyError } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+    if (verifyError) throw verifyError;
+    if (stillThere) throw new Error("تعذر تأكيد حذف العميل. لم يتم تغيير البيانات.");
     await fetchAll();
   },
   async listSalesDrafts(): Promise<SalesDraft[]> {

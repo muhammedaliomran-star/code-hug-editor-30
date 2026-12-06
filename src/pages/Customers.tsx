@@ -817,15 +817,19 @@ function CustomersPage() {
                             <AlertDialogHeader>
                               <AlertDialogTitle>حذف العميل</AlertDialogTitle>
                               <AlertDialogDescription>
-                                هل أنت متأكد من حذف {c.name}؟ سيتم حذف كل فواتيره أيضاً.
+                                هل أنت متأكد من حذف {c.name}؟ سيتم الحذف فقط إذا لم توجد فواتير أو دفعات مرتبطة به، حفاظًا على السجل المالي.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>إلغاء</AlertDialogCancel>
                               <AlertDialogAction
-                                onClick={() => {
-                                  db.removeCustomer(c.id);
-                                  toast.success("تم حذف العميل");
+                                onClick={async () => {
+                                  try {
+                                    await db.removeCustomer(c.id);
+                                    toast.success("تم حذف العميل بنجاح");
+                                  } catch (error) {
+                                    toast.error(error instanceof Error ? error.message : "تعذر حذف العميل");
+                                  }
                                 }}
                               >
                                 حذف
