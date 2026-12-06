@@ -26,6 +26,7 @@ import { Route as DiscountsRouteImport } from './routes/discounts'
 import { Route as ExpensesRouteImport } from './routes/expenses'
 import { Route as LandingRouteImport } from './routes/landing'
 import { Route as OwnerRouteImport } from './routes/owner'
+import { Route as PaperLedgerRouteImport } from './routes/paper-ledger'
 import { Route as PaymentsRouteImport } from './routes/payments'
 import { Route as PosRouteImport } from './routes/pos'
 import { Route as PosDisplayRouteImport } from './routes/pos-display'
@@ -135,6 +136,11 @@ const LandingRoute = LandingRouteImport.update({
 const OwnerRoute = OwnerRouteImport.update({
   id: '/owner',
   path: '/owner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaperLedgerRoute = PaperLedgerRouteImport.update({
+  id: '/paper-ledger',
+  path: '/paper-ledger',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PaymentsRoute = PaymentsRouteImport.update({
@@ -281,6 +287,7 @@ export interface FileRoutesByFullPath {
   '/expenses': typeof ExpensesRoute
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
+  '/paper-ledger': typeof PaperLedgerRoute
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -325,6 +332,7 @@ export interface FileRoutesByTo {
   '/expenses': typeof ExpensesRoute
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
+  '/paper-ledger': typeof PaperLedgerRoute
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -370,6 +378,7 @@ export interface FileRoutesById {
   '/expenses': typeof ExpensesRoute
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
+  '/paper-ledger': typeof PaperLedgerRoute
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -416,6 +425,7 @@ export interface FileRouteTypes {
     | '/expenses'
     | '/landing'
     | '/owner'
+    | '/paper-ledger'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -546,6 +556,7 @@ export interface RootRouteChildren {
   ExpensesRoute: typeof ExpensesRoute
   LandingRoute: typeof LandingRoute
   OwnerRoute: typeof OwnerRoute
+  PaperLedgerRoute: typeof PaperLedgerRoute
   PaymentsRoute: typeof PaymentsRoute
   PosRoute: typeof PosRoute
   PosDisplayRoute: typeof PosDisplayRoute
@@ -692,6 +703,13 @@ declare module '@tanstack/react-router' {
       path: '/owner'
       fullPath: '/owner'
       preLoaderRoute: typeof OwnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/paper-ledger': {
+      id: '/paper-ledger'
+      path: '/paper-ledger'
+      fullPath: '/paper-ledger'
+      preLoaderRoute: typeof PaperLedgerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/payments': {
@@ -890,6 +908,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExpensesRoute: ExpensesRoute,
   LandingRoute: LandingRoute,
   OwnerRoute: OwnerRoute,
+  PaperLedgerRoute: PaperLedgerRoute,
   PaymentsRoute: PaymentsRoute,
   PosRoute: PosRoute,
   PosDisplayRoute: PosDisplayRoute,

@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Settings,
   Home,
+  BookOpen,
 } from "lucide-react";
 import type { ModulePermissions } from "@/lib/licensing";
 import type { StaffPermissions, StaffRole } from "@/lib/staff";
@@ -80,6 +81,7 @@ export const navGroups: NavGroup[] = [
     icon: Users,
     items: [
       { to: "/customers", label: "العملاء", icon: Users },
+      { to: "/paper-ledger", label: "سداد الدفتر الورقي", icon: BookOpen },
       { to: "/alerts", label: "المنبه", icon: Bell, alertKey: true as const },
       { to: "/shipping", label: "الشحن", icon: Truck },
     ],
