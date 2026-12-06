@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePickerField } from "@/components/DatePickerField";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MetricCard } from "@/components/MetricCard";
 import { CustomerDialog } from "@/components/customers/CustomerDialog";
@@ -24,11 +23,9 @@ import { StarRating } from "@/components/StarRating";
 import { usePrivacy } from "@/lib/privacy";
 import { useLocation, useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, Banknote, CalendarDays, ChevronLeft, ChevronRight, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, X } from "lucide-react";
+import { ArrowRight, Banknote, CalendarDays, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { format, parseISO } from "date-fns";
-import { ar } from "date-fns/locale";
 
 type DetailsStatus = "all" | "paid" | "partial" | "overdue" | "cancelled";
 const LEGACY_MONTHLY_INSTALLMENT = 500;
@@ -49,7 +46,6 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [legacyPaymentNotes, setLegacyPaymentNotes] = useState("");
   const [legacyPaymentSubmitting, setLegacyPaymentSubmitting] = useState(false);
   const [paperPaymentOpen, setPaperPaymentOpen] = useState(false);
-  const [paperPaymentMonth, setPaperPaymentMonth] = useState(new Date().toISOString().slice(0, 7));
   const [paperPaymentDate, setPaperPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [paperPaymentAmount, setPaperPaymentAmount] = useState(String(LEGACY_MONTHLY_INSTALLMENT));
   const [paperPaymentNotes, setPaperPaymentNotes] = useState("");
@@ -174,13 +170,13 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
 
   const savePaperPayment = async () => {
     const amount = Number(paperPaymentAmount);
-    if (!paperPaymentMonth || !paperPaymentDate || !Number.isFinite(amount) || amount <= 0) {
-      toast.error("حدد الشهر والتاريخ وأدخل مبلغًا صحيحًا");
+    if (!paperPaymentDate || !Number.isFinite(amount) || amount <= 0) {
+      toast.error("حدد تاريخ السداد وأدخل مبلغًا صحيحًا");
       return;
     }
     try {
       setPaperPaymentSubmitting(true);
-      await db.recordCustomerLegacyPaperPayment(c.id, `${paperPaymentMonth}-01`, paperPaymentDate, amount, paperPaymentNotes || null);
+      await db.recordCustomerLegacyPaperPayment(c.id, paperPaymentDate, amount, paperPaymentNotes || null);
       toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
       setPaperPaymentOpen(false);
       setPaperPaymentNotes("");
@@ -208,20 +204,12 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       <TabsContent value="timeline" className="bezel-shell"><div className="bezel-core p-5"><h2 className="mb-4 flex items-center gap-2 font-black"><History className="h-5 w-5 text-primary" />الخط الزمني للحساب</h2>{timeline.length === 0 ? <EmptyMessage title="لا توجد حركات مالية لهذا العميل" /> : <div className="relative space-y-3 border-e-2 border-border/60 pe-5">{timeline.map((entry) => <div key={entry.id} className="relative rounded-xl border border-foreground/10 p-4"><span className="absolute -end-[27px] top-5 h-3 w-3 rounded-full border-2 border-background bg-primary" /><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{entry.kind === "purchase" ? "فاتورة بيع" : entry.kind === "opening" ? "رصيد افتتاحي" : "دفعة"}</span><span className="text-xs text-muted-foreground">{isoToDDMMYYYY(entry.date.slice(0, 10))}</span></div><div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{entry.description}</span><strong className={entry.kind === "payment" ? "text-success" : "text-danger"}>{entry.kind === "payment" ? "−" : "+"} {fmt(entry.amount)} ج.م</strong></div><div className="mt-2 border-t border-foreground/10 pt-2 text-xs text-muted-foreground">الرصيد بعد الحركة: <b className="text-foreground">{fmt(entry.runningBalance)} ج.م</b></div></div>)}</div>}</div></TabsContent>
     </Tabs>
     <Dialog open={Boolean(legacyPaymentRow)} onOpenChange={(open) => !open && !legacyPaymentSubmitting && setLegacyPaymentRow(null)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>تسجيل سداد قسط قديم</DialogTitle><DialogDescription>حدد تاريخ السداد الحقيقي والمبلغ المدفوع للقسط رقم {legacyPaymentRow?.installmentNumber}.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">تاريخ السداد<DatePickerField value={legacyPaymentDate} onChange={setLegacyPaymentDate} placeholder="اختر تاريخ السداد" disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ المدفوع<Input type="number" min="0.01" step="0.01" max={legacyPaymentRow?.remainingAmount ?? undefined} value={legacyPaymentAmount} onChange={(event) => setLegacyPaymentAmount(event.target.value)} disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">ملاحظات اختيارية<Input value={legacyPaymentNotes} onChange={(event) => setLegacyPaymentNotes(event.target.value)} disabled={legacyPaymentSubmitting} placeholder="مثال: تم السداد من الدفتر الورقي" /></label><div className="rounded-xl bg-foreground/[0.04] p-3 text-sm">المتبقي قبل السداد: <b>{fmt(legacyPaymentRow?.remainingAmount ?? 0)} ج.م</b></div></div><DialogFooter><Button variant="outline" onClick={() => setLegacyPaymentRow(null)} disabled={legacyPaymentSubmitting}>إلغاء</Button><Button onClick={payLegacyInstallment} disabled={legacyPaymentSubmitting}>{legacyPaymentSubmitting ? "جاري التسجيل..." : "تأكيد السداد"}</Button></DialogFooter></DialogContent></Dialog>
-    <Dialog open={paperPaymentOpen} onOpenChange={(open) => !open && !paperPaymentSubmitting && setPaperPaymentOpen(false)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>إضافة سداد من الدفتر الورقي</DialogTitle><DialogDescription>هذا السجل للمرجعية فقط ولن يغير مديونية البرنامج أو الخزينة.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">الشهر المسدد<MonthPickerField value={paperPaymentMonth} onChange={setPaperPaymentMonth} disabled={paperPaymentSubmitting} /></label><label className="block text-sm font-bold">يوم السداد الفعلي<DatePickerField value={paperPaymentDate} onChange={setPaperPaymentDate} placeholder="اختر يوم السداد" disabled={paperPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ<Input type="number" min="0.01" step="0.01" value={paperPaymentAmount} onChange={(event) => setPaperPaymentAmount(event.target.value)} disabled={paperPaymentSubmitting} /></label><label className="block text-sm font-bold">ملاحظات اختيارية<Input value={paperPaymentNotes} onChange={(event) => setPaperPaymentNotes(event.target.value)} disabled={paperPaymentSubmitting} placeholder="مثال: مثبت في الدفتر الورقي" /></label></div><DialogFooter><Button variant="outline" onClick={() => setPaperPaymentOpen(false)} disabled={paperPaymentSubmitting}>إلغاء</Button><Button onClick={savePaperPayment} disabled={paperPaymentSubmitting}>{paperPaymentSubmitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={paperPaymentOpen} onOpenChange={(open) => !open && !paperPaymentSubmitting && setPaperPaymentOpen(false)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>إضافة سداد من الدفتر الورقي</DialogTitle><DialogDescription>اختر تاريخ السداد فقط؛ الشهر سيتم حفظه تلقائيًا من نفس التاريخ، ولن تتأثر مديونية البرنامج أو الخزينة.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">تاريخ السداد<DatePickerField value={paperPaymentDate} onChange={setPaperPaymentDate} placeholder="اختر تاريخ السداد" disabled={paperPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ<Input type="number" min="0.01" step="0.01" value={paperPaymentAmount} onChange={(event) => setPaperPaymentAmount(event.target.value)} disabled={paperPaymentSubmitting} /></label><label className="block text-sm font-bold">ملاحظات اختيارية<Input value={paperPaymentNotes} onChange={(event) => setPaperPaymentNotes(event.target.value)} disabled={paperPaymentSubmitting} placeholder="مثال: مثبت في الدفتر الورقي" /></label></div><DialogFooter><Button variant="outline" onClick={() => setPaperPaymentOpen(false)} disabled={paperPaymentSubmitting}>إلغاء</Button><Button onClick={savePaperPayment} disabled={paperPaymentSubmitting}>{paperPaymentSubmitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}</Button></DialogFooter></DialogContent></Dialog>
   </main></PageTransition></AppShell>;
 }
 
 function CustomerDetailsLoading() {
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl"><div className="h-10 w-2/3 animate-pulse rounded-xl bg-foreground/10" /><div className="h-32 animate-pulse rounded-3xl bg-foreground/10" /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /></div><div className="h-64 animate-pulse rounded-3xl bg-foreground/10" /></main></PageTransition></AppShell>;
-}
-
-function MonthPickerField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const selected = value ? parseISO(`${value}-01`) : undefined;
-  const [year, setYear] = useState(selected?.getFullYear() ?? new Date().getFullYear());
-  const months = Array.from({ length: 12 }, (_, month) => ({ month, label: format(new Date(year, month, 1), "MMMM", { locale: ar }) }));
-  return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><Button type="button" variant="outline" disabled={disabled} className="group h-10 w-full justify-between rounded-xl border-border/60 bg-background/70 px-3 text-right font-medium"><span className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary/80" /><span dir="ltr" className="text-xs">{selected ? format(selected, "MMMM yyyy", { locale: ar }) : "اختر الشهر"}</span></span><span className="text-[10px] font-bold text-muted-foreground">فتح</span></Button></PopoverTrigger><PopoverContent dir="rtl" align="start" className="w-[280px] rounded-2xl border-border/70 bg-card/95 p-3 shadow-[0_24px_70px_-28px_hsl(0_0%_0%/0.8)]"><div className="mb-3 flex items-center justify-between rounded-xl bg-foreground/[0.04] p-1"><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setYear((current) => current - 1)} aria-label="السنة السابقة"><ChevronRight className="h-4 w-4" /></Button><span className="text-sm font-black tabular-nums">{year}</span><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setYear((current) => current + 1)} aria-label="السنة التالية"><ChevronLeft className="h-4 w-4" /></Button></div><div className="grid grid-cols-3 gap-2">{months.map(({ month, label }) => { const monthValue = `${year}-${String(month + 1).padStart(2, "0")}`; const active = value === monthValue; return <button key={monthValue} type="button" onClick={() => { onChange(monthValue); setOpen(false); }} className={`rounded-xl px-2 py-3 text-xs font-bold transition-colors ${active ? "bg-primary text-primary-foreground shadow-sm" : "bg-foreground/[0.04] text-foreground hover:bg-primary/10 hover:text-primary"}`}>{label}</button>; })}</div></PopoverContent></Popover>;
 }
 
 function LegacyInstallmentTable({ rows, onPay }: { rows: any[]; onPay: (row: any) => void }) {
