@@ -132,9 +132,11 @@ export default function PaperLedgerPage() {
 
     const activeRecords = records.filter((record) => !record.voided);
     const recordsByMonth = new Map<string, number>();
+    const recordCountByMonth = new Map<string, number>();
     activeRecords.forEach((record) => {
       const key = String(record.paperMonth).slice(0, 7);
       recordsByMonth.set(key, (recordsByMonth.get(key) ?? 0) + Number(record.amount ?? 0));
+      recordCountByMonth.set(key, (recordCountByMonth.get(key) ?? 0) + 1);
     });
     const scopedRecords = period === "year"
       ? records.filter((record) => String(record.paperMonth).startsWith(`${selectedYear}-`))
@@ -151,17 +153,30 @@ export default function PaperLedgerPage() {
     const paidInstallments = scopedInstallments.filter((row) => row.status === "paid").length;
     const overdue = scopedInstallments.filter((row) => row.status === "overdue").length;
     const upcoming = scopedInstallments.filter((row) => row.status === "upcoming" || row.status === "partial").length;
+    const nextInstallment = [...scopedInstallments]
+      .filter((row) => row.status === "upcoming" || row.status === "partial")
+      .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))[0] ?? null;
     const latestRecord = [...activeScopedRecords].sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
     const monthly = monthKeys.map((key) => {
       const date = new Date(`${key}-01T12:00:00`);
-      return { key, label: new Intl.DateTimeFormat("ar-EG", { month: "short", year: period === "all" ? "2-digit" : undefined }).format(date), amount: recordsByMonth.get(key) ?? 0 };
+      return { key, label: new Intl.DateTimeFormat("ar-EG", { month: "short", year: period === "all" ? "2-digit" : undefined }).format(date), amount: recordsByMonth.get(key) ?? 0, count: recordCountByMonth.get(key) ?? 0 };
     });
+    const formatMonth = (key: string) => new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(new Date(`${key}-01T12:00:00`));
+    const periodLabel = period === "all" && monthKeys.length > 0
+      ? `من ${formatMonth(monthKeys[0])} حتى الآن`
+      : period === "year" ? `سنة ${selectedYear}` : `آخر ${period} أشهر`;
     return {
       paidMonths: paidMonths.size,
       total: activeScopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
       scopedRecords,
       latestAmount: Number(latestRecord?.amount ?? 0),
       latestDate: latestRecord?.paidDate ?? null,
+      nextInstallment,
+      installmentTotal: scopedInstallments.length,
+      upcoming,
+      upcomingAmount: scopedInstallments.filter((row) => row.status === "upcoming" || row.status === "partial").reduce((sum, row) => sum + Number(row.remainingAmount ?? 0), 0),
+      periodLabel,
+      activeScopedCount: activeScopedRecords.length,
       donut: [
         { name: "مسدد", value: paidInstallments, color: "#54c92d" },
         { name: "فائت", value: overdue, color: "#f4b41a" },
@@ -246,12 +261,20 @@ export default function PaperLedgerPage() {
 
     {selectedCustomer && <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-3"><div><h2 className="font-black">إحصائيات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">اختر الفترة التي تريد مراجعتها بدون التأثير على أرقام البرنامج.</p></div><div className="flex flex-wrap items-center gap-2"><label className="text-xs font-bold text-muted-foreground">الفترة<select className="ms-2 h-10 rounded-xl border border-foreground/10 bg-background px-3 text-sm text-foreground" value={period} onChange={(event) => setPeriod(event.target.value as LedgerPeriod)}><option value="6">آخر 6 أشهر</option><option value="12">آخر 12 شهرًا</option><option value="year">سنة محددة</option><option value="all">كل السجل</option></select></label>{period === "year" && <label className="text-xs font-bold text-muted-foreground">السنة<select className="ms-2 h-10 rounded-xl border border-foreground/10 bg-background px-3 text-sm text-foreground" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{availableYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>}</div></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><SummaryMetric label="شهور مسددة ورقيًا" value={`${chartData.paidMonths} شهر`} tone="text-primary" /><SummaryMetric label="إجمالي السداد الورقي" value={`${fmt(chartData.total)} ج.م`} tone="text-success" /><SummaryMetric label="الشهور الفائتة" value={`${chartData.donut[1].value} شهر`} tone="text-warning" /><SummaryMetric label="آخر سداد ورقي" value={chartData.latestAmount ? `${fmt(chartData.latestAmount)} ج.م` : "لا يوجد"} tone="text-success" /><SummaryMetric label="تاريخ آخر سداد" value={chartData.latestDate ? isoToDDMMYYYY(chartData.latestDate) : "لا يوجد"} tone="text-foreground" /></div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex items-center justify-between"><h2 className="font-black">حالة الأقساط القديمة</h2><span className="text-xs text-muted-foreground">مصدرها جدول الأقساط فقط</span></div><div className="relative mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData.donut} dataKey="value" nameKey="name" innerRadius={66} outerRadius={92} paddingAngle={3} stroke="none">{chartData.donut.map((entry) => <Cell key={entry.name} fill={entry.color} />)}</Pie><Tooltip formatter={(value: any, name: any) => [`${Number(value)} شهر`, name]} /></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-black tabular-nums">{chartData.donut[0].value}</span><span className="text-xs text-muted-foreground">شهر مسدد</span></div></div><div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{chartData.donut.map((entry) => <span key={entry.name} className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color }} />{entry.name}</span>)}</div></div></div><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex items-center justify-between"><h2 className="font-black">دفعات الدفتر الورقي</h2><span className="text-xs text-muted-foreground">الفترة المحددة</span></div><div className="mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData.monthly} margin={{ top: 12, right: 4, left: -18, bottom: 0 }}><CartesianGrid vertical={false} stroke="hsl(var(--border) / 0.35)" /><XAxis dataKey="label" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value: any) => [`${fmt(Number(value))} ج.م`, "السداد"]} cursor={{ fill: "hsl(var(--foreground) / 0.04)" }} /><Bar dataKey="amount" fill="#6675ee" radius={[4, 4, 0, 0]} maxBarSize={18} /></BarChart></ResponsiveContainer></div><div className="mt-2 text-center text-xs text-muted-foreground">إجمالي السداد الورقي في الفترة: <b className="text-foreground">{fmt(chartData.total)} ج.م</b></div></div></div></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"><SummaryMetric label="شهور مسددة ورقيًا" value={`${chartData.paidMonths} شهر`} tone="text-primary" /><SummaryMetric label="إجمالي السداد الورقي" value={`${fmt(chartData.total)} ج.م`} tone="text-success" /><SummaryMetric label="الأقساط الفائتة" value={`${chartData.donut[1].value} شهر`} tone="text-warning" /><SummaryMetric label="الأقساط القادمة" value={`${chartData.upcoming} شهر`} tone="text-info" /><SummaryMetric label="آخر سداد ورقي" value={chartData.latestAmount ? `${fmt(chartData.latestAmount)} ج.م` : "لا يوجد"} tone="text-success" /><SummaryMetric label="تاريخ آخر سداد" value={chartData.latestDate ? isoToDDMMYYYY(chartData.latestDate) : "لا يوجد"} tone="text-foreground" /></div>
+      <div className="flex items-center justify-between rounded-2xl border border-primary/15 bg-primary/[0.035] px-4 py-3 text-sm"><span className="font-bold">الفترة المحسوبة</span><span className="text-muted-foreground">{chartData.periodLabel}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-info/15 bg-info/[0.035] px-4 py-3 text-sm"><span className="font-bold">القسط القادم</span><span className="text-info">{chartData.nextInstallment ? `${fmt(chartData.nextInstallment.remainingAmount)} ج.م · ${isoToDDMMYYYY(chartData.nextInstallment.dueDate)}` : "لا يوجد قسط قادم"} · إجمالي المتبقي القادم {fmt(chartData.upcomingAmount)} ج.م</span></div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">حالة جدول الأقساط القديمة</h2><p className="mt-1 text-xs text-muted-foreground">لا تشمل سدادات الدفتر الورقي</p></div><span className="text-xs text-muted-foreground">{chartData.installmentTotal} أقساط</span></div><div className="relative mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData.donut} dataKey="value" nameKey="name" innerRadius={66} outerRadius={92} paddingAngle={3} stroke="none">{chartData.donut.map((entry) => <Cell key={entry.name} fill={entry.color} />)}</Pie><Tooltip formatter={(value: any, name: any) => [`${Number(value)} شهر`, name]} /></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-black tabular-nums">{chartData.donut[0].value} <span className="text-base font-bold">من {chartData.installmentTotal}</span></span><span className="text-xs text-muted-foreground">أقساط مسددة</span></div></div><div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{chartData.donut.map((entry) => <span key={entry.name} className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color }} />{entry.name}</span>)}</div></div></div><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">دفعات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">السدادات الورقية فقط · {chartData.periodLabel}</p></div>{chartData.activeScopedCount === 1 && <Badge variant="outline" className="border-primary/30 text-primary">سداد واحد في الفترة</Badge>}</div>{chartData.activeScopedCount === 0 ? <div className="grid h-64 place-items-center text-center text-sm text-muted-foreground">لا توجد سدادات ورقية في الفترة المحددة</div> : <div className="mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData.monthly} margin={{ top: 12, right: 4, left: -18, bottom: 0 }}><CartesianGrid vertical={false} stroke="hsl(var(--border) / 0.35)" /><XAxis dataKey="label" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip content={<PaperMonthlyTooltip />} cursor={{ fill: "hsl(var(--foreground) / 0.04)" }} /><Bar dataKey="amount" fill="#6675ee" radius={[4, 4, 0, 0]} maxBarSize={18} /></BarChart></ResponsiveContainer></div>}<div className="mt-2 text-center text-xs text-muted-foreground">إجمالي السداد الورقي في الفترة: <b className="text-foreground">{fmt(chartData.total)} ج.م</b></div></div></div></div>
     </section>}
   </main></PageTransition></AppShell>;
 }
 
 function SummaryMetric({ label, value, tone }: { label: string; value: string; tone: string }) {
   return <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4"><div className="text-xs text-muted-foreground">{label}</div><div className={`mt-2 text-lg font-black ${tone}`}>{value}</div></div>;
+}
+
+function PaperMonthlyTooltip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0]?.payload ?? {};
+  return <div className="rounded-xl border border-foreground/10 bg-background/95 px-3 py-2 text-xs shadow-xl"><div className="font-bold">{label}</div><div className="mt-1 text-success">السداد: {fmt(Number(point.amount ?? 0))} ج.م</div><div className="text-muted-foreground">عدد السدادات: {point.count ?? 0}</div></div>;
 }
