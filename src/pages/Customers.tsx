@@ -192,6 +192,7 @@ function CustomersPage() {
     const nowDate = new Date();
     const monthStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
     for (const p of data.payments) {
+      if (p.voided) continue;
       const t = new Date(p.paidAt).getTime();
       if (now - t <= week) thisWeek += p.amount;
       else if (now - t <= 2 * week) prevWeek += p.amount;

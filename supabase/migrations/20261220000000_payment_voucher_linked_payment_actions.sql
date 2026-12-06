@@ -32,15 +32,6 @@ begin
     raise exception 'هذا سند مستقل ولا يرتبط بدفعة فاتورة';
   end if;
 
-  if v_row.status = 'voided' then
-    return jsonb_build_object(
-      'voucher_id', v_row.id,
-      'payment_id', v_row.payment_id,
-      'status', v_row.status,
-      'idempotent_replay', true
-    );
-  end if;
-
   select * into v_payment
   from public.payments
   where id = v_row.payment_id
@@ -55,6 +46,9 @@ begin
     v_payment.id,
     coalesce(nullif(trim(p_reason), ''), 'إلغاء سند ودفعة الفاتورة المرتبطة')
   );
+
+  -- This also repairs the common case where the voucher was voided first
+  -- while its linked invoice payment was still active.
 
   update public.payment_vouchers
   set

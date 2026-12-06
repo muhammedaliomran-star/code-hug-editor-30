@@ -656,7 +656,7 @@ export default function PaymentsPage() {
                           <RotateCcw className="h-4 w-4" />
                         </Button>
                       )}
-                      {voucher.status !== "voided" && voucher.paymentId && (
+                      {voucher.paymentId && (
                         <Button
                           variant="ghost"
                           size="icon"
