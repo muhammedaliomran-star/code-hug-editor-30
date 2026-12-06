@@ -211,6 +211,9 @@ function ReturnsPage() {
 
   const filteredReturns = returnRows;
   const returnPageCount = Math.max(1, Math.ceil(returnTotal / RETURN_PAGE_SIZE));
+  const periodLabel = returnDateFrom || returnDateTo
+    ? `من ${returnDateFrom || "البداية"} إلى ${returnDateTo || "اليوم"}`
+    : "كل الفترات";
   const selectedSupplier = returnType === "supplier" && selectedSource
     ? data.suppliers.find((supplier) => supplier.id === (selectedSource as any).supplierId)
     : null;
@@ -220,7 +223,7 @@ function ReturnsPage() {
     <>
       <PageHeader
         title="المرتجعات"
-        subtitle="إدارة مرتجعات المبيعات والمشتريات والربط مع المخازن."
+        subtitle={`إدارة مرتجعات المبيعات والمشتريات والربط مع المخازن • ${periodLabel}`}
         icon={<Undo2 className="w-8 h-8" />}
         action={
           <div className="flex items-center gap-2">
@@ -366,36 +369,40 @@ function ReturnsPage() {
       <div className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-4 mb-14">
         <MetricCard
         className="h-full"
+          mini
           icon={Undo2}
           label="إجمالي المرتجعات"
           value={returnSummary.totalAmount}
           format={(n) => `${fmt(n)} ج.م`}
-          tone="neutral"
+          tone="positive"
           masked={privacy}
           sub="مبيعات + موردين"
         />
         <MetricCard
         className="h-full"
+          mini
           icon={TrendingUp}
           label="مرتجعات مبيعات"
           value={returnSummary.salesAmount}
           format={(n) => `${fmt(n)} ج.م`}
-          tone="neutral"
+          tone="danger"
           masked={privacy}
           sub="مرتجعات من العملاء"
         />
         <MetricCard
         className="h-full"
+          mini
           icon={Package}
           label="مرتجعات موردين"
           value={returnSummary.supplierAmount}
           format={(n) => `${fmt(n)} ج.م`}
-          tone="neutral"
+          tone="warning"
           masked={privacy}
           sub="مرتجعات للموردين"
         />
         <MetricCard
         className="h-full"
+          mini
           icon={History}
           label="عدد العمليات"
           value={returnSummary.operationCount}
@@ -468,8 +475,18 @@ function ReturnsPage() {
                 <div className=" px-6 py-10">
                   <EmptyState
                     icon={History}
-                    title="لا توجد سجلات مطابقة"
-                    hint="لم نتمكن من العثور على أي عمليات مرتجعة مسجلة تطابق معايير البحث الحالية."
+                    title="لا توجد مرتجعات خلال الفترة المحددة"
+                    hint="ابدأ بتسجيل أول مرتجع بيع أو مرتجع مورد، أو غيّر الفلاتر لعرض نتائج أخرى."
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <Button type="button" size="sm" className="rounded-xl bg-danger text-danger-foreground hover:bg-danger/90" onClick={() => { setReturnType("sale"); setSourceId(""); setItems([]); setIsDialogOpen(true); }}>
+                          <Plus className="me-1.5 h-4 w-4" /> مرتجع بيع
+                        </Button>
+                        <Button type="button" size="sm" className="rounded-xl bg-warning text-warning-foreground hover:bg-warning/90" onClick={() => { setReturnType("supplier"); setSourceId(""); setItems([]); setIsDialogOpen(true); }}>
+                          <Plus className="me-1.5 h-4 w-4" /> مرتجع مورد
+                        </Button>
+                      </div>
+                    }
                   />
                 </div>
               </div>
