@@ -45,6 +45,10 @@ const ALLOWED_OFFLINE_RPCS = new Set([
   "create_payment_voucher",
   "update_payment_voucher",
   "void_payment_voucher",
+  "create_manual_treasury_transaction",
+  "delete_manual_treasury_transaction",
+  "create_treasury_transfer",
+  "delete_treasury_transfer",
   "create_sale_return_with_refund",
   "update_sale_invoice_workflow",
   "create_sales_draft",
@@ -167,6 +171,48 @@ const table = (name: string) => (supabase.from as any)(name);
  */
 export async function applyQueuedItem(item: OfflineQueueItem): Promise<void> {
   if (!item.tableName) throw new Error("queue item without table name");
+
+  // Migrate legacy treasury queue entries written before treasury RPC-only
+  // writes were enabled. They must never be replayed as direct table writes.
+  if (item.tableName === "treasury_transactions") {
+    const row = (item.payload ?? {}) as Record<string, any>;
+    if (item.operation === "upsert") {
+      if (row.type === "transfer") {
+        const { error } = await (supabase.rpc as any)("create_treasury_transfer", {
+          p_transfer_id: row.id,
+          p_from_account_id: row.from_account_id,
+          p_to_account_id: row.to_account_id,
+          p_amount: row.amount,
+          p_fee: row.fee ?? 0,
+          p_reference_number: row.reference_number ?? null,
+          p_description: row.description ?? null,
+          p_created_at: row.created_at ?? new Date().toISOString(),
+        });
+        if (error) throw error;
+        return;
+      }
+      const { error } = await (supabase.rpc as any)("create_manual_treasury_transaction", {
+        p_transaction_id: row.id,
+        p_account_id: row.from_account_id || row.to_account_id || "acc-cash-main",
+        p_type: row.type === "manual_out" ? "out" : "in",
+        p_amount: row.amount,
+        p_category: row.category ?? "عام",
+        p_description: row.description ?? null,
+        p_reference_number: row.reference_number ?? null,
+        p_created_at: row.created_at ?? new Date().toISOString(),
+      });
+      if (error) throw error;
+      return;
+    }
+    if (item.operation === "delete") {
+      const { error } = await (supabase.rpc as any)("delete_treasury_transaction", {
+        p_transaction_id: row.id,
+      });
+      if (error) throw error;
+      return;
+    }
+    throw new Error("Unsupported legacy treasury queue operation");
+  }
 
   if (item.operation === "rpc") {
     const payload = (item.payload ?? {}) as { name?: string; args?: Record<string, unknown> };

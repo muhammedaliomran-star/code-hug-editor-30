@@ -16,6 +16,11 @@ import type {
 
 const table = (name: string) => (supabase.from as any)(name);
 
+async function rpcOrThrow(name: string, args: Record<string, unknown>): Promise<void> {
+  const { error } = await (supabase.rpc as any)(name, args);
+  if (error) throw error;
+}
+
 async function uid(): Promise<string | null> {
   try {
     const { data } = await supabase.auth.getUser();
@@ -159,10 +164,20 @@ export async function removeAccount(id: string): Promise<void> {
 export async function pushManualTransaction(tx: ManualCashTransaction): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
+  const args = {
+    p_transaction_id: tx.id,
+    p_account_id: tx.accountId,
+    p_type: tx.type,
+    p_amount: tx.amount ?? 0,
+    p_category: tx.category || "عام",
+    p_description: tx.title,
+    p_reference_number: tx.referenceNumber ?? null,
+    p_created_at: tx.createdAt || new Date().toISOString(),
+  };
   try {
-    await withRetry(() => table("treasury_transactions").upsert(manualToRow(tx, user_id)));
+    await withRetry(() => rpcOrThrow("create_manual_treasury_transaction", args));
   } catch {
-    enqueueOffline({ tableName: "treasury_transactions", operation: "upsert", payload: manualToRow(tx, user_id) });
+    enqueueOffline({ tableName: "__rpc__", operation: "rpc", payload: { name: "create_manual_treasury_transaction", args } });
   }
 }
 
@@ -170,19 +185,29 @@ export async function removeManualTransaction(id: string): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
   try {
-    await withRetry(() => table("treasury_transactions").delete().eq("user_id", user_id).eq("id", id));
+    await withRetry(() => rpcOrThrow("delete_manual_treasury_transaction", { p_transaction_id: id }));
   } catch {
-    enqueueOffline({ tableName: "treasury_transactions", operation: "delete", payload: { id, user_id } });
+    enqueueOffline({ tableName: "__rpc__", operation: "rpc", payload: { name: "delete_manual_treasury_transaction", args: { p_transaction_id: id } } });
   }
 }
 
 export async function pushTransfer(tr: InternalTransfer): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
+  const args = {
+    p_transfer_id: tr.id,
+    p_from_account_id: tr.fromAccountId,
+    p_to_account_id: tr.toAccountId,
+    p_amount: tr.amount ?? 0,
+    p_fee: tr.fee ?? 0,
+    p_reference_number: tr.referenceNumber ?? null,
+    p_description: `تحويل ${tr.transferNumber}`,
+    p_created_at: tr.createdAt || new Date().toISOString(),
+  };
   try {
-    await withRetry(() => table("treasury_transactions").upsert(transferToRow(tr, user_id)));
+    await withRetry(() => rpcOrThrow("create_treasury_transfer", args));
   } catch {
-    enqueueOffline({ tableName: "treasury_transactions", operation: "upsert", payload: transferToRow(tr, user_id) });
+    enqueueOffline({ tableName: "__rpc__", operation: "rpc", payload: { name: "create_treasury_transfer", args } });
   }
 }
 
@@ -190,9 +215,9 @@ export async function removeTransfer(id: string): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
   try {
-    await withRetry(() => table("treasury_transactions").delete().eq("user_id", user_id).eq("id", id));
+    await withRetry(() => rpcOrThrow("delete_treasury_transfer", { p_transfer_id: id }));
   } catch {
-    enqueueOffline({ tableName: "treasury_transactions", operation: "delete", payload: { id, user_id } });
+    enqueueOffline({ tableName: "__rpc__", operation: "rpc", payload: { name: "delete_treasury_transfer", args: { p_transfer_id: id } } });
   }
 }
 
