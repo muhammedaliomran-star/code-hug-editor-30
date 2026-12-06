@@ -61,8 +61,6 @@ function ReturnsPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  if (data.loading) return <PageLoadingSkeleton type="table" />;
-
   const selectedSource = returnType === "sale"
     ? data.invoices.find((invoice) => invoice.id === sourceId)
     : data.purchases.find((purchase) => purchase.id === sourceId);
@@ -83,6 +81,10 @@ function ReturnsPage() {
       maxQuantity: Math.max(0, originalQuantity - alreadyReturned),
     };
   }).filter((item) => item.maxQuantity > 0), [data.invoiceItems, data.purchaseItems, data.returnItems, data.returns, returnType, sourceId, sourceItems]);
+
+  // Keep every hook above unconditional. Returning the loading state before
+  // useMemo caused React error #310 when the initial fetch completed.
+  if (data.loading) return <PageLoadingSkeleton type="table" />;
 
   const total = items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
 
