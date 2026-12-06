@@ -3,7 +3,7 @@ import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
 import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History, MoreHorizontal, ChevronDown, X } from "lucide-react";
-import { db, useDB, PaymentVoucher } from "@/lib/store";
+import { db, useDB, PaymentVoucher, invoiceNumber } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
@@ -33,7 +33,7 @@ import { useShopSettings } from "@/lib/store";
 export default function PaymentsPage() {
   const confirm = useConfirm();
   const location = useLocation();
-  const { paymentVouchers, customers, suppliers, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
+  const { paymentVouchers, customers, suppliers, invoices, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
   const { privacy, toggle } = usePrivacy();
   const { settings: shopSettings } = useShopSettings();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
@@ -776,23 +776,49 @@ export default function PaymentsPage() {
               {auditEvents.map((event) => {
                 const after = event.afterData ?? {};
                 const before = event.beforeData ?? {};
-                const voucherNumber = after.voucher_number ?? before.voucher_number ?? event.recordId?.slice(0, 8);
+                const referenceNumber = String(after.reference_number ?? before.reference_number ?? "");
+                const linkedPaymentId = event.recordType === "treasury_transactions" && referenceNumber.startsWith("invoice-payment:")
+                  ? referenceNumber.slice("invoice-payment:".length)
+                  : null;
+                const linkedPayment = linkedPaymentId
+                  ? auditEvents.find((candidate) => candidate.recordType === "payments" && candidate.recordId === linkedPaymentId)
+                  : null;
+                const invoiceId = String(after.invoice_id ?? before.invoice_id ?? linkedPayment?.afterData?.invoice_id ?? linkedPayment?.beforeData?.invoice_id ?? "");
+                const linkedInvoice = invoiceId ? invoices.find((invoice) => invoice.id === invoiceId) : null;
+                const invoiceDisplayNumber = linkedInvoice ? invoiceNumber(invoices, linkedInvoice.id) : null;
+                const voucherNumber = after.voucher_number ?? before.voucher_number;
                 const operationLabel = event.operation === "insert" ? "إنشاء" : event.operation === "update" ? "تعديل" : "حذف";
                 const recordLabel = event.recordType === "payments" ? "دفعة فاتورة" : event.recordType === "treasury_transactions" ? "حركة خزينة" : "سند قبض/صرف";
+                const title = event.recordType === "payments"
+                  ? `دفعة فاتورة${invoiceDisplayNumber ? ` #${invoiceDisplayNumber}` : ""}`
+                  : event.recordType === "treasury_transactions" && invoiceDisplayNumber
+                    ? `حركة خزينة مرتبطة بفاتورة #${invoiceDisplayNumber}`
+                    : voucherNumber
+                      ? `${recordLabel} #${String(voucherNumber)}`
+                      : recordLabel;
+                const amountValue = after.amount ?? before.amount;
+                const displayAmount = amountValue == null
+                  ? "—"
+                  : `${fmt(Number(amountValue) / (event.recordType === "payments" ? 100 : 1))} ج.م`;
                 return (
                   <div key={event.id} className="rounded-2xl border border-foreground/10 bg-card/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>{recordLabel} #{String(voucherNumber)}</span></div>
+                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>{title}</span></div>
                       <span className="text-xs text-muted-foreground">{format(new Date(event.createdAt), "dd/MM/yyyy hh:mm:ss a", { locale: ar })}</span>
                     </div>
                     <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
                       <span>المستخدم: {event.actorName || (event.actorUserId ? `${event.actorUserId.slice(0, 8)}...` : "النظام")}</span>
                       <span>السبب: {event.reason || "—"}</span>
                       <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
-                      <span>المبلغ: {String(after.amount ?? before.amount ?? "—")}</span>
-                      <span>القيمة القديمة: {before.amount == null ? "—" : String(before.amount)}</span>
-                      <span>القيمة الجديدة: {after.amount == null ? "—" : String(after.amount)}</span>
+                      <span>المبلغ: {displayAmount}</span>
+                      <span>القيمة القديمة: {before.amount == null ? "—" : `${fmt(Number(before.amount) / (event.recordType === "payments" ? 100 : 1))} ج.م`}</span>
+                      <span>القيمة الجديدة: {after.amount == null ? "—" : `${fmt(Number(after.amount) / (event.recordType === "payments" ? 100 : 1))} ج.م`}</span>
                     </div>
+                    <details className="mt-3 text-[10px] text-muted-foreground">
+                      <summary className="cursor-pointer select-none">تفاصيل تقنية</summary>
+                      <div className="mt-1 break-all">معرف العملية الداخلي: {event.recordId || "—"}</div>
+                      {linkedPaymentId && <div className="break-all">مرتبطة بالدفعة: {linkedPaymentId}</div>}
+                    </details>
                   </div>
                 );
               })}
