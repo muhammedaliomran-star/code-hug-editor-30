@@ -377,6 +377,7 @@ function InvoicesPage() {
     }
 
     for (const p of data.payments) {
+      if (p.voided) continue;
       const d = new Date(p.paidAt);
       if (d >= monthStart && d <= monthEnd) monthCollections += p.amount;
     }
