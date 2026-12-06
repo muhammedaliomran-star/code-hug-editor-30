@@ -60,6 +60,9 @@ export default function PaymentsPage() {
   const [page, setPage] = useState(1);
   const [serverVouchers, setServerVouchers] = useState<PaymentVoucher[] | null>(null);
   const [serverTotal, setServerTotal] = useState(0);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listRefreshKey, setListRefreshKey] = useState(0);
   const PAGE_SIZE = 25;
   const [treasuryAccounts, setTreasuryAccounts] = useState(() => getTreasuryAccounts().filter((account) => account.active));
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>([]);
@@ -185,6 +188,8 @@ export default function PaymentsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setListLoading(true);
+    setListError(null);
     db.listPaymentVouchersPage(page, PAGE_SIZE, {
       search,
       type: typeFilter,
@@ -197,11 +202,16 @@ export default function PaymentsPage() {
       if (cancelled) return;
       setServerVouchers(result.rows);
       setServerTotal(result.total);
-    }).catch(() => {
-      if (!cancelled) setServerVouchers(null);
+    }).catch((error) => {
+      if (!cancelled) {
+        setServerVouchers(null);
+        setListError(error instanceof Error ? error.message : "تعذر تحميل السندات");
+      }
+    }).finally(() => {
+      if (!cancelled) setListLoading(false);
     });
     return () => { cancelled = true; };
-  }, [page, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
+  }, [page, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to, listRefreshKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -375,6 +385,23 @@ export default function PaymentsPage() {
     setDateFilter({ from: format(from, "yyyy-MM-dd"), to: format(to, "yyyy-MM-dd") });
   };
 
+  const clearFilters = () => {
+    const now = new Date();
+    setSearch("");
+    setTypeFilter("all");
+    setPaymentMethodFilter("all");
+    setAccountFilter("all");
+    setStatusFilter("active");
+    setDateFilter({ from: format(startOfMonth(now), "yyyy-MM-dd"), to: format(endOfMonth(now), "yyyy-MM-dd") });
+  };
+
+  const isDatePresetActive = (preset: "today" | "week" | "month") => {
+    const now = new Date();
+    const from = preset === "today" ? now : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
+    const to = preset === "today" ? now : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
+    return dateFilter.from === format(from, "yyyy-MM-dd") && dateFilter.to === format(to, "yyyy-MM-dd");
+  };
+
   const activeFilterCount = [
     paymentMethodFilter !== "all",
     accountFilter !== "all",
@@ -404,11 +431,13 @@ export default function PaymentsPage() {
                 tone={privacy ? "primary" : "surface"}
                 onClick={toggle}
                 title={privacy ? "إظهار الأرقام" : "إخفاء الأرقام"}
+                aria-label={privacy ? "إظهار الأرقام" : "إخفاء الأرقام"}
                 icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               />
               <ActionButton
                 onClick={() => { refreshOfflineQueue(); setOfflineOpen(true); }}
                 title="طابور العمليات غير المتصلة"
+                aria-label="طابور العمليات غير المتصلة"
                 tone={offlineQueue.length ? "primary" : "surface"}
                 icon={<WifiOff className="h-4 w-4" />}
               >
@@ -416,7 +445,7 @@ export default function PaymentsPage() {
               </ActionButton>
               <DropdownMenu dir="rtl">
                 <DropdownMenuTrigger asChild>
-                  <ActionButton tone="surface" title="المزيد من الإجراءات" icon={<MoreHorizontal className="h-4 w-4" />} />
+                  <ActionButton tone="surface" title="المزيد من الإجراءات" aria-label="المزيد من الإجراءات" icon={<MoreHorizontal className="h-4 w-4" />} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52 rounded-2xl p-1.5">
                   <DropdownMenuItem onClick={openAudit} className="gap-2 rounded-xl py-2.5"><History className="h-4 w-4 text-primary" />سجل التدقيق المالي</DropdownMenuItem>
@@ -447,7 +476,8 @@ export default function PaymentsPage() {
           <div className="sticky-search-bar rounded-[1.75rem] p-2">
             <div className="relative">
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input 
+              <Input
+                aria-label="البحث في السندات"
                 placeholder="ابحث بعميل، مورد، رقم فاتورة، رقم سند، أو وصف..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -490,8 +520,9 @@ export default function PaymentsPage() {
             <div className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs">
               <span className="text-muted-foreground">فترة سريعة:</span>
               {[['today', 'اليوم'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر']].map(([value, label]) => (
-                <button key={value} type="button" onClick={() => setDatePreset(value as "today" | "week" | "month")} className="rounded-full px-3 py-1.5 text-muted-foreground ring-1 ring-foreground/10 transition-colors hover:bg-primary/10 hover:text-primary">{label}</button>
+                <button key={value} type="button" aria-pressed={isDatePresetActive(value as "today" | "week" | "month")} onClick={() => setDatePreset(value as "today" | "week" | "month")} className={cn("rounded-full px-3 py-1.5 ring-1 transition-colors", isDatePresetActive(value as "today" | "week" | "month") ? "bg-primary/15 text-primary ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary")}>{label}</button>
               ))}
+              {(search || activeFilterCount > 0 || !isDatePresetActive("month")) && <button type="button" onClick={clearFilters} className="ms-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-muted-foreground underline-offset-4 hover:text-primary hover:underline"><X className="h-3 w-3" />مسح الفلاتر</button>}
             </div>
             {advancedFiltersOpen && (
               <div className="mt-2 grid grid-cols-1 gap-2 border-t border-foreground/5 pt-2 sm:grid-cols-3">
@@ -522,7 +553,13 @@ export default function PaymentsPage() {
 
           {/* Vouchers List */}
           <div className="flex flex-col gap-3">
-            {displayVouchers.length === 0 ? (
+            {listLoading ? (
+              <div className="space-y-3" aria-live="polite" aria-label="جاري تحميل السندات">
+                {[1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse rounded-2xl border border-foreground/10 bg-card/50" />)}
+              </div>
+            ) : listError ? (
+              <EmptyState icon={RefreshCw} title="تعذر تحميل السندات" hint={listError} action={<Button type="button" variant="outline" onClick={() => setListRefreshKey((key) => key + 1)} className="rounded-xl">إعادة المحاولة</Button>} />
+            ) : displayVouchers.length === 0 ? (
               <EmptyState
                 icon={Banknote}
                 title="لا توجد سندات دفع مطابقة."
