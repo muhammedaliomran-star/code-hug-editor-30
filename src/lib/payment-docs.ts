@@ -2,6 +2,8 @@ import { esc, openPdfDocument, pdfCss, pdfFontLink } from "./pdf-doc";
 import { code39Svg } from "./shipping-docs";
 import { tafqeetCurrency } from "./tafqeet";
 import * as XLSX from "xlsx";
+import { toPng } from "html-to-image";
+import { jsPDF } from "jspdf";
 
 export interface PaymentVoucherPrintData {
   voucherNo: string;
@@ -45,6 +47,75 @@ const egp = (n: number) =>
   new Intl.NumberFormat("ar-EG", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(
     Math.round(n || 0)
   );
+
+function paymentReportPageMarkup(
+  vouchers: Array<any>,
+  summary: { from: string; to: string; receipts: number; payments: number; balance: number; shopName?: string; logoUrl?: string | null },
+  pageNumber: number,
+  pageCount: number,
+) {
+  const rows = vouchers.map((voucher, index) => `
+    <tr>
+      <td>${index + 1}</td>
+      <td>#${esc(String(voucher.voucherNumber || voucher.voucherNo || "—"))}</td>
+      <td>${esc(voucher.voucherDate || "—")}</td>
+      <td class="${voucher.type === "receipt" ? "in" : "out"}">${voucher.type === "receipt" ? "قبض" : "صرف"}</td>
+      <td>${esc(voucher.partyName || "—")}</td>
+      <td>${esc(voucher.invoiceNumber ? `#${voucher.invoiceNumber}` : "مستقل")}</td>
+      <td>${egp(voucher.amount)} ج.م</td>
+      <td>${esc(voucher.paymentMethod || "—")}</td>
+      <td>${esc(voucher.accountName || voucher.accountId || "الخزينة الرئيسية")}</td>
+      <td>${voucher.status === "voided" ? "ملغى" : "فعال"}</td>
+      <td>${esc(voucher.status === "voided" ? voucher.voidReason || "—" : voucher.createdByName || "—")}</td>
+      <td>${esc(voucher.description || "—")}</td>
+    </tr>`).join("");
+  const brand = summary.logoUrl
+    ? `<img src="${esc(summary.logoUrl)}" crossorigin="anonymous" style="height:44px;max-width:130px;object-fit:contain" />`
+    : "";
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box}html,body{margin:0;width:794px;height:1123px;background:#fff;color:#111827}
+    body{font-family:Tahoma,Arial,sans-serif;padding:34px 32px;font-size:10px}
+    .page{height:100%;display:flex;flex-direction:column}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #059669;padding-bottom:14px}
+    .brand{display:flex;align-items:center;gap:12px}.brand h1{font-size:20px;margin:0 0 4px}.brand p{margin:0;color:#64748b;font-size:10px}
+    .date{text-align:left;color:#64748b;font-size:9px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.box{border:1px solid #dbe4e8;border-radius:9px;padding:9px}.label{font-size:9px;color:#64748b}.value{font-size:16px;font-weight:900;margin-top:3px}
+    table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8px}th{background:#ecfdf5;color:#065f46}th,td{padding:5px 3px;border:1px solid #dbe4e8;text-align:right;word-break:break-word}th:nth-child(1),td:nth-child(1){width:24px}th:nth-child(7),td:nth-child(7){width:62px}.in{color:#047857;font-weight:700}.out{color:#be123c;font-weight:700}
+    .foot{margin-top:auto;border-top:1px solid #dbe4e8;padding-top:8px;color:#94a3b8;display:flex;justify-content:space-between;font-size:9px}
+  </style></head><body><main class="page"><header class="head"><div class="brand">${brand}<div><h1>${esc(summary.shopName || "كشف سندات القبض والصرف")}</h1><p>الفترة: ${esc(summary.from)} إلى ${esc(summary.to)}</p></div></div><div class="date">تاريخ التصدير<br>${esc(new Date().toLocaleDateString("ar-EG"))}</div></header><section class="summary"><div class="box"><div class="label">إجمالي المقبوضات</div><div class="value">${egp(summary.receipts)} ج.م</div></div><div class="box"><div class="label">إجمالي المدفوعات</div><div class="value">${egp(summary.payments)} ج.م</div></div><div class="box"><div class="label">صافي الرصيد</div><div class="value">${egp(summary.balance)} ج.م</div></div></section><table><thead><tr><th>م</th><th>رقم السند</th><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>الفاتورة</th><th>المبلغ</th><th>طريقة الدفع</th><th>الخزينة</th><th>الحالة</th><th>المستخدم/السبب</th><th>البيان</th></tr></thead><tbody>${rows}</tbody></table><footer class="foot"><span>كشف الدفعات المالي</span><span>صفحة ${pageNumber} من ${pageCount}</span></footer></main></body></html>`;
+}
+
+/** Generate and download a real, fixed A4 PDF without opening the browser print dialog. */
+export async function downloadPaymentVouchersReportPdf(
+  vouchers: Array<any>,
+  summary: { from: string; to: string; receipts: number; payments: number; balance: number; shopName?: string; logoUrl?: string | null },
+  filename: string,
+) {
+  if (typeof document === "undefined") throw new Error("PDF export requires a browser");
+  const rowsPerPage = 22;
+  const pages = Math.max(1, Math.ceil(vouchers.length / rowsPerPage));
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+
+  for (let pageIndex = 0; pageIndex < pages; pageIndex += 1) {
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:-100000px;top:0;width:794px;height:1123px;background:#fff;z-index:-1";
+    host.innerHTML = paymentReportPageMarkup(
+      vouchers.slice(pageIndex * rowsPerPage, (pageIndex + 1) * rowsPerPage),
+      summary,
+      pageIndex + 1,
+      pages,
+    );
+    document.body.appendChild(host);
+    try {
+      if ("fonts" in document) await (document as Document & { fonts: FontFaceSet }).fonts.ready;
+      const image = await toPng(host, { width: 794, height: 1123, pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
+      if (pageIndex > 0) pdf.addPage();
+      pdf.addImage(image, "PNG", 0, 0, 210, 297, undefined, "FAST");
+    } finally {
+      host.remove();
+    }
+  }
+
+  pdf.save(filename);
+}
 
 export function printPaymentVouchersReportA4(
   vouchers: Array<any>,

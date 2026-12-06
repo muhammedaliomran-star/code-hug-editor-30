@@ -24,7 +24,7 @@ import { useLocation } from "@/lib/router-compat";
 import { usePrivacy } from "@/lib/privacy";
 import { DatePickerField } from "@/components/DatePickerField";
 import { getTreasuryAccounts } from "@/lib/cashbox-system";
-import { exportPaymentsToExcel, printPaymentVoucherA4, printPaymentVouchersReportA4 } from "@/lib/payment-docs";
+import { downloadPaymentVouchersReportPdf, exportPaymentsToExcel, printPaymentVoucherA4 } from "@/lib/payment-docs";
 import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, type OfflineQueueItem } from "@/lib/offline-queue";
 import { useShopSettings } from "@/lib/store";
 
@@ -396,13 +396,13 @@ export default function PaymentsPage() {
               <ActionButton
                 onClick={async () => {
                   const rows = await db.listAllPaymentVouchers(reportFilters);
-                  printPaymentVouchersReportA4(rows.map((voucher) => ({
+                  await downloadPaymentVouchersReportPdf(rows.map((voucher) => ({
                     ...voucher,
                     voucherNo: String(voucher.voucherNumber || voucher.id.slice(0, 8)),
                     partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
                     paymentMethod: paymentMethodLabel(voucher.paymentMethod),
                     accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
-                  })), { from: dateFilter.from, to: dateFilter.to, receipts: displayedStats.receipts, payments: displayedStats.payments, balance: displayedStats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl });
+                  })), { from: dateFilter.from, to: dateFilter.to, receipts: displayedStats.receipts, payments: displayedStats.payments, balance: displayedStats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl }, `كشف-الدفعات-${dateFilter.from}-${dateFilter.to}.pdf`);
                 }}
                 title="تصدير PDF"
                 icon={<FileText className="h-4 w-4" />}
