@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
-import { Plus, History, TrendingUp, X, Check, Receipt, Package, Undo2, Search, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Plus, History, TrendingUp, X, Check, Receipt, Package, Undo2, Search, Eye, EyeOff, Loader2, MoreHorizontal, FileSpreadsheet, FileText } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { ActionButton } from "@/components/ActionButton";
 import { motion, AnimatePresence } from "framer-motion";
@@ -35,6 +35,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export default function Page() {
   return (
@@ -219,6 +225,28 @@ function ReturnsPage() {
     : null;
   const isReady = Boolean(sourceId && reason.trim() && items.length > 0);
 
+  const exportReturnsCsv = () => {
+    const rows = filteredReturns.map((item: any) => [
+      item.id,
+      item.type === "sale" ? "مرتجع بيع" : "مرتجع مورد",
+      item.status === "voided" ? "ملغى" : "فعال",
+      item.invoiceId ?? item.purchaseId ?? "—",
+      item.totalAmount,
+      item.reason ?? "—",
+      new Date(item.createdAt).toLocaleString("ar-EG"),
+    ]);
+    const csv = "\uFEFF" + [["رقم المرتجع", "النوع", "الحالة", "المستند", "القيمة", "السبب", "التاريخ"], ...rows]
+      .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `returns-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success("تم تصدير مرتجعات الصفحة الحالية");
+  };
+
   return (
     <>
       <PageHeader
@@ -361,6 +389,19 @@ function ReturnsPage() {
               </div>
             </DialogContent>
           </Dialog>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <ActionButton tone="surface" title="المزيد" icon={<MoreHorizontal className="h-4 w-4" />} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="text-right">
+                <DropdownMenuItem onClick={exportReturnsCsv}>
+                  <FileSpreadsheet className="me-2 h-4 w-4" /> تصدير Excel / CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => window.print()}>
+                  <FileText className="me-2 h-4 w-4" /> طباعة / PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         }
       />
