@@ -1134,11 +1134,11 @@ export const db = {
     if (filters.dateFrom) query = query.gte("voucher_date", filters.dateFrom);
     if (filters.dateTo) query = query.lte("voucher_date", filters.dateTo);
 
-    const search = filters.search?.trim().replace(/[,%()]/g, " ");
+    const search = filters.search?.trim().replace(/^#/, "").replace(/[,%()]/g, " ");
     if (search) {
       const [customersResult, suppliersResult, invoicesResult] = await Promise.all([
         supabase.from("customers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
-        supabase.from("suppliers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
+        supabase.from("suppliers").select("id").or(`name.ilike.%${search}%,contact.ilike.%${search}%`).limit(200),
         supabase.from("invoices").select("id").eq("invoice_number", search).limit(200),
       ]);
       if (customersResult.error) throw customersResult.error;
@@ -1160,7 +1160,14 @@ export const db = {
         const paymentIds = (linkedPayments ?? []).map((row: any) => row.id);
         if (paymentIds.length) parts.push(`payment_id.in.(${paymentIds.join(",")})`);
       }
-      if (/^\d+$/.test(search)) parts.push(`voucher_number.eq.${Number(search)}`);
+      if (/^\d+$/.test(search)) {
+        const { data: numericMatches, error: numericSearchError } = await (supabase.rpc as any)("search_payment_voucher_ids", { p_search: search });
+        if (!numericSearchError) {
+          const ids = ((numericMatches ?? []) as Array<{ id: string }>).map((row) => row.id);
+          if (ids.length) parts.push(`id.in.(${ids.join(",")})`);
+        }
+        parts.push(`voucher_number.eq.${Number(search)}`);
+      }
       query = query.or(parts.join(","));
     }
 
@@ -1204,6 +1211,36 @@ export const db = {
       voidReason: row.void_reason ?? null,
     })) as PaymentVoucher[];
     return { rows, total: count ?? rows.length };
+  },
+  async listPaymentVoucherAudit(voucherId?: string): Promise<Array<{
+    id: string;
+    operation: string;
+    recordId: string | null;
+    beforeData: Record<string, unknown> | null;
+    afterData: Record<string, unknown> | null;
+    reason: string | null;
+    actorUserId: string | null;
+    createdAt: string;
+  }>> {
+    let query = supabase
+      .from("audit_events")
+      .select("id,operation,record_id,before_data,after_data,reason,actor_user_id,created_at")
+      .eq("record_type", "payment_vouchers")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (voucherId) query = query.eq("record_id", voucherId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return ((data ?? []) as Array<any>).map((row) => ({
+      id: row.id,
+      operation: row.operation,
+      recordId: row.record_id ?? null,
+      beforeData: row.before_data ?? null,
+      afterData: row.after_data ?? null,
+      reason: row.reason ?? null,
+      actorUserId: row.actor_user_id ?? null,
+      createdAt: row.created_at,
+    }));
   },
   async listAllPaymentVouchers(
     filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},

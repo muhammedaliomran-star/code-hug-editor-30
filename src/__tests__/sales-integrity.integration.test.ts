@@ -125,10 +125,19 @@ describe.skipIf(!ready)("sales integrity against Supabase", () => {
 
     const treasuryAfterVoid = await client
       .from("treasury_transactions")
-      .select("id")
+      .select("id,type")
       .eq("id", paymentId);
     if (treasuryAfterVoid.error) throw treasuryAfterVoid.error;
-    expect(treasuryAfterVoid.data).toHaveLength(0);
+    expect(treasuryAfterVoid.data).toHaveLength(1);
+
+    const paymentReversal = await client
+      .from("treasury_transactions")
+      .select("id,type,amount")
+      .eq("reference_number", `invoice-payment:void:${paymentId}`)
+      .single();
+    if (paymentReversal.error) throw paymentReversal.error;
+    expect(paymentReversal.data.type).toBe("manual_out");
+    expect(Number(paymentReversal.data.amount)).toBe(10);
     await cleanup(invoiceId);
   });
 

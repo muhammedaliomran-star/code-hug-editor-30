@@ -55,9 +55,19 @@ describe.skipIf(!ready)("payment vouchers and treasury integrity", () => {
 
     const voided = await client.rpc("void_payment_voucher" as never, { p_voucher_id: voucherId, p_reason: "integration-test" } as never);
     if (voided.error) throw voided.error;
-    const afterVoid = await client.from("treasury_transactions").select("id").eq("id", voucherId);
+    const afterVoid = await client.from("treasury_transactions").select("id,type,reference_number").eq("id", voucherId);
     if (afterVoid.error) throw afterVoid.error;
-    expect(afterVoid.data).toHaveLength(0);
+    expect(afterVoid.data).toHaveLength(1);
+    expect(afterVoid.data[0].type).toBe("manual_in");
+
+    const reversal = await client
+      .from("treasury_transactions")
+      .select("id,type,reference_number,amount")
+      .eq("reference_number", `payment-voucher:void:${voucherId}`)
+      .single();
+    if (reversal.error) throw reversal.error;
+    expect(reversal.data.type).toBe("manual_out");
+    expect(Number(reversal.data.amount)).toBe(12.5);
 
     const voucher = await client.from("payment_vouchers").select("status").eq("id", voucherId).single();
     if (voucher.error) throw voucher.error;

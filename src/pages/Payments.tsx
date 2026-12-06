@@ -2,7 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
-import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw } from "lucide-react";
+import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History } from "lucide-react";
 import { db, useDB, PaymentVoucher } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
@@ -62,8 +62,31 @@ export default function PaymentsPage() {
   const [treasuryAccounts, setTreasuryAccounts] = useState(() => getTreasuryAccounts().filter((account) => account.active));
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>([]);
   const [offlineOpen, setOfflineOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<Array<{
+    id: string;
+    operation: string;
+    recordId: string | null;
+    beforeData: Record<string, unknown> | null;
+    afterData: Record<string, unknown> | null;
+    reason: string | null;
+    actorUserId: string | null;
+    createdAt: string;
+  }>>([]);
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
+  const openAudit = async () => {
+    setAuditOpen(true);
+    setAuditLoading(true);
+    try {
+      setAuditEvents(await db.listPaymentVoucherAudit());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق");
+    } finally {
+      setAuditLoading(false);
+    }
+  };
 
   useEffect(() => {
     db.listTreasuryAccounts()
@@ -316,6 +339,7 @@ export default function PaymentsPage() {
                 icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               />
               <ActionButton onClick={exportExcel} title="تصدير Excel" icon={<Download className="h-4 w-4" />} />
+              <ActionButton onClick={openAudit} title="سجل تدقيق السندات" icon={<History className="h-4 w-4" />} />
               <ActionButton
                 onClick={() => { refreshOfflineQueue(); setOfflineOpen(true); }}
                 title="طابور العمليات غير المتصلة"
@@ -526,6 +550,21 @@ export default function PaymentsPage() {
                       >
                         <FileText className="h-4 w-4" />
                       </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={async () => {
+                          setAuditOpen(true);
+                          setAuditLoading(true);
+                          try { setAuditEvents(await db.listPaymentVoucherAudit(voucher.id)); }
+                          catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق"); }
+                          finally { setAuditLoading(false); }
+                        }}
+                        className="h-10 w-10 rounded-full text-muted-foreground hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                        title="سجل تعديلات السند"
+                      >
+                        <History className="h-4 w-4" />
+                      </Button>
                       <Button 
                         variant="ghost" 
                         size="icon" 
@@ -584,6 +623,40 @@ export default function PaymentsPage() {
               </div>
             ))}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
+        <DialogContent dir="rtl" className="max-h-[min(760px,calc(100dvh-2rem))] max-w-3xl overflow-y-auto rounded-[2rem]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><History className="h-5 w-5 text-primary" />سجل تدقيق سندات القبض والصرف</DialogTitle>
+          </DialogHeader>
+          {auditLoading ? <div className="py-12 text-center text-muted-foreground">جاري تحميل السجل...</div> : auditEvents.length === 0 ? (
+            <EmptyState icon={History} title="لا توجد حركات تدقيق" hint="ستظهر هنا عمليات إنشاء وتعديل وإلغاء السندات." />
+          ) : (
+            <div className="space-y-3">
+              {auditEvents.map((event) => {
+                const after = event.afterData ?? {};
+                const before = event.beforeData ?? {};
+                const voucherNumber = after.voucher_number ?? before.voucher_number ?? event.recordId?.slice(0, 8);
+                const operationLabel = event.operation === "insert" ? "إنشاء" : event.operation === "update" ? "تعديل" : "حذف";
+                return (
+                  <div key={event.id} className="rounded-2xl border border-foreground/10 bg-card/60 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>سند #{String(voucherNumber)}</span></div>
+                      <span className="text-xs text-muted-foreground">{format(new Date(event.createdAt), "dd/MM/yyyy hh:mm:ss a", { locale: ar })}</span>
+                    </div>
+                    <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+                      <span>المستخدم: {event.actorUserId ? `${event.actorUserId.slice(0, 8)}...` : "النظام"}</span>
+                      <span>السبب: {event.reason || "—"}</span>
+                      <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
+                      <span>المبلغ: {String(after.amount ?? before.amount ?? "—")}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
