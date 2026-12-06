@@ -291,11 +291,15 @@ function ReturnsPage() {
               </DialogHeader>
 
               <ScrollArea className="min-h-0 flex-1">
-                <div className="space-y-6 p-4 text-right sm:p-6" dir="rtl">
-                  <section className="space-y-3">
+                <div className="space-y-4 p-4 text-right sm:p-5" dir="rtl">
+                  <section className="space-y-2.5">
                     <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
                       <h3 className="text-sm font-black">بيانات المرتجع</h3>
-                      <span className="text-xs font-bold text-muted-foreground">الخطوة 1</span>
+                      <div className="flex items-center gap-2 text-[11px] font-bold" aria-label="خطوات تسجيل المرتجع">
+                        <span className={cn("rounded-full px-2 py-1", "bg-foreground text-background")}>1 البيانات</span>
+                        <span className="text-muted-foreground">2 الأصناف</span>
+                        <span className="text-muted-foreground">3 المراجعة</span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/20 p-1 ring-1 ring-inset ring-[var(--hairline)]">
                     <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setSourceId(""); setItems([]); }}>
@@ -328,7 +332,7 @@ function ReturnsPage() {
                   </div>
                   </section>
 
-                  <section className="space-y-3">
+                  <section className="space-y-2.5">
                     <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
                       <h3 className="text-sm font-black">الأصناف</h3>
                       <span className={cn("text-xs font-bold", returnType === "sale" ? "text-danger" : "text-warning")}>{returnType === "sale" ? "تُضاف للمخزون" : "تُخصم من المخزون"}</span>
@@ -341,6 +345,7 @@ function ReturnsPage() {
                       <Input type="number" min={1} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className="h-11 text-right font-black" aria-label="الكمية" />
                       <Button type="button" onClick={addItem} disabled={!newItemId} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
                     </div>
+                    {!sourceId && <p className="text-xs font-bold text-muted-foreground">اختر الفاتورة أولًا لعرض الأصناف المتاحة للإرجاع.</p>}
                     {sourceId && availableItems.length === 0 && <p className="text-xs font-bold text-muted-foreground">لا توجد أصناف متاحة للإرجاع من هذا المستند.</p>}
                     <AnimatePresence initial={false}>
                       {items.length > 0 && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
@@ -353,7 +358,7 @@ function ReturnsPage() {
                     </AnimatePresence>
                   </section>
 
-                  <section className="space-y-3">
+                  <section className="space-y-2.5">
                     <div className="border-b border-[var(--hairline)] pb-2"><h3 className="text-sm font-black">السبب والمراجعة</h3></div>
                     <div className="space-y-2">
                       <Label className="text-xs font-black">السبب / ملاحظات <span className="text-danger">*</span></Label>
@@ -403,6 +408,7 @@ function ReturnsPage() {
                 <Button type="button" className={cn("w-full gap-2 rounded-2xl py-5 text-base font-black transition-colors", isReady ? (returnType === "sale" ? "bg-danger text-danger-foreground hover:bg-danger/90" : "bg-warning text-warning-foreground hover:bg-warning/90") : "bg-muted text-muted-foreground")} disabled={!isReady || isSubmitting} onClick={handleAddReturn}>
                   {isSubmitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />} {isSubmitting ? "جاري تسجيل المرتجع..." : "تأكيد وتسجيل المرتجع"}
                 </Button>
+                {!isReady && !isSubmitting && <p className="mt-2 text-center text-[11px] font-bold text-muted-foreground">اختر فاتورة، صنفًا، وأدخل سبب المرتجع لتفعيل التسجيل</p>}
               </div>
             </DialogContent>
           </Dialog>
