@@ -1162,10 +1162,9 @@ export const db = {
       }
       if (/^\d+$/.test(search)) {
         const { data: numericMatches, error: numericSearchError } = await (supabase.rpc as any)("search_payment_voucher_ids", { p_search: search });
-        if (!numericSearchError) {
-          const ids = ((numericMatches ?? []) as Array<{ id: string }>).map((row) => row.id);
-          if (ids.length) parts.push(`id.in.(${ids.join(",")})`);
-        }
+        if (numericSearchError) throw numericSearchError;
+        const ids = ((numericMatches ?? []) as Array<{ id: string }>).map((row) => row.id);
+        if (ids.length) parts.push(`id.in.(${ids.join(",")})`);
         parts.push(`voucher_number.eq.${Number(search)}`);
       }
       query = query.or(parts.join(","));
