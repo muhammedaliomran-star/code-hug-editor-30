@@ -82,6 +82,7 @@ function ReturnsPage() {
   const [returnSummary, setReturnSummary] = useState({ totalAmount: 0, salesAmount: 0, supplierAmount: 0, operationCount: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reasonTouched, setReasonTouched] = useState(false);
+  const [detailsReturn, setDetailsReturn] = useState<any | null>(null);
   const [returnRows, setReturnRows] = useState<Array<any>>([]);
   const [returnRefreshKey, setReturnRefreshKey] = useState(0);
   const [returnTotal, setReturnTotal] = useState(0);
@@ -225,17 +226,33 @@ function ReturnsPage() {
     : null;
   const isReady = Boolean(sourceId && reason.trim() && items.length > 0);
 
-  const exportReturnsCsv = () => {
-    const rows = filteredReturns.map((item: any) => [
+  const exportReturnsCsv = async () => {
+    const filters = {
+      search: searchQuery,
+      type: returnFilterType,
+      status: returnFilterStatus,
+      dateFrom: returnDateFrom || undefined,
+      dateTo: returnDateTo || undefined,
+      partyId: returnPartyId === "all" ? undefined : returnPartyId,
+      actorId: returnActorId === "all" ? undefined : returnActorId,
+    } as const;
+    const allRows: any[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = await db.listReturnsPage(page, 250, filters);
+      allRows.push(...result.rows);
+      if (allRows.length >= result.total || result.rows.length === 0) break;
+    }
+    const rows = allRows.map((item: any) => [
       item.id,
       item.type === "sale" ? "مرتجع بيع" : "مرتجع مورد",
       item.status === "voided" ? "ملغى" : "فعال",
-      item.invoiceId ?? item.purchaseId ?? "—",
+      item.invoiceNumber ?? item.purchaseNumber ?? item.invoiceId ?? item.purchaseId ?? "—",
+      item.partyName ?? "—",
       item.totalAmount,
       item.reason ?? "—",
       new Date(item.createdAt).toLocaleString("ar-EG"),
     ]);
-    const csv = "\uFEFF" + [["رقم المرتجع", "النوع", "الحالة", "المستند", "القيمة", "السبب", "التاريخ"], ...rows]
+    const csv = "\uFEFF" + [["رقم المرتجع", "النوع", "الحالة", "المستند", "الطرف", "القيمة", "السبب", "التاريخ"], ...rows]
       .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","))
       .join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -244,7 +261,7 @@ function ReturnsPage() {
     link.download = `returns-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success("تم تصدير مرتجعات الصفحة الحالية");
+    toast.success("تم تصدير المرتجعات المطابقة للفلاتر");
   };
 
   return (
@@ -406,6 +423,37 @@ function ReturnsPage() {
         }
       />
 
+      <Dialog open={Boolean(detailsReturn)} onOpenChange={(open) => { if (!open) setDetailsReturn(null); }}>
+        <DialogContent className="max-w-lg border-border/50 bg-card/95" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-right">تفاصيل المرتجع</DialogTitle>
+          </DialogHeader>
+          {detailsReturn && (
+            <div className="space-y-4 text-sm">
+              <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-3">
+                <div>
+                  <p className="font-black">{detailsReturn.type === "sale" ? "مرتجع مبيعات" : "مرتجع موردين"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{format(new Date(detailsReturn.createdAt), "yyyy/MM/dd - hh:mm a")}</p>
+                </div>
+                <Badge variant={detailsReturn.status === "voided" ? "destructive" : "secondary"}>{detailsReturn.status === "voided" ? "ملغى" : "فعال"}</Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs font-bold">
+                <div><span className="text-muted-foreground">المستند</span><p>{detailsReturn.invoiceNumber ?? detailsReturn.purchaseNumber ?? "—"}</p></div>
+                <div><span className="text-muted-foreground">العميل / المورد</span><p>{detailsReturn.partyName ?? "—"}</p></div>
+                <div><span className="text-muted-foreground">القيمة</span><p className={detailsReturn.type === "sale" ? "text-danger" : "text-warning"}>{fmt(detailsReturn.totalAmount)} ج.م</p></div>
+                <div><span className="text-muted-foreground">سجل بواسطة</span><p>{detailsReturn.createdByName ?? "—"}</p></div>
+              </div>
+              <div className="space-y-2 border-t border-[var(--hairline)] pt-3">
+                <p className="text-xs font-black">الأصناف</p>
+                {detailsReturn.items?.length ? detailsReturn.items.map((item: any) => <div key={item.id} className="flex justify-between border-b border-[var(--hairline)]/60 py-2 text-xs"><span>{item.name} × {item.quantity}</span><span>{fmt(item.unitPrice * item.quantity)} ج.م</span></div>) : <p className="text-xs text-muted-foreground">لا توجد أصناف</p>}
+              </div>
+              {detailsReturn.status === "voided" && <div className="rounded-xl bg-danger/10 p-3 text-xs"><p className="font-black text-danger">بيانات الإلغاء</p><p className="mt-1">التاريخ: {detailsReturn.voidedAt ? format(new Date(detailsReturn.voidedAt), "yyyy/MM/dd - hh:mm a") : "—"}</p><p>بواسطة: {detailsReturn.voidedByName ?? "—"}</p><p>السبب: {detailsReturn.voidReason ?? "—"}</p><p className="mt-2 font-bold">تم إنشاء حركة عكسية للمخزون والخزينة.</p></div>}
+              <div className="rounded-xl bg-muted/20 p-3 text-xs font-bold text-muted-foreground">لا يمكن تعديل المرتجع بعد تسجيله. استخدم الإلغاء ثم أنشئ مرتجعًا جديدًا.</div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Metrics Row */}
       <div className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-4 mb-14">
         <MetricCard
@@ -550,15 +598,16 @@ function ReturnsPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-bold">{r.type === "sale" ? "مرتجع مبيعات" : "مرتجع موردين"}</span>
-                          {r.invoiceId && (
-                            <Badge variant="secondary" className="text-xs font-mono bg-muted/50 ring-1 ring-inset ring-[var(--hairline)]">{r.invoiceId}</Badge>
+                          {(r.invoiceNumber || r.purchaseNumber) && (
+                            <Badge variant="secondary" className="text-xs font-bold bg-muted/50 ring-1 ring-inset ring-[var(--hairline)]">{r.invoiceNumber ?? `شراء #${r.purchaseNumber}`}</Badge>
                           )}
                           {r.status === "voided" && (
                             <Badge variant="destructive" className="text-xs">ملغى</Badge>
                           )}
                         </div>
-                        <div className="text-numeric mt-0.5 text-xs text-muted-foreground" dir="ltr">
+                        <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                           {format(new Date(r.createdAt), "yyyy/MM/dd - hh:mm a")}
+                          {r.partyName && <span>• {r.partyName}</span>}
                         </div>
                       </div>
                     </div>
@@ -595,6 +644,9 @@ function ReturnsPage() {
 
                     {/* الإجراءات */}
                     <div className="flex items-center justify-end gap-1.5 md:opacity-70 md:transition-opacity md:group-hover:opacity-100">
+                      <Button size="icon" variant="ghost" className="action-btn rounded-full text-muted-foreground hover:text-primary hover:bg-primary/10" title="عرض التفاصيل" aria-label="عرض التفاصيل" onClick={() => setDetailsReturn(r)}>
+                        <Receipt className="w-4 h-4" />
+                      </Button>
                       <Button
                         size="icon"
                         variant="ghost"

@@ -1157,6 +1157,34 @@ export const db = {
       ? await supabase.from("return_items").select("*").in("return_id", ids)
       : { data: [], error: null };
     if (itemError) throw itemError;
+    const invoiceIds = rawRows.map((row) => row.invoice_id).filter(Boolean);
+    const purchaseIds = rawRows.map((row) => row.purchase_id).filter(Boolean);
+    const [invoiceResult, purchaseResult] = await Promise.all([
+      invoiceIds.length ? supabase.from("invoices").select("id,invoice_number,customer_id").in("id", invoiceIds) : Promise.resolve({ data: [], error: null } as any),
+      purchaseIds.length ? supabase.from("purchases").select("id,purchase_number,supplier_id").in("id", purchaseIds) : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    if (invoiceResult.error) throw invoiceResult.error;
+    if (purchaseResult.error) throw purchaseResult.error;
+    const invoiceMap = new Map((invoiceResult.data ?? []).map((row: any) => [row.id, row]));
+    const purchaseMap = new Map((purchaseResult.data ?? []).map((row: any) => [row.id, row]));
+    const customerIds = (invoiceResult.data ?? []).map((row: any) => row.customer_id).filter(Boolean);
+    const supplierIds = (purchaseResult.data ?? []).map((row: any) => row.supplier_id).filter(Boolean);
+    const [customerResult, supplierResult] = await Promise.all([
+      customerIds.length ? supabase.from("customers").select("id,name").in("id", customerIds) : Promise.resolve({ data: [], error: null } as any),
+      supplierIds.length ? supabase.from("suppliers").select("id,name").in("id", supplierIds) : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    if (customerResult.error) throw customerResult.error;
+    if (supplierResult.error) throw supplierResult.error;
+    const partyMap = new Map<string, string>([
+      ...(customerResult.data ?? []).map((row: any) => [row.id, row.name] as [string, string]),
+      ...(supplierResult.data ?? []).map((row: any) => [row.id, row.name] as [string, string]),
+    ]);
+    const actorIds = rawRows.flatMap((row) => [row.created_by, row.voided_by]).filter(Boolean);
+    const { data: profiles, error: profilesError } = actorIds.length
+      ? await supabase.from("profiles").select("id,display_name").in("id", [...new Set(actorIds)])
+      : { data: [], error: null } as any;
+    if (profilesError) throw profilesError;
+    const actorMap = new Map((profiles ?? []).map((row: any) => [row.id, row.display_name || row.id]));
     const itemsByReturn = new Map<string, ReturnItem[]>();
     for (const row of (itemRows ?? []) as Array<any>) {
       const list = itemsByReturn.get(row.return_id) ?? [];
@@ -1175,6 +1203,15 @@ export const db = {
       status: (row.status ?? "active") as "active" | "voided",
       voidedAt: row.voided_at ?? null,
       voidReason: row.void_reason ?? null,
+      invoiceNumber: row.invoice_id ? invoiceMap.get(row.invoice_id)?.invoice_number ?? null : null,
+      purchaseNumber: row.purchase_id ? purchaseMap.get(row.purchase_id)?.purchase_number ?? null : null,
+      partyName: row.invoice_id
+        ? partyMap.get(invoiceMap.get(row.invoice_id)?.customer_id) ?? null
+        : row.purchase_id
+          ? partyMap.get(purchaseMap.get(row.purchase_id)?.supplier_id) ?? null
+          : null,
+      createdByName: row.created_by ? actorMap.get(row.created_by) ?? null : null,
+      voidedByName: row.voided_by ? actorMap.get(row.voided_by) ?? null : null,
       items: itemsByReturn.get(row.id) ?? [],
     }));
     return { rows, total: count ?? rows.length };
