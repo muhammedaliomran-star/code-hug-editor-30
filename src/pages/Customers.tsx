@@ -116,6 +116,7 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "dueToday", label: "مستحق اليوم" },
   { value: "overdue", label: "المتأخرون" },
   { value: "cash", label: "عملاء فوري" },
+  { value: "active", label: "نشط" },
   { value: "frozen", label: "المجمدون" },
   { value: "bajah", label: "عملاء بجحين" },
   { value: "settled", label: "الخالصون" },
@@ -147,6 +148,7 @@ function CustomersPage() {
       settled = 0,
       installment = 0,
       cash = 0,
+      active = 0,
       frozen = 0,
       dueToday = 0;
     for (const { c, m } of enriched) {
@@ -154,13 +156,14 @@ function CustomersPage() {
       if (c.status === "defaulter" || m.worstLate > 30) bajah++;
       if (m.balance <= 0) settled++;
       if (c.frozen) frozen++;
+      else active++;
       if (c.customerType === "cash") cash++;
       else {
         installment++;
         if (isDueDay(c.dueDay) && m.balance > 0) dueToday++;
       }
     }
-    return { all: enriched.length, installment, cash, overdue, dueToday, bajah, frozen, settled };
+    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, settled };
   }, [enriched]);
 
   const debtStats = useMemo(() => {
@@ -194,6 +197,7 @@ function CustomersPage() {
         if (filter === "installment") return c.customerType !== "cash";
         if (filter === "dueToday") return c.customerType !== "cash" && isDueDay(c.dueDay);
         if (filter === "cash") return c.customerType === "cash";
+        if (filter === "active") return !c.frozen;
         if (filter === "overdue") return m.worstLate > 1;
         if (filter === "frozen") return !!c.frozen;
         if (filter === "bajah") return c.status === "defaulter" || m.worstLate > 30;
@@ -221,6 +225,13 @@ function CustomersPage() {
       return a.c.name.localeCompare(b.c.name, "ar") * dir;
     });
   }, [enriched, q, filter, dueDayFilter, sortKey, sortDir]);
+
+  const hasActiveFilters = q.trim().length > 0 || filter !== "all" || dueDayFilter !== "all";
+  const clearFilters = () => {
+    setQ("");
+    setFilter("all");
+    setDueDayFilter("all");
+  };
 
   if (data.loading) return <PageLoadingSkeleton type="table" />;
 
@@ -523,37 +534,39 @@ function CustomersPage() {
           variant="flat"
           className="flex flex-col gap-3.5 p-3.5"
         >
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-            <div className="relative min-w-0">
+          <div className="relative min-w-0">
               <Search className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="ابحث بالاسم، الهاتف، العنوان، أو كود العميل (مثال: C-8F4A2)..."
+                placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."
                 className="h-11 rounded-full border-0 bg-background/40 pr-11 shadow-[inset_0_0_0_1px_hsl(0_0%_100%/0.06)] focus-visible:ring-1 focus-visible:ring-primary/40 text-sm"
               />
-            </div>
-            
-            {/* Due day filter selector */}
-            <div className="flex items-center justify-end gap-2 shrink-0">
-              <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">يوم القسط:</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/20 pt-3">
+            <div className="flex items-center gap-2">
+              <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">يوم القسط:</span>
               <Select value={dueDayFilter} onValueChange={setDueDayFilter}>
-                <SelectTrigger className="h-9 w-[130px] rounded-full text-xs bg-background/60 border-border/60">
-                  <SelectValue placeholder="يوم القسط" />
+                <SelectTrigger className="h-9 w-[130px] rounded-full border-border/60 bg-background/60 text-xs">
+                  <SelectValue placeholder="كل الأيام" />
                 </SelectTrigger>
                 <SelectContent dir="rtl" className="max-h-60">
                   <SelectItem value="all">كل الأيام</SelectItem>
                   {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                    <SelectItem key={d} value={String(d)}>
-                      يوم {d} من الشهر
-                    </SelectItem>
+                    <SelectItem key={d} value={String(d)}>يوم {d} من الشهر</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+            {hasActiveFilters && (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="h-9 gap-1.5 rounded-full px-3 text-xs font-bold text-muted-foreground hover:text-danger">
+                <Trash2 className="h-3.5 w-3.5" /> مسح الفلاتر
+              </Button>
+            )}
           </div>
 
-          <div className="pt-1 border-t border-border/20">
+          <div className="border-t border-border/20 pt-1">
             <FilterChips
               value={filter}
               onChange={setFilter}

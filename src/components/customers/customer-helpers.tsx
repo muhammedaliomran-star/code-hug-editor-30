@@ -15,6 +15,7 @@ export type FilterTab =
   | "dueToday"
   | "overdue"
   | "cash"
+  | "active"
   | "frozen"
   | "bajah"
   | "settled";
