@@ -360,7 +360,7 @@ export default function PaymentsPage() {
             <div className="relative">
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
-                placeholder="ابحث بعميل، مورد، رقم فاتورة، رقم سند، أو وصف..." 
+                placeholder="ابحث بعميل، مورد، رقم فاتورة، رقم سند، أو وصف..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="h-12 pr-11 rounded-2xl bg-background/50 border-none shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
