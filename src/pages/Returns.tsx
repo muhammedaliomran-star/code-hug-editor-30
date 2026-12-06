@@ -302,10 +302,10 @@ function ReturnsPage() {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/20 p-1 ring-1 ring-inset ring-[var(--hairline)]">
-                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setSourceId(""); setItems([]); }}>
+                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setRefundPaymentMethod("cash"); setSourceId(""); setItems([]); }}>
                       مرتجع بيع
                     </Button>
-                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setSourceId(""); setItems([]); }}>
+                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setRefundPaymentMethod("supplier_credit"); setSourceId(""); setItems([]); }}>
                       مرتجع مورد
                     </Button>
                   </div>
@@ -368,23 +368,30 @@ function ReturnsPage() {
                     <div className="select-none overflow-hidden rounded-xl border border-[var(--hairline)] bg-muted/10 text-xs font-bold" role="table" aria-label="ملخص المرتجع">
                       <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">نوع العملية</span><span role="cell">{returnType === "sale" ? "مرتجع بيع" : "مرتجع مورد"}</span></div>
                       <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">تأثير المخزون</span><span role="cell">{returnType === "sale" ? "إضافة للمخزون" : "خصم من المخزون"}</span></div>
-                      <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">تأثير الخزينة</span><span role="cell">{isReady && refundPaymentMethod !== "none" ? (returnType === "sale" ? "رد مبلغ للعميل" : "استرداد من المورد") : "بدون رد مالي"}</span></div>
+                      <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">تأثير الخزينة</span><span role="cell">{isReady && refundPaymentMethod !== "none" && refundPaymentMethod !== "supplier_credit" ? (returnType === "sale" ? "رد مبلغ للعميل" : "استرداد من المورد") : refundPaymentMethod === "supplier_credit" ? "رصيد دائن للمورد" : "بدون رد مالي"}</span></div>
                       <div className="flex items-center justify-between gap-4 px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">الإجمالي</span><span className={cn("font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)} role="cell">{fmt(total)} ج.م</span></div>
                     </div>
                     <div className="grid gap-3 border-t border-[var(--hairline)] pt-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-black">طريقة رد المبلغ</Label>
-                        <Select value={refundPaymentMethod} onValueChange={setRefundPaymentMethod}>
+                          <Select value={refundPaymentMethod} onValueChange={(value) => { setRefundPaymentMethod(value); if (value === "none" || value === "supplier_credit") { setRefundReferenceNumber(""); } }}>
                           <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="cash">نقدي</SelectItem>
-                            <SelectItem value="bank">تحويل بنكي</SelectItem>
-                            <SelectItem value="transfer">تحويل إلكتروني</SelectItem>
-                            <SelectItem value="none">بدون رد مالي</SelectItem>
+                            {returnType === "supplier" ? <>
+                              <SelectItem value="cash">رد نقدي</SelectItem>
+                              <SelectItem value="bank">تحويل بنكي</SelectItem>
+                              <SelectItem value="supplier_credit">رصيد دائن للمورد</SelectItem>
+                              <SelectItem value="none">بدون رد مالي</SelectItem>
+                            </> : <>
+                              <SelectItem value="cash">نقدي</SelectItem>
+                              <SelectItem value="bank">تحويل بنكي</SelectItem>
+                              <SelectItem value="transfer">تحويل إلكتروني</SelectItem>
+                              <SelectItem value="none">بدون رد مالي</SelectItem>
+                            </>}
                           </SelectContent>
                         </Select>
                       </div>
-                      {refundPaymentMethod !== "none" && <>
+                      {refundPaymentMethod !== "none" && refundPaymentMethod !== "supplier_credit" && <>
                         <div className="space-y-1.5">
                           <Label className="text-xs font-black">الخزينة / الحساب</Label>
                           <Select value={refundAccountId} onValueChange={setRefundAccountId}>
@@ -400,7 +407,7 @@ function ReturnsPage() {
                           <Input value={refundReferenceNumber} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
                         </div>
                       </>}
-                      {refundPaymentMethod === "none" && <p className="text-xs font-bold text-muted-foreground sm:col-span-2">لن يتم إنشاء حركة خزينة أو تسجيل رقم مرجع لهذه العملية.</p>}
+                      {(refundPaymentMethod === "none" || refundPaymentMethod === "supplier_credit") && <p className="text-xs font-bold text-muted-foreground sm:col-span-2">{refundPaymentMethod === "supplier_credit" ? "سيتم تسجيل المبلغ كرصد دائن للمورد بدون حركة خزينة." : "لن يتم إنشاء حركة خزينة أو تسجيل رقم مرجع لهذه العملية."}</p>}
                     </div>
                   </section>
                 </div>

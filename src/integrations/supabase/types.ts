@@ -1784,36 +1784,51 @@ export type Database = {
       }
       return_records: {
         Row: {
+          account_id: string | null
           created_at: string
           id: string
           invoice_id: string | null
           notes: string | null
+          payment_method: string
           purchase_id: string | null
+          reference_number: string | null
           reason: string | null
+          settlement_notes: string | null
+          status: string
           total_amount: number
           type: string
           updated_at: string
           user_id: string
         }
         Insert: {
+          account_id?: string | null
           created_at?: string
           id?: string
           invoice_id?: string | null
           notes?: string | null
+          payment_method?: string
           purchase_id?: string | null
+          reference_number?: string | null
           reason?: string | null
+          settlement_notes?: string | null
+          status?: string
           total_amount?: number
           type: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          account_id?: string | null
           created_at?: string
           id?: string
           invoice_id?: string | null
           notes?: string | null
+          payment_method?: string
           purchase_id?: string | null
+          reference_number?: string | null
           reason?: string | null
+          settlement_notes?: string | null
+          status?: string
           total_amount?: number
           type?: string
           updated_at?: string
@@ -3204,7 +3219,16 @@ export type Database = {
         Returns: string
       }
       create_supplier_return: {
-        Args: { p_items: Json; p_purchase_id: string; p_reason: string }
+        Args: {
+          p_account_id?: string
+          p_items: Json
+          p_payment_method?: string
+          p_purchase_id: string
+          p_reason: string
+          p_reference_number?: string
+          p_return_id?: string
+          p_settlement_notes?: string
+        }
         Returns: string
       }
       deduct_stock: { Args: { p_items: Json }; Returns: undefined }

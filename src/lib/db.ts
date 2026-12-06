@@ -327,6 +327,10 @@ async function fetchAllInner() {
       status: ((r as any).status ?? "active") as "active" | "voided",
       voidedAt: (r as any).voided_at ?? null,
       voidReason: (r as any).void_reason ?? null,
+      paymentMethod: (r as any).payment_method ?? "none",
+      accountId: (r as any).account_id ?? null,
+      referenceNumber: (r as any).reference_number ?? null,
+      settlementNotes: (r as any).settlement_notes ?? null,
     })),
     returnItems: (ri.data ?? []).map((r: TableRow<"return_items">) => ({
       id: r.id, returnId: r.return_id, name: r.name,
@@ -2508,7 +2512,10 @@ export const db = {
         p_reason: r.reason?.trim() || "مرتجع مورد",
         p_items: r.items.map((item) => ({ name: item.name, unit_cost: (item.unitPrice ?? 0) * 100, quantity: item.quantity })),
         p_return_id: crypto.randomUUID(),
+        p_payment_method: r.refundPaymentMethod ?? "none",
         p_account_id: r.refundAccountId ?? null,
+        p_reference_number: r.refundReferenceNumber ?? null,
+        p_settlement_notes: r.notes ?? null,
       };
       try {
         const { error } = await (supabase.rpc as any)("create_supplier_return", rpcArgs);

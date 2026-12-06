@@ -28,7 +28,7 @@ const SYNC_TABLES: Record<string, { select: string; orderBy: string }> = {
   purchase_items: { select: "id,purchase_id,name,unit_cost,quantity,unit,batch_number,expiry_date,created_at,updated_at", orderBy: "updated_at" },
   supplier_payments: { select: "id,supplier_id,purchase_id,amount,paid_at,payment_method,notes,voided,voided_at,voided_reason,updated_at", orderBy: "updated_at" },
   stock_items: { select: "id,name,quantity,last_unit_cost,sale_price,barcode,size,item_type,min_stock,archived,variants,image_url,supplier_id,category,created_at,updated_at", orderBy: "updated_at" },
-  return_records: { select: "id,invoice_id,type,total_amount,reason,notes,created_at,updated_at", orderBy: "updated_at" },
+  return_records: { select: "id,invoice_id,purchase_id,type,total_amount,reason,notes,status,payment_method,account_id,reference_number,settlement_notes,created_at,updated_at", orderBy: "updated_at" },
   return_items: { select: "id,return_id,name,unit_price,quantity,created_at,updated_at", orderBy: "updated_at" },
   branches: { select: "id,name,location,phone,manager_name,is_main,created_at,updated_at", orderBy: "updated_at" },
   payment_vouchers: { select: "id,customer_id,supplier_id,payment_id,amount,type,payment_method,account_id,voucher_number,status,voided_at,void_reason,description,voucher_date,created_at,party_name,party_phone,updated_at", orderBy: "updated_at" },
