@@ -773,10 +773,28 @@ export default function PaymentsPage() {
             <EmptyState icon={History} title="لا توجد حركات تدقيق" hint="جرّب تغيير الفترة أو الفلاتر لعرض عمليات الدفعات والخزينة." />
           ) : (
             <div className="space-y-3">
-              {auditEvents.map((event) => {
+              {(auditRecordType === "all"
+                ? auditEvents.filter((candidate) => {
+                    if (candidate.recordType !== "treasury_transactions") return true;
+                    const candidateAfter = candidate.afterData ?? {};
+                    const candidateBefore = candidate.beforeData ?? {};
+                    const candidateReference = String(candidateAfter.reference_number ?? candidateBefore.reference_number ?? "");
+                    return !candidateReference.startsWith("invoice-payment:");
+                  })
+                : auditEvents
+              ).map((event) => {
                 const after = event.afterData ?? {};
                 const before = event.beforeData ?? {};
                 const referenceNumber = String(after.reference_number ?? before.reference_number ?? "");
+                const relatedTreasury = event.recordType === "payments"
+                  ? auditEvents.find((candidate) => {
+                      if (candidate.recordType !== "treasury_transactions") return false;
+                      const candidateAfter = candidate.afterData ?? {};
+                      const candidateBefore = candidate.beforeData ?? {};
+                      const candidateReference = String(candidateAfter.reference_number ?? candidateBefore.reference_number ?? "");
+                      return candidateReference === `invoice-payment:${event.recordId ?? ""}`;
+                    })
+                  : null;
                 const linkedPaymentId = event.recordType === "treasury_transactions" && referenceNumber.startsWith("invoice-payment:")
                   ? referenceNumber.slice("invoice-payment:".length)
                   : null;
@@ -804,7 +822,7 @@ export default function PaymentsPage() {
                 return (
                   <div key={event.id} className="rounded-2xl border border-foreground/10 bg-card/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>{title}</span></div>
+                      <div className="flex flex-wrap items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>{title}</span>{relatedTreasury && <span className="rounded-full bg-success/10 px-2 py-1 text-[10px] font-bold text-success">حركة خزينة تلقائية</span>}</div>
                       <span className="text-xs text-muted-foreground">{format(new Date(event.createdAt), "dd/MM/yyyy hh:mm:ss a", { locale: ar })}</span>
                     </div>
                     <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
@@ -812,6 +830,7 @@ export default function PaymentsPage() {
                       <span>السبب: {event.reason || "—"}</span>
                       <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
                       <span>المبلغ: {displayAmount}</span>
+                      {relatedTreasury && <span>الخزينة: تم تسجيل حركة مرتبطة تلقائيًا</span>}
                       <span>القيمة القديمة: {before.amount == null ? "—" : `${fmt(Number(before.amount) / amountScale)} ج.م`}</span>
                       <span>القيمة الجديدة: {after.amount == null ? "—" : `${fmt(Number(after.amount) / amountScale)} ج.م`}</span>
                     </div>
