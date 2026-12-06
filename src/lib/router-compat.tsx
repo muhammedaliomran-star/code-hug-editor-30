@@ -23,8 +23,12 @@ export const Link = forwardRef<HTMLAnchorElement, AnyProps>(function Link(
 
 export function useNavigate() {
   const nav = useTSNavigate();
-  return (to: string, opts?: { replace?: boolean }) => {
-    nav({ to, replace: opts?.replace });
+  return (to: string | { to: string; params?: Record<string, string> }, opts?: { replace?: boolean }) => {
+    if (typeof to === "string") {
+      nav({ to, replace: opts?.replace });
+      return;
+    }
+    nav({ to: to.to, params: to.params as never, replace: opts?.replace });
   };
 }
 

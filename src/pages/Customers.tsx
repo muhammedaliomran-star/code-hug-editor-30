@@ -6,7 +6,7 @@ import { PageTransition } from "@/components/PageTransition";
 import { Reveal } from "@/components/Reveal";
 
 import { useMemo, useState } from "react";
-import { useNavigate } from "@/lib/router-compat";
+import { Link, useNavigate } from "@/lib/router-compat";
 import * as XLSX from "xlsx";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
@@ -672,10 +672,10 @@ function CustomersPage() {
                     onClick={(event) => {
                       const target = event.target as HTMLElement;
                       if (target.closest("button, a, [role=menuitem]")) return;
-                      navigate(`/customers/${c.id}`);
+                      navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") navigate(`/customers/${c.id}`);
+                      if (event.key === "Enter" || event.key === " ") navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
                     }}
                     className="group bezel-shell bezel-lift cursor-pointer animate-[fade-in_0.5s_cubic-bezier(0.32,0.72,0,1)_both]"
                     style={{ animationDelay: `${Math.min(idx, 12) * 45}ms` }}
@@ -822,8 +822,10 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setHistoryFor(c)}>
                               <Eye className="me-2 h-4 w-4 text-primary" /> سجل المدفوعات
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => navigate(`/customers/${c.id}`)}>
-                              <Info className="me-2 h-4 w-4" /> تفاصيل العميل
+                            <DropdownMenuItem asChild>
+                              <Link to="/customers/$customerId" params={{ customerId: c.id }}>
+                                <Info className="me-2 h-4 w-4" /> تفاصيل العميل
+                              </Link>
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={async () => {
