@@ -82,6 +82,7 @@ import {
   Wallet,
   TrendingUp,
   BadgeCheck,
+  MoreHorizontal,
   MoreVertical,
   SlidersHorizontal,
 } from "lucide-react";
@@ -411,31 +412,22 @@ function CustomersPage() {
               </Tooltip>
             </TooltipProvider>
 
-            <ActionButton
-              tone="surface"
-              onClick={() => setImportOpen(true)}
-              icon={<Upload className="h-4 w-4" />}
-            >
-              استيراد من Excel
-            </ActionButton>
-
-            <ActionButton
-              tone="surface"
-              onClick={exportExcel}
-              disabled={list.length === 0}
-              icon={<FileSpreadsheet className="h-4 w-4" />}
-            >
-              تصدير (Excel)
-            </ActionButton>
-
-            <ActionButton
-              tone="surface"
-              onClick={exportPDF}
-              disabled={list.length === 0}
-              icon={<FileDown className="h-4 w-4" />}
-            >
-              تصدير (PDF)
-            </ActionButton>
+            <DropdownMenu dir="rtl">
+              <DropdownMenuTrigger asChild>
+                <ActionButton tone="surface" title="المزيد" icon={<MoreHorizontal className="h-4 w-4" />} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-48 text-right">
+                <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                  <Upload className="me-2 h-4 w-4" /> استيراد من Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportExcel} disabled={list.length === 0}>
+                  <FileSpreadsheet className="me-2 h-4 w-4" /> تصدير Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportPDF} disabled={list.length === 0}>
+                  <FileDown className="me-2 h-4 w-4" /> تصدير PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <CustomerDialog
               trigger={
