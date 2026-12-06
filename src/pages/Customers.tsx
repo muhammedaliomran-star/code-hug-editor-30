@@ -7,6 +7,8 @@ import { Reveal } from "@/components/Reveal";
 
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "@/lib/router-compat";
+import { useLocation } from "@/lib/router-compat";
+import CustomerDetailsPage from "@/pages/CustomerDetails";
 import * as XLSX from "xlsx";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
@@ -113,6 +115,9 @@ import {
 } from "@/components/customers/customer-helpers";
 
 export default function Page() {
+  const { pathname } = useLocation();
+  const customerId = pathname.match(/^\/customers\/([^/]+)$/)?.[1];
+  if (customerId) return <CustomerDetailsPage customerId={customerId} />;
   return (
     <AppShell>
       <PageTransition>

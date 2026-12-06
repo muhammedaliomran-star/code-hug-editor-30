@@ -15,15 +15,15 @@ import { StarRating } from "@/components/StarRating";
 import { QuickAddInvoice } from "@/components/customers/QuickAddInvoiceDialog";
 import { QuickAddPayment } from "@/components/customers/QuickAddPaymentDialog";
 import { usePrivacy } from "@/lib/privacy";
-import { useNavigate } from "@/lib/router-compat";
-import { useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@/lib/router-compat";
 import { ArrowRight, Banknote, CalendarDays, FileDown, History, Phone, Receipt, Share2, User } from "lucide-react";
 
-export default function CustomerDetailsPage() {
+export default function CustomerDetailsPage({ customerId: customerIdProp }: { customerId?: string } = {}) {
   const data = useDB();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { privacy } = usePrivacy();
-  const { customerId } = useParams({ strict: false }) as { customerId?: string };
+  const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
 
   if (data.loading) return <AppShell><PageLoadingSkeleton /></AppShell>;
