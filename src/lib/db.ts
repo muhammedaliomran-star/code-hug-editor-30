@@ -1242,6 +1242,72 @@ export const db = {
       createdAt: row.created_at,
     }));
   },
+  async getPaymentVoucherSummary(filters: {
+    search?: string;
+    type?: "all" | "receipt" | "payment";
+    paymentMethod?: string;
+    accountId?: string;
+    status?: "all" | "active" | "voided";
+    dateFrom?: string;
+    dateTo?: string;
+  } = {}): Promise<{ receipts: number; payments: number; balance: number; count: number }> {
+    const { data, error } = await (supabase.rpc as any)("get_payment_voucher_summary", {
+      p_search: filters.search?.trim().replace(/^#/, "") || null,
+      p_type: filters.type && filters.type !== "all" ? filters.type : null,
+      p_payment_method: filters.paymentMethod && filters.paymentMethod !== "all" ? filters.paymentMethod : null,
+      p_account_id: filters.accountId && filters.accountId !== "all" ? filters.accountId : null,
+      p_status: filters.status && filters.status !== "all" ? filters.status : null,
+      p_date_from: filters.dateFrom || null,
+      p_date_to: filters.dateTo || null,
+    });
+    if (error) throw error;
+    const summary = (data ?? {}) as Record<string, unknown>;
+    return {
+      receipts: Number(summary.receipts ?? 0),
+      payments: Number(summary.payments ?? 0),
+      balance: Number(summary.balance ?? 0),
+      count: Number(summary.count ?? 0),
+    };
+  },
+  async listPaymentFinancialAudit(filters: {
+    recordType?: "all" | "payment_vouchers" | "payments" | "treasury_transactions";
+    operation?: "all" | "insert" | "update" | "delete";
+    actorUserId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  } = {}): Promise<Array<{
+    id: string;
+    recordType: string;
+    recordId: string | null;
+    operation: string;
+    beforeData: Record<string, unknown> | null;
+    afterData: Record<string, unknown> | null;
+    reason: string | null;
+    actorUserId: string | null;
+    actorName: string | null;
+    createdAt: string;
+  }>> {
+    const { data, error } = await (supabase.rpc as any)("get_payment_financial_audit", {
+      p_record_type: filters.recordType && filters.recordType !== "all" ? filters.recordType : null,
+      p_operation: filters.operation && filters.operation !== "all" ? filters.operation : null,
+      p_actor_user_id: filters.actorUserId || null,
+      p_date_from: filters.dateFrom ? `${filters.dateFrom}T00:00:00.000Z` : null,
+      p_date_to: filters.dateTo ? `${filters.dateTo}T23:59:59.999Z` : null,
+    });
+    if (error) throw error;
+    return ((data ?? []) as Array<any>).map((row) => ({
+      id: row.id,
+      recordType: row.record_type,
+      recordId: row.record_id ?? null,
+      operation: row.operation,
+      beforeData: row.before_data ?? null,
+      afterData: row.after_data ?? null,
+      reason: row.reason ?? null,
+      actorUserId: row.actor_user_id ?? null,
+      actorName: row.actor_name ?? null,
+      createdAt: row.created_at,
+    }));
+  },
   async listAllPaymentVouchers(
     filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},
   ): Promise<PaymentVoucher[]> {

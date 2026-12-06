@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/MetricCard";
 import { StatTabs } from "@/components/StatTabs";
 import { ActionButton } from "@/components/ActionButton";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -66,27 +66,48 @@ export default function PaymentsPage() {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditEvents, setAuditEvents] = useState<Array<{
     id: string;
+    recordType?: string;
     operation: string;
     recordId: string | null;
     beforeData: Record<string, unknown> | null;
     afterData: Record<string, unknown> | null;
     reason: string | null;
     actorUserId: string | null;
+    actorName?: string | null;
     createdAt: string;
   }>>([]);
+  const [auditRecordType, setAuditRecordType] = useState<"all" | "payment_vouchers" | "payments" | "treasury_transactions">("all");
+  const [auditOperation, setAuditOperation] = useState<"all" | "insert" | "update" | "delete">("all");
+  const [auditActorUserId, setAuditActorUserId] = useState("all");
+  const [auditDateFilter, setAuditDateFilter] = useState({ from: dateFilter.from, to: dateFilter.to });
+  const [summaryStats, setSummaryStats] = useState<{ receipts: number; payments: number; balance: number; count: number } | null>(null);
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
-  const openAudit = async () => {
+  const openAudit = () => {
+    setAuditDateFilter({ from: dateFilter.from, to: dateFilter.to });
     setAuditOpen(true);
+  };
+
+  const loadFinancialAudit = useCallback(async () => {
     setAuditLoading(true);
     try {
-      setAuditEvents(await db.listPaymentVoucherAudit());
+      setAuditEvents(await db.listPaymentFinancialAudit({
+        recordType: auditRecordType,
+        operation: auditOperation,
+        actorUserId: auditActorUserId === "all" ? undefined : auditActorUserId,
+        dateFrom: auditDateFilter.from,
+        dateTo: auditDateFilter.to,
+      }));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق");
+      toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق المالي");
     } finally {
       setAuditLoading(false);
     }
-  };
+  }, [auditRecordType, auditOperation, auditActorUserId, auditDateFilter.from, auditDateFilter.to]);
+
+  useEffect(() => {
+    if (auditOpen) void loadFinancialAudit();
+  }, [auditOpen, loadFinancialAudit]);
 
   useEffect(() => {
     db.listTreasuryAccounts()
@@ -180,8 +201,28 @@ export default function PaymentsPage() {
     return () => { cancelled = true; };
   }, [page, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setSummaryStats(null);
+    db.getPaymentVoucherSummary({
+      search,
+      type: typeFilter,
+      paymentMethod: paymentMethodFilter,
+      accountId: accountFilter,
+      status: statusFilter,
+      dateFrom: dateFilter.from,
+      dateTo: dateFilter.to,
+    }).then((summary) => {
+      if (!cancelled) setSummaryStats(summary);
+    }).catch(() => {
+      // Keep the local calculation as an offline fallback.
+    });
+    return () => { cancelled = true; };
+  }, [search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
+
   const displayVouchers = serverVouchers ?? filteredVouchers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil((serverVouchers ? serverTotal : filteredVouchers.length) / PAGE_SIZE));
+  const displayedStats = summaryStats ?? stats;
 
   if (loading) return <PageLoadingSkeleton type="table" />;
 
@@ -361,7 +402,7 @@ export default function PaymentsPage() {
                     partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
                     paymentMethod: paymentMethodLabel(voucher.paymentMethod),
                     accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
-                  })), { from: dateFilter.from, to: dateFilter.to, receipts: stats.receipts, payments: stats.payments, balance: stats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl });
+                  })), { from: dateFilter.from, to: dateFilter.to, receipts: displayedStats.receipts, payments: displayedStats.payments, balance: displayedStats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl });
                 }}
                 title="تصدير PDF"
                 icon={<FileText className="h-4 w-4" />}
@@ -378,9 +419,9 @@ export default function PaymentsPage() {
 
           {/* Metrics Grid */}
           <Reveal className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
-            <MetricCard className="h-full" icon={ArrowDownLeft} label="إجمالي المقبوضات" value={stats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard className="h-full" icon={ArrowUpRight} label="إجمالي المدفوعات" value={stats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard className="h-full" icon={Banknote} label="صافي الرصيد" value={stats.balance} tone={stats.balance >= 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard className="h-full" icon={ArrowDownLeft} label="إجمالي المقبوضات" value={displayedStats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard className="h-full" icon={ArrowUpRight} label="إجمالي المدفوعات" value={displayedStats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard className="h-full" icon={Banknote} label="صافي الرصيد" value={displayedStats.balance} tone={displayedStats.balance >= 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
           </Reveal>
 
           {/* Filters Bar */}
@@ -631,12 +672,46 @@ export default function PaymentsPage() {
       </Dialog>
 
       <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-        <DialogContent dir="rtl" className="max-h-[min(760px,calc(100dvh-2rem))] max-w-3xl overflow-y-auto rounded-[2rem]">
+        <DialogContent dir="rtl" className="max-h-[min(820px,calc(100dvh-2rem))] max-w-4xl overflow-y-auto rounded-[2rem]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><History className="h-5 w-5 text-primary" />سجل تدقيق سندات القبض والصرف</DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><History className="h-5 w-5 text-primary" />سجل التدقيق المالي</DialogTitle>
           </DialogHeader>
+          <div className="grid gap-2 rounded-2xl bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Select value={auditRecordType} onValueChange={(value) => setAuditRecordType(value as typeof auditRecordType)}>
+              <SelectTrigger className="h-10 rounded-xl bg-background text-xs font-bold"><SelectValue placeholder="نوع السجل" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">كل العمليات المالية</SelectItem>
+                <SelectItem value="payment_vouchers">سندات القبض والصرف</SelectItem>
+                <SelectItem value="payments">دفعات الفواتير</SelectItem>
+                <SelectItem value="treasury_transactions">حركات الخزينة</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={auditOperation} onValueChange={(value) => setAuditOperation(value as typeof auditOperation)}>
+              <SelectTrigger className="h-10 rounded-xl bg-background text-xs font-bold"><SelectValue placeholder="نوع العملية" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">كل العمليات</SelectItem>
+                <SelectItem value="insert">إنشاء</SelectItem>
+                <SelectItem value="update">تعديل</SelectItem>
+                <SelectItem value="delete">حذف</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={auditActorUserId} onValueChange={setAuditActorUserId}>
+              <SelectTrigger className="h-10 rounded-xl bg-background text-xs font-bold"><SelectValue placeholder="المستخدم" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">كل المستخدمين</SelectItem>
+                {Array.from(new Map(auditEvents.filter((event) => event.actorUserId).map((event) => [event.actorUserId, event.actorName || `${event.actorUserId?.slice(0, 8)}...`])).entries()).map(([id, name]) => (
+                  <SelectItem key={id} value={id!}>{name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-1 rounded-xl bg-background px-2">
+              <DatePickerField value={auditDateFilter.from} onChange={(value) => setAuditDateFilter((current) => ({ ...current, from: value }))} className="h-9 min-w-0 flex-1 border-none bg-transparent p-0 text-[11px]" />
+              <span className="text-[10px] text-muted-foreground">إلى</span>
+              <DatePickerField value={auditDateFilter.to} onChange={(value) => setAuditDateFilter((current) => ({ ...current, to: value }))} className="h-9 min-w-0 flex-1 border-none bg-transparent p-0 text-[11px]" />
+            </div>
+          </div>
           {auditLoading ? <div className="py-12 text-center text-muted-foreground">جاري تحميل السجل...</div> : auditEvents.length === 0 ? (
-            <EmptyState icon={History} title="لا توجد حركات تدقيق" hint="ستظهر هنا عمليات إنشاء وتعديل وإلغاء السندات." />
+            <EmptyState icon={History} title="لا توجد حركات تدقيق" hint="جرّب تغيير الفترة أو الفلاتر لعرض عمليات الدفعات والخزينة." />
           ) : (
             <div className="space-y-3">
               {auditEvents.map((event) => {
@@ -644,17 +719,20 @@ export default function PaymentsPage() {
                 const before = event.beforeData ?? {};
                 const voucherNumber = after.voucher_number ?? before.voucher_number ?? event.recordId?.slice(0, 8);
                 const operationLabel = event.operation === "insert" ? "إنشاء" : event.operation === "update" ? "تعديل" : "حذف";
+                const recordLabel = event.recordType === "payments" ? "دفعة فاتورة" : event.recordType === "treasury_transactions" ? "حركة خزينة" : "سند قبض/صرف";
                 return (
                   <div key={event.id} className="rounded-2xl border border-foreground/10 bg-card/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>سند #{String(voucherNumber)}</span></div>
+                      <div className="flex items-center gap-2 font-bold"><span className="rounded-full bg-primary/10 px-2 py-1 text-primary">{operationLabel}</span><span>{recordLabel} #{String(voucherNumber)}</span></div>
                       <span className="text-xs text-muted-foreground">{format(new Date(event.createdAt), "dd/MM/yyyy hh:mm:ss a", { locale: ar })}</span>
                     </div>
                     <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                      <span>المستخدم: {event.actorUserId ? `${event.actorUserId.slice(0, 8)}...` : "النظام"}</span>
+                      <span>المستخدم: {event.actorName || (event.actorUserId ? `${event.actorUserId.slice(0, 8)}...` : "النظام")}</span>
                       <span>السبب: {event.reason || "—"}</span>
                       <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
                       <span>المبلغ: {String(after.amount ?? before.amount ?? "—")}</span>
+                      <span>القيمة القديمة: {before.amount == null ? "—" : String(before.amount)}</span>
+                      <span>القيمة الجديدة: {after.amount == null ? "—" : String(after.amount)}</span>
                     </div>
                   </div>
                 );
