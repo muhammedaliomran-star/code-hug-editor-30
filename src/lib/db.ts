@@ -681,6 +681,7 @@ export const db = {
         id: row.id, installmentNumber: Number(row.installment_number), dueDate: row.due_date,
         amount: Number(row.amount_cents ?? 0) / 100, paidAmount: Number(row.paid_amount_cents ?? 0) / 100,
         remainingAmount: Number(row.remaining_cents ?? 0) / 100, status: row.status ?? "upcoming",
+        payments: (row.payments ?? []).map((payment: any) => ({ amount: Number(payment.amount_cents ?? 0) / 100, paidAt: payment.paid_at, notes: payment.notes ?? null })),
       })),
     };
   },
@@ -699,10 +700,12 @@ export const db = {
     }));
   },
 
-  async recordCustomerLegacyInstallmentPayment(installmentId: string, amount: number): Promise<any> {
+  async recordCustomerLegacyInstallmentPayment(installmentId: string, amount: number, paidDate: string, notes?: string | null): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("record_customer_legacy_installment_payment", {
       p_installment_id: installmentId,
       p_amount: amount,
+      p_paid_date: paidDate,
+      p_notes: notes ?? null,
     });
     if (error) throw error;
     return data;
