@@ -207,7 +207,7 @@ export function CustomerDialog({
 
   const submit = async () => {
     if (!name.trim()) return toast.error("الاسم مطلوب");
-    if (!phoneValid)
+    if (phone && !phoneValid)
       return toast.error("رقم الهاتف يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقم");
     if (!joiningDate) return toast.error("اختر تاريخ الانضمام");
     if (nationalId && nationalId.length !== 14) return toast.error("الرقم القومي يجب أن يتكون من 14 رقمًا");
@@ -327,7 +327,7 @@ export function CustomerDialog({
 
           {/* Phone */}
           <div>
-            <Label>رقم الهاتف</Label>
+            <Label>رقم الهاتف <span className="text-muted-foreground font-normal">(اختياري)</span></Label>
             <Input
               value={phone}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}

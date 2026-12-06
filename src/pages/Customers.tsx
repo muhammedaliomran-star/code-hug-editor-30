@@ -6,6 +6,7 @@ import { PageTransition } from "@/components/PageTransition";
 import { Reveal } from "@/components/Reveal";
 
 import { useMemo, useState } from "react";
+import { useNavigate } from "@/lib/router-compat";
 import * as XLSX from "xlsx";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
@@ -101,7 +102,6 @@ import { CustomerTypeBadge } from "@/components/CustomerTypeBadge";
 import { CustomerDialog } from "@/components/customers/CustomerDialog";
 import { PaymentHistoryDialog } from "@/components/customers/PaymentHistoryDialog";
 import { AiScriptDialog } from "@/components/customers/AiScriptDialog";
-import { CustomerViewDrawer } from "@/components/customers/CustomerViewDrawer";
 import {
   SortChip,
   customerMetrics,
@@ -138,12 +138,12 @@ const BASIC_FILTERS: FilterTab[] = ["all", "active", "dueToday", "overdue", "set
 
 function CustomersPage() {
   const data = useDB();
+  const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<FilterTab>("active");
   const [dueDayFilter, setDueDayFilter] = useState<string>("all");
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
-  const [viewFor, setViewFor] = useState<Customer | null>(null);
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [quickPayFor, setQuickPayFor] = useState<{ customer: Customer; balance: number } | null>(null);
   const [cardFor, setCardFor] = useState<{ customer: Customer; balance: number } | null>(null);
@@ -672,10 +672,10 @@ function CustomersPage() {
                     onClick={(event) => {
                       const target = event.target as HTMLElement;
                       if (target.closest("button, a, [role=menuitem]")) return;
-                      setViewFor(c);
+                      navigate(`/customers/${c.id}`);
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") setViewFor(c);
+                      if (event.key === "Enter" || event.key === " ") navigate(`/customers/${c.id}`);
                     }}
                     className="group bezel-shell bezel-lift cursor-pointer animate-[fade-in_0.5s_cubic-bezier(0.32,0.72,0,1)_both]"
                     style={{ animationDelay: `${Math.min(idx, 12) * 45}ms` }}
@@ -822,7 +822,7 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setHistoryFor(c)}>
                               <Eye className="me-2 h-4 w-4 text-primary" /> سجل المدفوعات
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => setViewFor(c)}>
+                            <DropdownMenuItem onClick={() => navigate(`/customers/${c.id}`)}>
                               <Info className="me-2 h-4 w-4" /> تفاصيل العميل
                             </DropdownMenuItem>
                             <DropdownMenuItem
@@ -920,15 +920,6 @@ function CustomersPage() {
         open={!!scriptFor}
         onOpenChange={(o) => !o && setScriptFor(null)}
         invoices={data.invoices}
-      />
-
-      <CustomerViewDrawer
-        customer={viewFor}
-        open={!!viewFor}
-        onOpenChange={(o) => !o && setViewFor(null)}
-        invoices={data.invoices}
-        payments={data.payments}
-        privacy={privacy}
       />
 
       {/* نافذة استيراد العملاء من Excel */}

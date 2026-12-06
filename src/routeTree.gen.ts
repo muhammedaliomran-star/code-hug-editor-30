@@ -19,6 +19,7 @@ import { Route as BranchesRouteImport } from './routes/branches'
 import { Route as CashboxRouteImport } from './routes/cashbox'
 import { Route as CourierRouteImport } from './routes/courier'
 import { Route as CustomersRouteImport } from './routes/customers'
+import { Route as CustomersCustomerIdRouteImport } from './routes/customers.$customerId'
 import { Route as DailyRouteImport } from './routes/daily'
 import { Route as DeliveryRouteImport } from './routes/delivery'
 import { Route as DiscountsRouteImport } from './routes/discounts'
@@ -99,6 +100,11 @@ const CourierRoute = CourierRouteImport.update({
 const CustomersRoute = CustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomersCustomerIdRoute = CustomersCustomerIdRouteImport.update({
+  id: '/customers/$customerId',
+  path: '/customers/$customerId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DailyRoute = DailyRouteImport.update({
@@ -268,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
   '/customers': typeof CustomersRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -311,6 +318,7 @@ export interface FileRoutesByTo {
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
   '/customers': typeof CustomersRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -355,6 +363,7 @@ export interface FileRoutesById {
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
   '/customers': typeof CustomersRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -400,6 +409,7 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
+    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
@@ -442,6 +452,7 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
+    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
@@ -484,6 +495,7 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
+    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
@@ -527,6 +539,7 @@ export interface RootRouteChildren {
   CashboxRoute: typeof CashboxRoute
   CourierRoute: typeof CourierRoute
   CustomersRoute: typeof CustomersRoute
+  CustomersCustomerIdRoute: typeof CustomersCustomerIdRoute
   DailyRoute: typeof DailyRoute
   DeliveryRoute: typeof DeliveryRoute
   DiscountsRoute: typeof DiscountsRoute
@@ -630,6 +643,13 @@ declare module '@tanstack/react-router' {
       path: '/customers'
       fullPath: '/customers'
       preLoaderRoute: typeof CustomersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customers/$customerId': {
+      id: '/customers/$customerId'
+      path: '/customers/$customerId'
+      fullPath: '/customers/$customerId'
+      preLoaderRoute: typeof CustomersCustomerIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/daily': {
@@ -863,6 +883,7 @@ const rootRouteChildren: RootRouteChildren = {
   CashboxRoute: CashboxRoute,
   CourierRoute: CourierRoute,
   CustomersRoute: CustomersRoute,
+  CustomersCustomerIdRoute: CustomersCustomerIdRoute,
   DailyRoute: DailyRoute,
   DeliveryRoute: DeliveryRoute,
   DiscountsRoute: DiscountsRoute,

@@ -56,7 +56,7 @@ export function CustomerImportDialog({
     const templateData = [
       {
         "الاسم (مطلوب)": "أحمد محمود علي",
-        "رقم الهاتف (مطلوب)": "01012345678",
+        "رقم الهاتف (اختياري)": "01012345678",
         العنوان: "مدينة نصر - القاهرة",
         "نوع العميل (أقساط / فوري)": "أقساط",
         "الرصيد الافتتاحي (ج.م)": 2500,
@@ -69,7 +69,7 @@ export function CustomerImportDialog({
       },
       {
         "الاسم (مطلوب)": "محمد إبراهيم حسن",
-        "رقم الهاتف (مطلوب)": "01198765432",
+        "رقم الهاتف (اختياري)": "01198765432",
         العنوان: "الدقي - الجيزة",
         "نوع العميل (أقساط / فوري)": "فوري",
         "الرصيد الافتتاحي (ج.م)": 0,
@@ -134,7 +134,8 @@ export function CustomerImportDialog({
           ).trim();
 
           let rawPhone = String(
-            row["رقم الهاتف (مطلوب)"] ||
+            row["رقم الهاتف (اختياري)"] ||
+              row["رقم الهاتف (مطلوب)"] ||
               row["رقم الهاتف"] ||
               row["الهاتف"] ||
               row["phone"] ||
@@ -179,13 +180,13 @@ export function CustomerImportDialog({
           if (!name) {
             isValid = false;
             errorReason = "اسم العميل مفقود";
-          } else if (!rawPhone || !EG_PHONE_RE.test(rawPhone)) {
+          } else if (rawPhone && !EG_PHONE_RE.test(rawPhone)) {
             isValid = false;
             errorReason = "رقم الهاتف غير مطابق للصيغة المصرية (01XXXXXXXXX)";
-          } else if (existingPhones.has(rawPhone)) {
+          } else if (rawPhone && existingPhones.has(rawPhone)) {
             isValid = false;
             errorReason = "رقم الهاتف مسجل لعميل آخر بالفعل";
-          } else if (seenPhonesInBatch.has(rawPhone)) {
+          } else if (rawPhone && seenPhonesInBatch.has(rawPhone)) {
             isValid = false;
             errorReason = "رقم الهاتف مكرر داخل هذا الملف";
           }

@@ -112,7 +112,7 @@ export function CustomerImportExportModal({
     const sampleRows = [
       {
         "اسم العميل *": "محمود أحمد حسن",
-        "رقم الهاتف *": "01012345678",
+        "رقم الهاتف (اختياري)": "01012345678",
         "الهاتف البديل": "01123456789",
         "الرقم القومي": "29508151234567",
         "نوع الحساب (أقساط / فوري)": "أقساط",
@@ -126,7 +126,7 @@ export function CustomerImportExportModal({
       },
       {
         "اسم العميل *": "سارة محمد إبراهيم",
-        "رقم الهاتف *": "01287654321",
+        "رقم الهاتف (اختياري)": "01287654321",
         "الهاتف البديل": "",
         "الرقم القومي": "30105202100000",
         "نوع الحساب (أقساط / فوري)": "فوري",
@@ -184,6 +184,7 @@ export function CustomerImportExportModal({
         ).toString().trim();
 
         let rawPhone = (
+          r["رقم الهاتف (اختياري)"] ||
           r["رقم الهاتف *"] ||
           r["رقم الهاتف"] ||
           r["الهاتف"] ||
@@ -227,7 +228,7 @@ export function CustomerImportExportModal({
         if (!name) {
           isValid = false;
           errorReason = "اسم العميل مفقود";
-        } else if (!rawPhone || rawPhone.length < 10) {
+        } else if (rawPhone && rawPhone.length < 10) {
           isValid = false;
           errorReason = "رقم الهاتف غير صحيح أو قصير";
         }
