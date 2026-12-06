@@ -18,6 +18,14 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 const today = cairoToday;
 type LedgerPeriod = "6" | "12" | "year" | "all";
 
+function persistCustomerInUrl(customerId: string | null) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (customerId) url.searchParams.set("customerId", customerId);
+  else url.searchParams.delete("customerId");
+  window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
 export default function PaperLedgerPage() {
   const data = useDB();
   const navigate = useNavigate();
@@ -43,6 +51,10 @@ export default function PaperLedgerPage() {
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
     ?? customerResults.find((customer) => customer.id === selectedCustomerId)
     ?? null;
+
+  useEffect(() => {
+    if (!selectedCustomerId) persistCustomerInUrl(null);
+  }, [selectedCustomerId]);
 
   useEffect(() => {
     const requestId = ++searchSequence.current;
@@ -96,6 +108,7 @@ export default function PaperLedgerPage() {
 
   const selectCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
+    persistCustomerInUrl(customer.id);
     setQuery(customer.name);
     setAmount("");
   };
