@@ -409,6 +409,7 @@ export default function PaymentsPage() {
     typeFilter !== "all",
   ].filter(Boolean).length;
   const periodLabel = `${format(new Date(`${dateFilter.from}T00:00:00`), "dd MMMM", { locale: ar })} إلى ${format(new Date(`${dateFilter.to}T00:00:00`), "dd MMMM yyyy", { locale: ar })}`;
+  const isSingleDay = dateFilter.from === dateFilter.to;
   const hasAnyMovement = displayedStats.receipts > 0 || displayedStats.payments > 0;
 
   return (
@@ -475,7 +476,7 @@ export default function PaymentsPage() {
           </Reveal>
 
           {/* Filters Bar */}
-          <div className="sticky-search-bar rounded-[1.75rem] p-2">
+          <div className="sticky-search-bar rounded-2xl p-2.5">
             <div className="relative">
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
@@ -487,24 +488,21 @@ export default function PaymentsPage() {
               />
               {search && <button type="button" aria-label="مسح البحث" onClick={() => setSearch("")} className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"><X className="h-4 w-4" /></button>}
             </div>
-            <div className="mt-2 grid grid-cols-1 gap-2 rounded-2xl bg-background/35 p-1.5 md:grid-cols-[auto_1fr_auto] md:items-center">
-              <div className="flex min-h-11 items-center gap-2 rounded-xl px-3 ring-1 ring-foreground/5">
+            <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_auto] md:items-center">
+              <div className="flex min-h-11 items-center gap-3 rounded-xl bg-background/35 px-3 ring-1 ring-foreground/5">
                 <Calendar className="h-4 w-4 shrink-0 text-primary" />
-                <div className="flex min-w-0 items-center gap-1">
+                <span className="shrink-0 text-[11px] font-bold text-muted-foreground">الفترة</span>
+                <div className="flex min-w-0 flex-1 items-center gap-1">
                   <DatePickerField
                     value={dateFilter.from}
-                    onChange={(value) => setDateFilter(prev => ({ ...prev, from: value }))}
-                    className="h-8 w-32 border-none bg-transparent p-0 text-xs font-bold"
+                    onChange={(value) => setDateFilter(prev => ({ ...prev, from: value, to: isSingleDay ? value : prev.to }))}
+                    className="h-8 min-w-0 flex-1 border-none bg-transparent p-0 text-xs font-bold"
                   />
-                  <span className="text-[10px] font-bold text-muted-foreground">إلى</span>
-                  <DatePickerField
-                    value={dateFilter.to}
-                    onChange={(value) => setDateFilter(prev => ({ ...prev, to: value }))}
-                    className="h-8 w-32 border-none bg-transparent p-0 text-xs font-bold"
-                  />
+                  {!isSingleDay && <><span className="text-[10px] font-bold text-muted-foreground">إلى</span><DatePickerField value={dateFilter.to} onChange={(value) => setDateFilter(prev => ({ ...prev, to: value }))} className="h-8 min-w-0 flex-1 border-none bg-transparent p-0 text-xs font-bold" /></>}
+                  {isSingleDay && <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">يوم واحد</span>}
                 </div>
               </div>
-              <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-2 ring-1 ring-foreground/5">
+              <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-background/35 px-2 ring-1 ring-foreground/5">
                 <span className="flex items-center gap-1.5 px-2 text-[11px] font-bold text-muted-foreground"><Filter className="h-3.5 w-3.5 text-primary" />نوع الحركة</span>
                 <StatTabs
                   value={typeFilter}
@@ -525,7 +523,6 @@ export default function PaymentsPage() {
               {[['today', 'اليوم'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر']].map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={isDatePresetActive(value as "today" | "week" | "month")} onClick={() => setDatePreset(value as "today" | "week" | "month")} className={cn("rounded-full px-3 py-1.5 ring-1 transition-colors", isDatePresetActive(value as "today" | "week" | "month") ? "bg-primary/15 text-primary ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary")}>{label}</button>
               ))}
-              {(search || activeFilterCount > 0 || !isDatePresetActive("month")) && <button type="button" onClick={clearFilters} className="ms-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-muted-foreground underline-offset-4 hover:text-primary hover:underline"><X className="h-3 w-3" />مسح الفلاتر</button>}
             </div>
             {advancedFiltersOpen && (
               <div className="mt-2 grid grid-cols-1 gap-2 border-t border-foreground/5 pt-2 sm:grid-cols-3">
@@ -543,12 +540,15 @@ export default function PaymentsPage() {
                 </Select>
               </div>
             )}
-            {activeFilterCount > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2 px-1">
+            {(activeFilterCount > 0 || !isDatePresetActive("month")) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-foreground/5 px-1 pt-2">
+                <span className="text-[11px] font-bold text-muted-foreground">الفلاتر النشطة:</span>
+                {!isDatePresetActive("month") && <button type="button" onClick={() => setDatePreset("month")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{isSingleDay ? "يوم واحد" : periodLabel}<X className="h-3 w-3" /></button>}
                 {typeFilter !== "all" && <button type="button" onClick={() => setTypeFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{typeFilter === "receipt" ? "قبض" : "صرف"}<X className="h-3 w-3" /></button>}
                 {paymentMethodFilter !== "all" && <button type="button" onClick={() => setPaymentMethodFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{paymentMethodLabel(paymentMethodFilter)}<X className="h-3 w-3" /></button>}
                 {accountFilter !== "all" && <button type="button" onClick={() => setAccountFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{treasuryAccounts.find((a) => a.id === accountFilter)?.name || "الخزينة"}<X className="h-3 w-3" /></button>}
                 {statusFilter !== "active" && <button type="button" onClick={() => setStatusFilter("active")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{statusFilter === "voided" ? "ملغاة" : "كل الحالات"}<X className="h-3 w-3" /></button>}
+                <button type="button" onClick={clearFilters} className="ms-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-muted-foreground underline-offset-4 hover:text-primary hover:underline"><X className="h-3 w-3" />مسح الكل</button>
               </div>
             )}
           </div>
