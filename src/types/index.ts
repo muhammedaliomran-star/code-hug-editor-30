@@ -342,6 +342,9 @@ export interface ReturnRecord {
   reason: string | null;
   notes: string | null;
   createdAt: string;
+  status?: "active" | "voided";
+  voidedAt?: string | null;
+  voidReason?: string | null;
 }
 
 export interface ReturnItem {

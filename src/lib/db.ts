@@ -324,6 +324,9 @@ async function fetchAllInner() {
       id: r.id, invoiceId: r.invoice_id, type: r.type as "sale" | "supplier",
       purchaseId: (r as any).purchase_id ?? null,
       totalAmount: Number(r.total_amount) / 100, reason: r.reason, notes: r.notes, createdAt: r.created_at,
+      status: ((r as any).status ?? "active") as "active" | "voided",
+      voidedAt: (r as any).voided_at ?? null,
+      voidReason: (r as any).void_reason ?? null,
     })),
     returnItems: (ri.data ?? []).map((r: TableRow<"return_items">) => ({
       id: r.id, returnId: r.return_id, name: r.name,
@@ -2328,12 +2331,21 @@ export const db = {
       return;
     }
     if (r.type === "supplier" && r.purchaseId) {
-      const { error } = await (supabase.rpc as any)("create_supplier_return", {
+      const rpcArgs = {
         p_purchase_id: r.purchaseId,
         p_reason: r.reason?.trim() || "مرتجع مورد",
         p_items: r.items.map((item) => ({ name: item.name, unit_cost: (item.unitPrice ?? 0) * 100, quantity: item.quantity })),
-      });
-      if (error) throw error;
+        p_return_id: crypto.randomUUID(),
+        p_account_id: r.refundAccountId ?? null,
+      };
+      try {
+        const { error } = await (supabase.rpc as any)("create_supplier_return", rpcArgs);
+        if (error) throw error;
+      } catch (error) {
+        if (!isOfflineMutationError(error)) throw error;
+        await enqueueFinancialRpc("create_supplier_return", rpcArgs);
+        return;
+      }
       await fetchAll();
       return;
     }
@@ -2365,9 +2377,12 @@ export const db = {
   },
   async removeReturn(id: string) {
     const current = cache.returns.find((item) => item.id === id);
-    const { error } = current?.type === "sale"
-      ? await (supabase.rpc as any)("delete_sale_return_with_reversal", { p_return_id: id })
-      : await supabase.from("return_records").delete().eq("id", id);
+    if (!current) throw new Error("المرتجع غير موجود");
+    const rpcName = current.type === "sale"
+      ? "delete_sale_return_with_reversal"
+      : "void_supplier_return_with_reversal";
+    const rpcArgs = { p_return_id: id };
+    const { error } = await (supabase.rpc as any)(rpcName, rpcArgs);
     if (error) throw error;
     await fetchAll();
   },

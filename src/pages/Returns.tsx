@@ -10,11 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
-import { Plus, History, TrendingUp, X, Check, Trash2, Receipt, Package, Undo2, Search, Eye, EyeOff } from "lucide-react";
+import { Plus, History, TrendingUp, X, Check, Receipt, Package, Undo2, Search, Eye, EyeOff } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { ActionButton } from "@/components/ActionButton";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePrivacy } from "@/lib/privacy";
+import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
@@ -48,6 +49,7 @@ export default function Page() {
 function ReturnsPage() {
   const data = useDB();
   const { privacy, toggle } = usePrivacy();
+  const confirm = useConfirm();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
   
   const [returnType, setReturnType] = useState<"sale" | "supplier">("sale");
@@ -71,7 +73,7 @@ function ReturnsPage() {
   const availableItems = useMemo(() => sourceItems.map((sourceItem: any) => {
     const alreadyReturned = data.returnItems
       .filter((item: any) => item.name === sourceItem.name)
-      .filter((item: any) => data.returns.some((record: any) => record.id === item.returnId && record.type === returnType && (returnType === "sale" ? record.invoiceId === sourceId : record.purchaseId === sourceId)))
+      .filter((item: any) => data.returns.some((record: any) => record.id === item.returnId && record.status !== "voided" && record.type === returnType && (returnType === "sale" ? record.invoiceId === sourceId : record.purchaseId === sourceId)))
       .reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0);
     const originalQuantity = Number(sourceItem.quantity || 0);
     return {
@@ -123,6 +125,7 @@ function ReturnsPage() {
     setNewQuantity(1);
   };
 
+  const activeReturns = data.returns.filter((r) => r.status !== "voided");
   const filteredReturns = data.returns.filter(r => {
     const term = searchQuery.toLowerCase();
     return (
@@ -235,7 +238,7 @@ function ReturnsPage() {
         className="h-full"
           icon={Undo2}
           label="إجمالي المرتجعات"
-          value={data.returns.reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={activeReturns.reduce((acc, r) => acc + r.totalAmount, 0)}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -245,7 +248,7 @@ function ReturnsPage() {
         className="h-full"
           icon={TrendingUp}
           label="مرتجعات مبيعات"
-          value={data.returns.filter(r => r.type === "sale").reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={activeReturns.filter(r => r.type === "sale").reduce((acc, r) => acc + r.totalAmount, 0)}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -255,7 +258,7 @@ function ReturnsPage() {
         className="h-full"
           icon={Package}
           label="مرتجعات موردين"
-          value={data.returns.filter(r => r.type === "supplier").reduce((acc, r) => acc + r.totalAmount, 0)}
+          value={activeReturns.filter(r => r.type === "supplier").reduce((acc, r) => acc + r.totalAmount, 0)}
           format={(n) => `${fmt(n)} ج.م`}
           tone="neutral"
           masked={privacy}
@@ -265,7 +268,7 @@ function ReturnsPage() {
         className="h-full"
           icon={History}
           label="عدد العمليات"
-          value={data.returns.length}
+          value={activeReturns.length}
           format={(n) => String(Math.round(n))}
           tone="neutral"
           masked={privacy}
@@ -334,6 +337,9 @@ function ReturnsPage() {
                           {r.invoiceId && (
                             <Badge variant="secondary" className="text-xs font-mono bg-muted/50 ring-1 ring-inset ring-[var(--hairline)]">{r.invoiceId}</Badge>
                           )}
+                          {r.status === "voided" && (
+                            <Badge variant="destructive" className="text-xs">ملغى</Badge>
+                          )}
                         </div>
                         <div className="text-numeric mt-0.5 text-xs text-muted-foreground" dir="ltr">
                           {format(new Date(r.createdAt), "yyyy/MM/dd - hh:mm a")}
@@ -377,9 +383,27 @@ function ReturnsPage() {
                         size="icon"
                         variant="ghost"
                         className="action-btn rounded-full text-muted-foreground hover:text-danger hover:bg-danger/10"
-                        onClick={() => db.removeReturn(r.id)}
+                        disabled={r.status === "voided"}
+                        title={r.status === "voided" ? "المرتجع ملغى بالفعل" : "إلغاء المرتجع وعكس أثره"}
+                        aria-label={r.status === "voided" ? "المرتجع ملغى بالفعل" : "إلغاء المرتجع وعكس أثره"}
+                        onClick={async () => {
+                          if (r.status === "voided") return;
+                          const approved = await confirm({
+                            title: "إلغاء المرتجع؟",
+                            description: "سيتم عكس المخزون وحركة الخزينة المرتبطة بالمرتجع مع الاحتفاظ بسجله. هل تريد المتابعة؟",
+                            confirmLabel: "إلغاء المرتجع",
+                            tone: "danger",
+                          });
+                          if (!approved) return;
+                          try {
+                            await db.removeReturn(r.id);
+                            toast.success("تم إلغاء المرتجع وعكس آثاره");
+                          } catch (error) {
+                            toast.error(error instanceof Error ? error.message : "تعذر إلغاء المرتجع");
+                          }
+                        }}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Undo2 className="w-4 h-4" />
                       </Button>
                     </div>
                   </div>

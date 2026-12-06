@@ -50,6 +50,7 @@ const ALLOWED_OFFLINE_RPCS = new Set([
   "create_treasury_transfer",
   "delete_treasury_transfer",
   "create_sale_return_with_refund",
+  "create_supplier_return",
   "update_sale_invoice_workflow",
   "create_sales_draft",
   "cancel_sales_draft",
