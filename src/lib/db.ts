@@ -652,7 +652,7 @@ async function enqueueFinancialRpc(name: string, args: Record<string, unknown>):
 }
 
 export const db = {
-  async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[] }> {
+  async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[]; legacyInstallments: any[] }> {
     const { data, error } = await (supabase.rpc as any)("get_customer_account_details", { p_customer_id: customerId });
     if (error) throw error;
     const payload = (data ?? {}) as any;
@@ -677,7 +677,35 @@ export const db = {
         paymentMethod: p.payment_method ?? "cash", accountId: p.account_id ?? null,
         referenceNumber: p.reference_number ?? null, voided: Boolean(p.voided),
       })),
+      legacyInstallments: (payload.legacy_installments ?? []).map((row: any) => ({
+        id: row.id, installmentNumber: Number(row.installment_number), dueDate: row.due_date,
+        amount: Number(row.amount_cents ?? 0) / 100, paidAmount: Number(row.paid_amount_cents ?? 0) / 100,
+        remainingAmount: Number(row.remaining_cents ?? 0) / 100, status: row.status ?? "upcoming",
+      })),
     };
+  },
+
+  async ensureCustomerLegacyInstallmentSchedule(customerId: string, monthlyInstallment: number): Promise<any[]> {
+    const { data, error } = await (supabase.rpc as any)("ensure_customer_legacy_installment_schedule", {
+      p_customer_id: customerId,
+      p_monthly_installment: monthlyInstallment,
+      p_first_due_date: null,
+    });
+    if (error) throw error;
+    return (data ?? []).map((row: any) => ({
+      id: row.id, installmentNumber: Number(row.installment_number), dueDate: row.due_date,
+      amount: Number(row.amount_cents ?? 0) / 100, paidAmount: Number(row.paid_amount_cents ?? 0) / 100,
+      remainingAmount: Number(row.remaining_cents ?? 0) / 100, status: row.status ?? "upcoming",
+    }));
+  },
+
+  async recordCustomerLegacyInstallmentPayment(installmentId: string, amount: number): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_installment_payment", {
+      p_installment_id: installmentId,
+      p_amount: amount,
+    });
+    if (error) throw error;
+    return data;
   },
 
   invalidate: fetchAll,
