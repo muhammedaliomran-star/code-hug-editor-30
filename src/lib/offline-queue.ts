@@ -45,6 +45,8 @@ const ALLOWED_OFFLINE_RPCS = new Set([
   "create_payment_voucher",
   "update_payment_voucher",
   "void_payment_voucher",
+  "void_payment_voucher_with_payment",
+  "restore_payment_voucher",
   "create_manual_treasury_transaction",
   "delete_manual_treasury_transaction",
   "create_treasury_transfer",

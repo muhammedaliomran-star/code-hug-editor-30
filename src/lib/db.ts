@@ -1725,6 +1725,30 @@ export const db = {
     }
     await fetchAll();
   },
+  async voidPaymentVoucherWithPayment(id: string) {
+    const rpcArgs = { p_voucher_id: id, p_reason: "إلغاء سند ودفعة الفاتورة المرتبطة" };
+    try {
+      const { error } = await (supabase.rpc as any)("void_payment_voucher_with_payment", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("void_payment_voucher_with_payment", rpcArgs);
+      return;
+    }
+    await fetchAll();
+  },
+  async restorePaymentVoucher(id: string) {
+    const rpcArgs = { p_voucher_id: id };
+    try {
+      const { error } = await (supabase.rpc as any)("restore_payment_voucher", rpcArgs);
+      if (error) throw error;
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("restore_payment_voucher", rpcArgs);
+      return;
+    }
+    await fetchAll();
+  },
   async removeInvoice(id: string) {
     const { error } = await (supabase.rpc as any)("soft_delete_sale_invoice", { p_invoice_id: id, p_reason: "نقل الفاتورة إلى سلة المحذوفات" });
     if (error) throw error;

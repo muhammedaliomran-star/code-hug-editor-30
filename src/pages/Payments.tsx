@@ -2,7 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
-import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History, MoreHorizontal, ChevronDown, X } from "lucide-react";
+import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History, MoreHorizontal, ChevronDown, X, RotateCcw } from "lucide-react";
 import { db, useDB, PaymentVoucher, fmt, invoiceNumber } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
@@ -636,6 +636,46 @@ export default function PaymentsPage() {
 
                     {/* Actions Column */}
                     <div className="flex gap-2">
+                      {voucher.status === "voided" && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={async () => {
+                            if (!(await confirm({ description: "سيتم استعادة السند إلى السندات الفعالة. إذا كانت الدفعة المرتبطة ملغاة فلن تتم الاستعادة.", tone: "default", confirmLabel: "استعادة السند" }))) return;
+                            try {
+                              await db.restorePaymentVoucher(voucher.id);
+                              toast.success("تمت استعادة السند إلى البرنامج");
+                              setListRefreshKey((key) => key + 1);
+                            } catch (error) {
+                              toast.error(error instanceof Error ? error.message : "تعذر استعادة السند");
+                            }
+                          }}
+                          className="h-10 w-10 rounded-full text-success opacity-100 transition-opacity hover:bg-success/10 sm:opacity-0 sm:group-hover:opacity-100"
+                          title="استعادة السند"
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {voucher.status !== "voided" && voucher.paymentId && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={async () => {
+                            if (!(await confirm({ description: "سيتم إلغاء السند والدفعة المرتبطة به، وإعادة حساب المتبقي على الفاتورة ورصيد العميل وعكس حركة الخزينة. هل تريد المتابعة؟", tone: "danger", confirmLabel: "إلغاء الدفعة" }))) return;
+                            try {
+                              await db.voidPaymentVoucherWithPayment(voucher.id);
+                              toast.success("تم إلغاء الدفعة وتحديث الفاتورة والعميل");
+                              setListRefreshKey((key) => key + 1);
+                            } catch (error) {
+                              toast.error(error instanceof Error ? error.message : "تعذر إلغاء الدفعة المرتبطة");
+                            }
+                          }}
+                          className="h-10 w-10 rounded-full text-danger opacity-100 transition-opacity hover:bg-danger/10 sm:opacity-0 sm:group-hover:opacity-100"
+                          title="إلغاء الدفعة والفاتورة المرتبطة"
+                        >
+                          <Wallet className="h-4 w-4" />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
