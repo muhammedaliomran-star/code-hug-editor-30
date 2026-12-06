@@ -408,6 +408,8 @@ export default function PaymentsPage() {
     statusFilter !== "active",
     typeFilter !== "all",
   ].filter(Boolean).length;
+  const periodLabel = `${format(new Date(`${dateFilter.from}T00:00:00`), "dd MMMM", { locale: ar })} إلى ${format(new Date(`${dateFilter.to}T00:00:00`), "dd MMMM yyyy", { locale: ar })}`;
+  const hasAnyMovement = displayedStats.receipts > 0 || displayedStats.payments > 0;
 
   return (
     <AppShell>
@@ -416,8 +418,8 @@ export default function PaymentsPage() {
           <PageHeader 
             title="الدفعات" 
             icon={<Banknote className="h-7 w-7" />} 
-            subtitle="إدارة سندات القبض والصرف" 
-            className="mb-8 md:mb-10"
+            subtitle={`إدارة سندات القبض والصرف • ${periodLabel}`}
+            className="mb-4 gap-4 md:mb-6"
             action={
             <div className="flex flex-wrap items-center justify-end gap-2">
               <ActionButton
@@ -467,9 +469,9 @@ export default function PaymentsPage() {
 
           {/* Metrics Grid */}
           <Reveal className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-3">
-            <MetricCard mini className="h-full min-h-[132px]" icon={ArrowDownLeft} label="إجمالي المقبوضات" sub="الفترة المحددة" value={displayedStats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard mini className="h-full min-h-[132px]" icon={ArrowUpRight} label="إجمالي المدفوعات" sub="الفترة المحددة" value={displayedStats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard mini className="h-full min-h-[132px]" icon={Banknote} label="صافي الرصيد" sub="المقبوضات ناقص المدفوعات" value={displayedStats.balance} tone={displayedStats.balance >= 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard mini className="h-full min-h-[122px]" icon={ArrowDownLeft} label="إجمالي المقبوضات" sub={hasAnyMovement ? "خلال الفترة المحددة" : "لا توجد حركة في الفترة"} value={displayedStats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard mini className="h-full min-h-[122px]" icon={ArrowUpRight} label="إجمالي المدفوعات" sub={hasAnyMovement ? "خلال الفترة المحددة" : "لا توجد حركة في الفترة"} value={displayedStats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard mini className={cn("h-full min-h-[122px]", displayedStats.balance !== 0 && "ring-1 ring-primary/20")} icon={Banknote} label="صافي الرصيد" sub={displayedStats.balance === 0 ? "لا توجد حركة في الفترة" : "المقبوضات ناقص المدفوعات"} value={displayedStats.balance} tone={displayedStats.balance === 0 ? "neutral" : displayedStats.balance > 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
           </Reveal>
 
           {/* Filters Bar */}
@@ -478,11 +480,12 @@ export default function PaymentsPage() {
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 aria-label="البحث في السندات"
-                placeholder="ابحث بعميل، مورد، رقم فاتورة، رقم سند، أو وصف..."
+                placeholder="ابحث برقم السند أو الفاتورة أو اسم العميل..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="h-12 pr-11 rounded-2xl bg-background/50 border-none shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
+                className="h-12 rounded-2xl border-none bg-background/50 pe-11 ps-11 shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
               />
+              {search && <button type="button" aria-label="مسح البحث" onClick={() => setSearch("")} className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"><X className="h-4 w-4" /></button>}
             </div>
             <div className="mt-2 grid grid-cols-1 gap-2 rounded-2xl bg-background/35 p-1.5 md:grid-cols-[auto_1fr_auto] md:items-center">
               <div className="flex min-h-11 items-center gap-2 rounded-xl px-3 ring-1 ring-foreground/5">
@@ -562,8 +565,8 @@ export default function PaymentsPage() {
             ) : displayVouchers.length === 0 ? (
               <EmptyState
                 icon={Banknote}
-                title="لا توجد سندات دفع مطابقة."
-                hint="جرّب تغيير الفترة أو الفلاتر، أو سجّل أول سند لبدء تتبع الحركة المالية."
+                title="لا توجد حركات مالية في الفترة المحددة"
+                hint="جرّب تغيير الفترة أو الفلاتر، أو ابدأ بتسجيل أول سند قبض أو صرف."
                 action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" onClick={() => openNewVoucher("receipt")} className="rounded-xl">إضافة سند قبض</Button><Button type="button" variant="outline" onClick={() => openNewVoucher("payment")} className="rounded-xl">إضافة سند صرف</Button></div>}
               />
             ) : displayVouchers.map((voucher, idx) => {
