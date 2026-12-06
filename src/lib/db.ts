@@ -1475,6 +1475,7 @@ export const db = {
     reason: string | null;
     actorUserId: string | null;
     actorName: string | null;
+    invoiceNumber: string | number | null;
     createdAt: string;
   }>> {
     const { data, error } = await (supabase.rpc as any)("get_payment_financial_audit", {
@@ -1485,7 +1486,24 @@ export const db = {
       p_date_to: filters.dateTo ? `${filters.dateTo}T23:59:59.999Z` : null,
     });
     if (error) throw error;
-    return ((data ?? []) as Array<any>).map((row) => ({
+    const rawRows = (data ?? []) as Array<any>;
+    const invoiceIds = rawRows
+      .flatMap((row) => [row.after_data?.invoice_id, row.before_data?.invoice_id])
+      .filter(Boolean);
+    const actorIds = rawRows.map((row) => row.actor_user_id).filter(Boolean);
+    const [invoiceResult, profileResult] = await Promise.all([
+      invoiceIds.length
+        ? supabase.from("invoices").select("id,invoice_number").in("id", [...new Set(invoiceIds)])
+        : Promise.resolve({ data: [], error: null } as any),
+      actorIds.length
+        ? supabase.from("profiles").select("id,display_name").in("id", [...new Set(actorIds)])
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    if (invoiceResult.error) throw invoiceResult.error;
+    if (profileResult.error) throw profileResult.error;
+    const invoiceMap = new Map((invoiceResult.data ?? []).map((row: any) => [row.id, row.invoice_number]));
+    const profileMap = new Map((profileResult.data ?? []).map((row: any) => [row.id, row.display_name]));
+    return rawRows.map((row) => ({
       id: row.id,
       recordType: row.record_type,
       recordId: row.record_id ?? null,
@@ -1494,7 +1512,8 @@ export const db = {
       afterData: row.after_data ?? null,
       reason: row.reason ?? null,
       actorUserId: row.actor_user_id ?? null,
-      actorName: row.actor_name ?? null,
+      actorName: profileMap.get(row.actor_user_id) || row.actor_name || null,
+      invoiceNumber: invoiceMap.get(row.after_data?.invoice_id ?? row.before_data?.invoice_id) ?? null,
       createdAt: row.created_at,
     }));
   },

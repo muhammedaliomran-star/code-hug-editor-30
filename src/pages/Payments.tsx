@@ -79,6 +79,7 @@ export default function PaymentsPage() {
     reason: string | null;
     actorUserId: string | null;
     actorName?: string | null;
+    invoiceNumber?: string | number | null;
     createdAt: string;
   }>>([]);
   const [auditRecordType, setAuditRecordType] = useState<"all" | "payment_vouchers" | "payments" | "treasury_transactions">("all");
@@ -803,7 +804,9 @@ export default function PaymentsPage() {
                   : null;
                 const invoiceId = String(after.invoice_id ?? before.invoice_id ?? linkedPayment?.afterData?.invoice_id ?? linkedPayment?.beforeData?.invoice_id ?? "");
                 const linkedInvoice = invoiceId ? invoices.find((invoice) => invoice.id === invoiceId) : null;
-                const invoiceDisplayNumber = linkedInvoice ? invoiceNumber(invoices, linkedInvoice.id) : null;
+                const invoiceDisplayNumber = event.invoiceNumber
+                  ?? linkedPayment?.invoiceNumber
+                  ?? (linkedInvoice ? invoiceNumber(invoices, linkedInvoice.id) : null);
                 const voucherNumber = after.voucher_number ?? before.voucher_number;
                 const operationLabel = event.operation === "insert" ? "إنشاء" : event.operation === "update" ? "تعديل" : "حذف";
                 const recordLabel = event.recordType === "payments" ? "دفعة فاتورة" : event.recordType === "treasury_transactions" ? "حركة خزينة" : "سند قبض/صرف";
