@@ -53,6 +53,16 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
+import {
   Plus,
   Search,
   Eye,
@@ -73,6 +83,7 @@ import {
   TrendingUp,
   BadgeCheck,
   MoreVertical,
+  SlidersHorizontal,
 } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { FilterChips } from "@/components/FilterChips";
@@ -122,11 +133,14 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "settled", label: "الخالصون" },
 ];
 
+const BASIC_FILTERS: FilterTab[] = ["all", "dueToday", "overdue", "settled"];
+
 function CustomersPage() {
   const data = useDB();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<FilterTab>("all");
   const [dueDayFilter, setDueDayFilter] = useState<string>("all");
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
   const [viewFor, setViewFor] = useState<Customer | null>(null);
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
@@ -546,7 +560,7 @@ function CustomersPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/20 pt-3">
             <div className="flex items-center gap-2">
-              <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">يوم القسط:</span>
+              <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">عرض أقساط يوم:</span>
               <Select value={dueDayFilter} onValueChange={setDueDayFilter}>
                 <SelectTrigger className="h-9 w-[130px] rounded-full border-border/60 bg-background/60 text-xs">
                   <SelectValue placeholder="كل الأيام" />
@@ -564,13 +578,38 @@ function CustomersPage() {
                 <Trash2 className="h-3.5 w-3.5" /> مسح الفلاتر
               </Button>
             )}
+            <Drawer open={advancedFiltersOpen} onOpenChange={setAdvancedFiltersOpen}>
+              <DrawerTrigger asChild>
+                <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 rounded-full border-border/60 px-3 text-xs font-bold">
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> فلاتر متقدمة
+                </Button>
+              </DrawerTrigger>
+              <DrawerContent dir="rtl">
+                <DrawerHeader className="text-right">
+                  <DrawerTitle>فلاتر العملاء</DrawerTitle>
+                  <DrawerDescription>اختَر تصنيفًا إضافيًا لتضييق قائمة العملاء.</DrawerDescription>
+                </DrawerHeader>
+                <div className="px-4 pb-4 sm:px-6">
+                  <FilterChips
+                    value={filter}
+                    onChange={setFilter}
+                    options={FILTERS.filter((item) => !BASIC_FILTERS.includes(item.value) && (counts[item.value] > 0 || filter === item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+                    className="flex-wrap"
+                  />
+                </div>
+                <DrawerFooter className="flex-row-reverse gap-2">
+                  {hasActiveFilters && <Button type="button" variant="outline" onClick={clearFilters}>مسح الفلاتر</Button>}
+                  <DrawerClose asChild><Button type="button">تم</Button></DrawerClose>
+                </DrawerFooter>
+              </DrawerContent>
+            </Drawer>
           </div>
 
           <div className="border-t border-border/20 pt-1">
             <FilterChips
               value={filter}
               onChange={setFilter}
-              options={FILTERS.map((f) => ({ value: f.value, label: f.label, count: counts[f.value] }))}
+              options={FILTERS.filter((item) => BASIC_FILTERS.includes(item.value) && (item.value === "all" || counts[item.value] > 0 || filter === item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
             />
           </div>
         </BezelCard>
