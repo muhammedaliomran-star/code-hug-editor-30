@@ -2,7 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
-import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History } from "lucide-react";
+import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History, MoreHorizontal, ChevronDown, X } from "lucide-react";
 import { db, useDB, PaymentVoucher } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
@@ -13,12 +13,13 @@ import { StatTabs } from "@/components/StatTabs";
 import { ActionButton } from "@/components/ActionButton";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { format, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, isWithinInterval } from "date-fns";
 import { ar } from "date-fns/locale";
 import { useLocation } from "@/lib/router-compat";
 import { usePrivacy } from "@/lib/privacy";
@@ -50,6 +51,7 @@ export default function PaymentsPage() {
   const [paymentMethodFilter, setPaymentMethodFilter] = useState("all");
   const [accountFilter, setAccountFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "voided">("active");
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState<{ from: string; to: string }>({
     from: format(startOfMonth(new Date()), "yyyy-MM-dd"),
     to: format(endOfMonth(new Date()), "yyyy-MM-dd")
@@ -275,9 +277,9 @@ export default function PaymentsPage() {
     }
   };
 
-  const openNewVoucher = () => {
+  const openNewVoucher = (initialType: "receipt" | "payment" = "receipt") => {
     setEditingVoucher(null);
-    setDialogType("receipt");
+    setDialogType(initialType);
     setDialogPartyId("");
     setDialogAccountId(treasuryAccounts[0]?.id || "acc-cash-main");
     setDialogPaymentMethod("cash");
@@ -366,6 +368,20 @@ export default function PaymentsPage() {
     });
   };
 
+  const setDatePreset = (preset: "today" | "week" | "month") => {
+    const now = new Date();
+    const from = preset === "today" ? now : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
+    const to = preset === "today" ? now : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
+    setDateFilter({ from: format(from, "yyyy-MM-dd"), to: format(to, "yyyy-MM-dd") });
+  };
+
+  const activeFilterCount = [
+    paymentMethodFilter !== "all",
+    accountFilter !== "all",
+    statusFilter !== "active",
+    typeFilter !== "all",
+  ].filter(Boolean).length;
+
   return (
     <AppShell>
       <PageTransition>
@@ -376,15 +392,20 @@ export default function PaymentsPage() {
             subtitle="إدارة سندات القبض والصرف" 
             className="mb-8 md:mb-10"
             action={
-            <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-full bg-card/60 p-1.5 ring-1 ring-foreground/10">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <ActionButton
+                onClick={openNewVoucher}
+                className="min-h-11 px-4"
+                icon={<Plus className="h-4 w-4" />}
+              >
+                إضافة سند جديد
+              </ActionButton>
               <ActionButton
                 tone={privacy ? "primary" : "surface"}
                 onClick={toggle}
                 title={privacy ? "إظهار الأرقام" : "إخفاء الأرقام"}
                 icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               />
-              <ActionButton onClick={exportExcel} title="تصدير Excel" icon={<Download className="h-4 w-4" />} />
-              <ActionButton onClick={openAudit} title="سجل تدقيق السندات" icon={<History className="h-4 w-4" />} />
               <ActionButton
                 onClick={() => { refreshOfflineQueue(); setOfflineOpen(true); }}
                 title="طابور العمليات غير المتصلة"
@@ -393,35 +414,33 @@ export default function PaymentsPage() {
               >
                 {offlineQueue.length > 0 ? offlineQueue.length : undefined}
               </ActionButton>
-              <ActionButton
-                onClick={async () => {
-                  const rows = await db.listAllPaymentVouchers(reportFilters);
-                  await downloadPaymentVouchersReportPdf(rows.map((voucher) => ({
-                    ...voucher,
-                    voucherNo: String(voucher.voucherNumber || voucher.id.slice(0, 8)),
-                    partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
-                    paymentMethod: paymentMethodLabel(voucher.paymentMethod),
-                    accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
-                  })), { from: dateFilter.from, to: dateFilter.to, receipts: displayedStats.receipts, payments: displayedStats.payments, balance: displayedStats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl }, `كشف-الدفعات-${dateFilter.from}-${dateFilter.to}.pdf`);
-                }}
-                title="تصدير PDF"
-                icon={<FileText className="h-4 w-4" />}
-              />
-              <ActionButton
-                onClick={openNewVoucher}
-                className="min-h-10"
-                icon={<Plus className="h-4 w-4" />}
-              >
-                إضافة سند جديد
-              </ActionButton>
+              <DropdownMenu dir="rtl">
+                <DropdownMenuTrigger asChild>
+                  <ActionButton tone="surface" title="المزيد من الإجراءات" icon={<MoreHorizontal className="h-4 w-4" />} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52 rounded-2xl p-1.5">
+                  <DropdownMenuItem onClick={openAudit} className="gap-2 rounded-xl py-2.5"><History className="h-4 w-4 text-primary" />سجل التدقيق المالي</DropdownMenuItem>
+                  <DropdownMenuItem onClick={exportExcel} className="gap-2 rounded-xl py-2.5"><Download className="h-4 w-4 text-primary" />تصدير Excel</DropdownMenuItem>
+                  <DropdownMenuItem onClick={async () => {
+                    const rows = await db.listAllPaymentVouchers(reportFilters);
+                    await downloadPaymentVouchersReportPdf(rows.map((voucher) => ({
+                      ...voucher,
+                      voucherNo: String(voucher.voucherNumber || voucher.id.slice(0, 8)),
+                      partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
+                      paymentMethod: paymentMethodLabel(voucher.paymentMethod),
+                      accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
+                    })), { from: dateFilter.from, to: dateFilter.to, receipts: displayedStats.receipts, payments: displayedStats.payments, balance: displayedStats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl }, `كشف-الدفعات-${dateFilter.from}-${dateFilter.to}.pdf`);
+                  }} className="gap-2 rounded-xl py-2.5"><FileText className="h-4 w-4 text-primary" />تصدير PDF</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           } />
 
           {/* Metrics Grid */}
-          <Reveal className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
-            <MetricCard className="h-full" icon={ArrowDownLeft} label="إجمالي المقبوضات" value={displayedStats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard className="h-full" icon={ArrowUpRight} label="إجمالي المدفوعات" value={displayedStats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
-            <MetricCard className="h-full" icon={Banknote} label="صافي الرصيد" value={displayedStats.balance} tone={displayedStats.balance >= 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+          <Reveal className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-3">
+            <MetricCard mini className="h-full min-h-[132px]" icon={ArrowDownLeft} label="إجمالي المقبوضات" sub="الفترة المحددة" value={displayedStats.receipts} tone="positive" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard mini className="h-full min-h-[132px]" icon={ArrowUpRight} label="إجمالي المدفوعات" sub="الفترة المحددة" value={displayedStats.payments} tone="danger" format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
+            <MetricCard mini className="h-full min-h-[132px]" icon={Banknote} label="صافي الرصيد" sub="المقبوضات ناقص المدفوعات" value={displayedStats.balance} tone={displayedStats.balance >= 0 ? "positive" : "danger"} format={(n) => `${n.toLocaleString()} ج.م`} masked={privacy} />
           </Reveal>
 
           {/* Filters Bar */}
@@ -435,7 +454,7 @@ export default function PaymentsPage() {
                 className="h-12 pr-11 rounded-2xl bg-background/50 border-none shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
               />
             </div>
-            <div className="mt-2 grid grid-cols-1 gap-2 rounded-2xl bg-background/35 p-1.5 md:grid-cols-[auto_1fr_auto_auto] md:items-center">
+            <div className="mt-2 grid grid-cols-1 gap-2 rounded-2xl bg-background/35 p-1.5 md:grid-cols-[auto_1fr_auto] md:items-center">
               <div className="flex min-h-11 items-center gap-2 rounded-xl px-3 ring-1 ring-foreground/5">
                 <Calendar className="h-4 w-4 shrink-0 text-primary" />
                 <div className="flex min-w-0 items-center gap-1">
@@ -464,41 +483,40 @@ export default function PaymentsPage() {
                   ]}
                 />
               </div>
-              <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
-                <SelectTrigger className="h-11 min-w-[150px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
-                  <SelectValue placeholder="طريقة الدفع" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">كل طرق الدفع</SelectItem>
-                  <SelectItem value="cash">نقدي (كاش)</SelectItem>
-                  <SelectItem value="bank_transfer">تحويل بنكي</SelectItem>
-                  <SelectItem value="check">شيك بنكي</SelectItem>
-                  <SelectItem value="vodafone_cash">فودافون كاش</SelectItem>
-                  <SelectItem value="other">أخرى</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={accountFilter} onValueChange={setAccountFilter}>
-                <SelectTrigger className="h-11 min-w-[160px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
-                  <SelectValue placeholder="الخزينة / الحساب" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">كل الخزائن</SelectItem>
-                  {treasuryAccounts.map((account) => (
-                    <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
-                <SelectTrigger className="h-11 min-w-[130px] rounded-xl border-foreground/5 bg-transparent text-xs font-bold">
-                  <SelectValue placeholder="حالة السند" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">السندات الفعالة</SelectItem>
-                  <SelectItem value="voided">السندات الملغاة</SelectItem>
-                  <SelectItem value="all">كل الحالات</SelectItem>
-                </SelectContent>
-              </Select>
+              <Button type="button" variant="outline" onClick={() => setAdvancedFiltersOpen((open) => !open)} className="h-11 rounded-xl border-foreground/10 bg-transparent text-xs font-bold">
+                <Filter className="ms-2 h-3.5 w-3.5 text-primary" /> فلاتر متقدمة {activeFilterCount > 0 && <span className="ms-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">{activeFilterCount}</span>} <ChevronDown className={cn("ms-1 h-3.5 w-3.5 transition-transform", advancedFiltersOpen && "rotate-180")} />
+              </Button>
             </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs">
+              <span className="text-muted-foreground">فترة سريعة:</span>
+              {[['today', 'اليوم'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر']].map(([value, label]) => (
+                <button key={value} type="button" onClick={() => setDatePreset(value as "today" | "week" | "month")} className="rounded-full px-3 py-1.5 text-muted-foreground ring-1 ring-foreground/10 transition-colors hover:bg-primary/10 hover:text-primary">{label}</button>
+              ))}
+            </div>
+            {advancedFiltersOpen && (
+              <div className="mt-2 grid grid-cols-1 gap-2 border-t border-foreground/5 pt-2 sm:grid-cols-3">
+                <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
+                  <SelectTrigger className="h-11 rounded-xl border-foreground/5 bg-transparent text-xs font-bold"><SelectValue placeholder="طريقة الدفع" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">كل طرق الدفع</SelectItem><SelectItem value="cash">نقدي (كاش)</SelectItem><SelectItem value="bank_transfer">تحويل بنكي</SelectItem><SelectItem value="check">شيك بنكي</SelectItem><SelectItem value="vodafone_cash">فودافون كاش</SelectItem><SelectItem value="other">أخرى</SelectItem></SelectContent>
+                </Select>
+                <Select value={accountFilter} onValueChange={setAccountFilter}>
+                  <SelectTrigger className="h-11 rounded-xl border-foreground/5 bg-transparent text-xs font-bold"><SelectValue placeholder="الخزينة / الحساب" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">كل الخزائن</SelectItem>{treasuryAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+                  <SelectTrigger className="h-11 rounded-xl border-foreground/5 bg-transparent text-xs font-bold"><SelectValue placeholder="حالة السند" /></SelectTrigger>
+                  <SelectContent><SelectItem value="active">السندات الفعالة</SelectItem><SelectItem value="voided">السندات الملغاة</SelectItem><SelectItem value="all">كل الحالات</SelectItem></SelectContent>
+                </Select>
+              </div>
+            )}
+            {activeFilterCount > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2 px-1">
+                {typeFilter !== "all" && <button type="button" onClick={() => setTypeFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{typeFilter === "receipt" ? "قبض" : "صرف"}<X className="h-3 w-3" /></button>}
+                {paymentMethodFilter !== "all" && <button type="button" onClick={() => setPaymentMethodFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{paymentMethodLabel(paymentMethodFilter)}<X className="h-3 w-3" /></button>}
+                {accountFilter !== "all" && <button type="button" onClick={() => setAccountFilter("all")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{treasuryAccounts.find((a) => a.id === accountFilter)?.name || "الخزينة"}<X className="h-3 w-3" /></button>}
+                {statusFilter !== "active" && <button type="button" onClick={() => setStatusFilter("active")} className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-primary ring-1 ring-primary/20">{statusFilter === "voided" ? "ملغاة" : "كل الحالات"}<X className="h-3 w-3" /></button>}
+              </div>
+            )}
           </div>
 
 
@@ -508,7 +526,8 @@ export default function PaymentsPage() {
               <EmptyState
                 icon={Banknote}
                 title="لا توجد سندات دفع مطابقة."
-                hint="سجّل أول سند قبض أو صرف لبدء تتبع الحركة المالية."
+                hint="جرّب تغيير الفترة أو الفلاتر، أو سجّل أول سند لبدء تتبع الحركة المالية."
+                action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" onClick={() => openNewVoucher("receipt")} className="rounded-xl">إضافة سند قبض</Button><Button type="button" variant="outline" onClick={() => openNewVoucher("payment")} className="rounded-xl">إضافة سند صرف</Button></div>}
               />
             ) : displayVouchers.map((voucher, idx) => {
               const customer = customers.find(c => c.id === voucher.customerId);
@@ -517,7 +536,7 @@ export default function PaymentsPage() {
               
               return (
                 <Reveal key={voucher.id} delay={idx * 0.05}>
-                  <div className="group relative flex items-center gap-6 rounded-2xl border border-foreground/10 bg-card/70 p-5">
+                  <div className="group relative flex flex-col items-stretch gap-4 rounded-2xl border border-foreground/10 bg-card/70 p-4 sm:flex-row sm:items-center sm:gap-6 sm:p-5">
                     {/* Status Stripe */}
                     <div className={cn(
                       "absolute right-0 top-0 bottom-0 w-1.5 rounded-r-full",
@@ -561,7 +580,7 @@ export default function PaymentsPage() {
                     </div>
 
                     {/* Value Column */}
-                    <div className="flex flex-col items-end gap-1 px-8 border-x border-[var(--hairline)]">
+                    <div className="flex flex-row items-center justify-between gap-3 border-t border-[var(--hairline)] pt-3 sm:flex-col sm:items-end sm:justify-start sm:border-t-0 sm:border-x sm:px-8 sm:pt-0">
                       <span className="text-xs font-bold text-muted-foreground uppercase tracking-[0.12em]">المبلغ</span>
                       <span className={cn(
                         "text-2xl font-black tabular-nums",
@@ -581,7 +600,7 @@ export default function PaymentsPage() {
                         size="icon"
                         disabled={voucher.status === "voided" || Boolean(voucher.paymentId)}
                         onClick={() => openEditVoucher(voucher)}
-                        className="h-10 w-10 rounded-full text-primary hover:bg-primary/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-10 w-10 rounded-full text-primary opacity-100 transition-opacity hover:bg-primary/10 sm:opacity-0 sm:group-hover:opacity-100"
                         title={voucher.paymentId ? "عدّل الدفعة من شاشة الفاتورة" : "تعديل السند"}
                       >
                         <Pencil className="h-4 w-4" />
@@ -590,7 +609,7 @@ export default function PaymentsPage() {
                         variant="ghost"
                         size="icon"
                         onClick={() => printVoucher(voucher)}
-                        className="h-10 w-10 rounded-full text-muted-foreground hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-10 w-10 rounded-full text-muted-foreground opacity-100 transition-opacity hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100"
                         title="طباعة السند"
                       >
                         <FileText className="h-4 w-4" />
@@ -605,7 +624,7 @@ export default function PaymentsPage() {
                           catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق"); }
                           finally { setAuditLoading(false); }
                         }}
-                        className="h-10 w-10 rounded-full text-muted-foreground hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-10 w-10 rounded-full text-muted-foreground opacity-100 transition-opacity hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100"
                         title="سجل تعديلات السند"
                       >
                         <History className="h-4 w-4" />
@@ -622,7 +641,7 @@ export default function PaymentsPage() {
                             toast.error(error instanceof Error ? error.message : "حدث خطأ أثناء الحذف");
                           }
                         }}
-                        className="h-10 w-10 rounded-full text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-10 w-10 rounded-full text-danger opacity-100 transition-opacity hover:bg-danger/10 sm:opacity-0 sm:group-hover:opacity-100"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -743,14 +762,16 @@ export default function PaymentsPage() {
       </Dialog>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent dir="rtl" className="flex h-[min(720px,calc(100dvh-1rem))] w-[calc(100vw-1rem)] max-w-lg flex-col overflow-hidden rounded-[2rem] border-none bg-card/95 p-0 shadow-2xl sm:w-[calc(100vw-2rem)]">
-          <div className="shrink-0 border-b border-[var(--hairline)] bg-card px-6 py-5 sm:px-8 sm:py-6">
-            <DialogTitle className="text-2xl font-bold">{editingVoucher ? "تعديل السند" : "تسجيل سند جديد"}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{editingVoucher ? "تعديل بيانات السند الفعال" : "قم بتسجيل عملية دفع أو تحصيل مالي جديدة"}</p>
+        <DialogContent dir="rtl" className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-xl flex-col overflow-hidden rounded-[1.5rem] border-none bg-card p-0 shadow-2xl sm:w-[calc(100vw-2rem)]">
+          <div className="shrink-0 border-b border-[var(--hairline)] bg-card px-5 py-4 sm:px-7 sm:py-5">
+            <DialogTitle className="text-xl font-bold sm:text-2xl">{editingVoucher ? "تعديل السند" : "تسجيل سند جديد"}</DialogTitle>
+            <p className="mt-1 text-xs text-muted-foreground">{editingVoucher ? "تعديل بيانات السند الفعال" : "سجّل حركة القبض أو الصرف في الخزينة"}</p>
           </div>
-          <form id="payment-voucher-form" onSubmit={handleSave} className="min-h-0 flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar sm:p-8">
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4 p-1 bg-muted rounded-2xl">
+          <form id="payment-voucher-form" onSubmit={handleSave} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 custom-scrollbar sm:px-7 sm:py-6">
+            <div className="space-y-6">
+              <section className="space-y-3">
+                <h3 className="text-sm font-bold text-foreground">نوع السند والجهة</h3>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
                 <Button 
                   type="button" 
                   variant="ghost" 
@@ -770,12 +791,12 @@ export default function PaymentsPage() {
                   سند صرف
                 </Button>
                 <input type="hidden" name="type" value={dialogType} />
-              </div>
+                </div>
 
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">
+                <div className="space-y-2">
+                  <Label className="pr-1 text-xs font-bold text-muted-foreground">
                    {dialogType === "payment" ? "جهة الصرف (المورد)" : "جهة القبض (العميل)"}
-                </Label>
+                  </Label>
                     <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={setDialogPartyId} required>
                   <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
                        <SelectValue placeholder={dialogType === "payment" ? "اختر المورد..." : "اختر العميل..."} />
@@ -787,11 +808,14 @@ export default function PaymentsPage() {
                     }
                   </SelectContent>
                 </Select>
-              </div>
+                </div>
+              </section>
 
-               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <section className="space-y-3 border-t border-foreground/10 pt-5">
+                <h3 className="text-sm font-bold text-foreground">البيانات المالية</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">المبلغ</Label>
+                  <Label className="pr-1 text-xs font-bold text-muted-foreground">المبلغ</Label>
                   <div className="relative">
                     <Banknote className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-foreground" />
                     <Input 
@@ -802,24 +826,25 @@ export default function PaymentsPage() {
                       placeholder="0.00"
                       value={dialogAmount}
                       onChange={(event) => setDialogAmount(event.target.value)}
-                      className="h-12 rounded-2xl text-center text-xl font-black bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity] pr-11" 
+                      className="h-14 rounded-xl border-primary/20 bg-primary/[0.04] pe-11 text-center text-2xl font-black focus:bg-background"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">تاريخ السند</Label>
+                  <Label className="pr-1 text-xs font-bold text-muted-foreground">تاريخ السند</Label>
                   <DatePickerField
                     value={voucherDate}
                     onChange={setVoucherDate}
                     id="voucherDate"
                     name="voucherDate"
-                    className="h-12 rounded-2xl bg-foreground/[0.02] border-foreground/5 text-xs font-bold"
+                    className="h-14 rounded-xl bg-foreground/[0.02] border-foreground/10 text-sm font-bold"
                   />
                 </div>
-              </div>
+                </div>
 
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">طريقة الدفع</Label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                  <Label className="pr-1 text-xs font-bold text-muted-foreground">طريقة الدفع</Label>
                  <Select name="paymentMethod" value={dialogPaymentMethod} onValueChange={setDialogPaymentMethod}>
                   <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
                     <div className="flex items-center gap-2">
@@ -835,10 +860,10 @@ export default function PaymentsPage() {
                     <SelectItem value="other" className="font-bold">وسيلة أخرى</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+                  </div>
 
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">الخزينة / الحساب</Label>
+                  <div className="space-y-2">
+                <Label className="pr-1 text-xs font-bold text-muted-foreground">الخزينة / الحساب</Label>
                 <Select value={dialogAccountId} onValueChange={setDialogAccountId}>
                   <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5">
                     <SelectValue placeholder="اختر الحساب..." />
@@ -851,10 +876,14 @@ export default function PaymentsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+                  </div>
+                </div>
+              </section>
 
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground pr-1">ملاحظات / وصف</Label>
+              <section className="space-y-3 border-t border-foreground/10 pt-5">
+                <h3 className="text-sm font-bold text-foreground">ملاحظات</h3>
+                <div className="space-y-2">
+                <Label className="pr-1 text-xs font-bold text-muted-foreground">الوصف أو سبب الحركة</Label>
                 <div className="relative">
                   <Receipt className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input 
@@ -863,21 +892,22 @@ export default function PaymentsPage() {
                     placeholder="اكتب تفاصيل إضافية هنا..."
                     value={dialogDescription}
                     onChange={(event) => setDialogDescription(event.target.value)}
-                    className="h-12 rounded-2xl bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity] pr-11 text-sm" 
+                    className="h-12 rounded-xl bg-foreground/[0.02] border-foreground/10 focus:bg-background pe-11 text-sm"
                   />
                 </div>
-              </div>
+                </div>
+              </section>
             </div>
 
           </form>
-          <div className="shrink-0 border-t border-[var(--hairline)] bg-card/95 p-4 sm:p-6">
+          <div className="shrink-0 border-t border-[var(--hairline)] bg-card p-4 sm:px-7 sm:py-5">
             <div className="mb-3 flex items-center justify-between text-xs font-bold text-muted-foreground">
               <span>{dialogType === "receipt" ? "سند قبض" : "سند صرف"}</span>
-              <span>{dialogPaymentMethod}</span>
+              <span>{paymentMethodLabel(dialogPaymentMethod)}</span>
             </div>
-            <div className="flex flex-col-reverse gap-3 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-12 rounded-2xl border-foreground/10 hover:bg-foreground/5 sm:w-28">إلغاء</Button>
-              <Button form="payment-voucher-form" type="submit" disabled={isSaving || !dialogPartyId || !(Number(dialogAmount) > 0) || !voucherDate} className={cn("h-12 flex-1 rounded-2xl font-black text-lg shadow-sm transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-500 hover:scale-[1.01] active:scale-[0.98]", dialogType === "payment" && "bg-danger text-white hover:bg-danger/90")}>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-11 rounded-xl border-foreground/10 hover:bg-foreground/5 sm:w-28">إلغاء</Button>
+              <Button form="payment-voucher-form" type="submit" disabled={isSaving || !dialogPartyId || !(Number(dialogAmount) > 0) || !voucherDate} className={cn("h-11 flex-1 rounded-xl font-black shadow-sm transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-300", dialogType === "payment" && "bg-danger text-white hover:bg-danger/90")}>
                 {isSaving ? "جاري التسجيل..." : "تسجيل السند"}
               </Button>
             </div>
