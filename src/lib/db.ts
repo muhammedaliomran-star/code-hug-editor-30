@@ -652,7 +652,7 @@ async function enqueueFinancialRpc(name: string, args: Record<string, unknown>):
 }
 
 export const db = {
-  async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[]; legacyInstallments: any[] }> {
+  async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[]; legacyInstallments: any[]; paperPayments: any[] }> {
     const { data, error } = await (supabase.rpc as any)("get_customer_account_details", { p_customer_id: customerId });
     if (error) throw error;
     const payload = (data ?? {}) as any;
@@ -683,6 +683,10 @@ export const db = {
         remainingAmount: Number(row.remaining_cents ?? 0) / 100, status: row.status ?? "upcoming",
         payments: (row.payments ?? []).map((payment: any) => ({ amount: Number(payment.amount_cents ?? 0) / 100, paidAt: payment.paid_at, notes: payment.notes ?? null })),
       })),
+      paperPayments: (payload.paper_payments ?? []).map((row: any) => ({
+        id: row.id, paperMonth: row.paper_month, paidDate: row.paid_date,
+        amount: Number(row.amount_cents ?? 0) / 100, notes: row.notes ?? null,
+      })),
     };
   },
 
@@ -705,6 +709,18 @@ export const db = {
       p_installment_id: installmentId,
       p_amount: amount,
       p_paid_date: paidDate,
+      p_notes: notes ?? null,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async recordCustomerLegacyPaperPayment(customerId: string, paperMonth: string, paidDate: string, amount: number, notes?: string | null): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment", {
+      p_customer_id: customerId,
+      p_paper_month: paperMonth,
+      p_paid_date: paidDate,
+      p_amount: amount,
       p_notes: notes ?? null,
     });
     if (error) throw error;
