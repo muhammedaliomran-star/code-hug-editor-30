@@ -38,12 +38,16 @@ describe.skipIf(!ready)("returns integrity against Supabase", () => {
     if ((before.data.quantity ?? 0) < 1) return;
 
     const returnId = crypto.randomUUID();
+    const referenceNumber = `TEST-RETURN-${returnId.slice(0, 8)}`;
     const args = {
       p_purchase_id: purchaseId,
       p_reason: "integration-test",
       p_items: [{ name: item.name, unit_cost: item.unit_cost, quantity: 1 }],
       p_return_id: returnId,
-      p_account_id: null,
+      p_payment_method: "cash",
+      p_account_id: "acc-cash-main",
+      p_reference_number: referenceNumber,
+      p_settlement_notes: "integration settlement metadata",
     } as never;
 
     const first = await client.rpc("create_supplier_return" as never, args);
@@ -56,6 +60,19 @@ describe.skipIf(!ready)("returns integrity against Supabase", () => {
     const afterCreate = await client.from("stock_items").select("quantity").eq("name", item.name).single();
     if (afterCreate.error) throw afterCreate.error;
     expect(afterCreate.data.quantity).toBe(before.data.quantity - 1);
+
+    const saved = await client
+      .from("return_records")
+      .select("payment_method,account_id,reference_number,settlement_notes")
+      .eq("id", returnId)
+      .single();
+    if (saved.error) throw saved.error;
+    expect(saved.data).toMatchObject({
+      payment_method: "cash",
+      account_id: "acc-cash-main",
+      reference_number: referenceNumber,
+      settlement_notes: "integration settlement metadata",
+    });
 
     const voided = await client.rpc("void_supplier_return_with_reversal" as never, {
       p_return_id: returnId,
