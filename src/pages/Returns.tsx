@@ -290,7 +290,7 @@ function ReturnsPage() {
               title={privacy ? "إظهار الأرقام" : "إخفاء الأرقام"}
               icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             />
-            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <Dialog open={isDialogOpen} onOpenChange={(open) => { if (!open && isSubmitting) return; setIsDialogOpen(open); }}>
               <DialogTrigger asChild>
                 <ActionButton icon={<Plus className="h-4 w-4" />}>
                   تسجيل مرتجع جديد
@@ -314,18 +314,18 @@ function ReturnsPage() {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/20 p-1 ring-1 ring-inset ring-[var(--hairline)]">
-                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setRefundPaymentMethod("cash"); setSourceId(""); setItems([]); }}>
+                      <Button type="button" variant="ghost" disabled={isSubmitting} className={cn("h-10 rounded-lg font-black", returnType === "sale" && "bg-danger text-danger-foreground hover:bg-danger/90")} onClick={() => { setReturnType("sale"); setRefundPaymentMethod("cash"); setSourceId(""); setItems([]); }}>
                       مرتجع بيع
                     </Button>
-                    <Button type="button" variant="ghost" className={cn("h-10 rounded-lg font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setRefundPaymentMethod("supplier_credit"); setSourceId(""); setItems([]); }}>
+                    <Button type="button" variant="ghost" disabled={isSubmitting} className={cn("h-10 rounded-lg font-black", returnType === "supplier" && "bg-warning text-warning-foreground hover:bg-warning/90")} onClick={() => { setReturnType("supplier"); setRefundPaymentMethod("supplier_credit"); setSourceId(""); setItems([]); }}>
                       مرتجع مورد
                     </Button>
                   </div>
 
                   <div className="space-y-2 pt-1">
                     <Label className="text-xs font-black">{returnType === "sale" ? "الفاتورة الأصلية" : "المشتريات الأصلية"}</Label>
-                    <Input value={sourceSearch} onChange={(event) => setSourceSearch(event.target.value)} placeholder={returnType === "sale" ? "ابحث برقم الفاتورة..." : "ابحث برقم الشراء أو فاتورة المورد..."} className="h-10 bg-background/30 text-right text-sm" />
-                    <Select value={sourceId} onValueChange={(value) => { setSourceId(value); setItems([]); }}>
+                    <Input value={sourceSearch} disabled={isSubmitting} onChange={(event) => setSourceSearch(event.target.value)} placeholder={returnType === "sale" ? "ابحث برقم الفاتورة..." : "ابحث برقم الشراء أو فاتورة المورد..."} className="h-10 bg-background/30 text-right text-sm" />
+                    <Select value={sourceId} disabled={isSubmitting} onValueChange={(value) => { setSourceId(value); setItems([]); }}>
                       <SelectTrigger className="h-12 bg-background/50 text-right font-bold"><SelectValue placeholder={returnType === "sale" ? "اختر فاتورة" : "اختر عملية شراء"} /></SelectTrigger>
                       <SelectContent>
                         {sourceOptions.map((source: any) => (
@@ -350,12 +350,12 @@ function ReturnsPage() {
                       <span className={cn("text-xs font-bold", returnType === "sale" ? "text-danger" : "text-warning")}>{returnType === "sale" ? "تُضاف للمخزون" : "تُخصم من المخزون"}</span>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-[1fr_100px_auto]">
-                      <Select value={newItemId} onValueChange={setNewItemId} disabled={!sourceId || availableItems.length === 0}>
+                      <Select value={newItemId} onValueChange={setNewItemId} disabled={isSubmitting || !sourceId || availableItems.length === 0}>
                         <SelectTrigger className="h-11 text-right font-bold"><SelectValue placeholder={sourceId ? (availableItems.length ? "اختر الصنف" : "لا توجد أصناف متاحة للإرجاع") : "اختر المستند أولاً"} /></SelectTrigger>
                         <SelectContent>{availableItems.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} — متاح {item.maxQuantity}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Input type="number" min={1} max={remainingNewItemQuantity || undefined} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className={cn("h-11 text-right font-black", quantityExceeded && "border-danger focus-visible:ring-danger")} aria-label="الكمية" aria-invalid={quantityExceeded} />
-                      <Button type="button" onClick={addItem} disabled={!newItemId || quantityExceeded} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
+                      <Input type="number" min={1} max={remainingNewItemQuantity || undefined} disabled={isSubmitting} value={newQuantity} onChange={(event) => setNewQuantity(Math.max(1, Number(event.target.value) || 1))} className={cn("h-11 text-right font-black", quantityExceeded && "border-danger focus-visible:ring-danger")} aria-label="الكمية" aria-invalid={quantityExceeded} />
+                      <Button type="button" onClick={addItem} disabled={isSubmitting || !newItemId || quantityExceeded} className="h-11 gap-2 rounded-xl font-black"><Plus className="h-4 w-4" />إضافة</Button>
                     </div>
                     {selectedNewItem && <p className={cn("text-xs font-bold", quantityExceeded ? "text-danger" : "text-muted-foreground")}>{quantityExceeded ? `الكمية المطلوبة تتجاوز المتاح. الحد الأقصى: ${remainingNewItemQuantity}` : `المتاح للإرجاع: ${remainingNewItemQuantity} — الكمية المختارة: ${newQuantity}`}</p>}
                     {items.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted/15 px-3 py-2 text-xs font-black"><span>{items.length} أصناف محددة</span><span className="text-muted-foreground">إجمالي الكمية: {selectedQuantity}</span></div>}
@@ -364,7 +364,7 @@ function ReturnsPage() {
                     <AnimatePresence initial={false}>
                       {items.length > 0 && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
                         {items.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-3">
-                          <button type="button" onClick={() => setItems(items.filter((current) => current.id !== item.id))} className="rounded-xl p-2 text-danger hover:bg-danger/10" aria-label={`حذف ${item.name}`}><X className="h-4 w-4" /></button>
+                          <button type="button" disabled={isSubmitting} onClick={() => setItems(items.filter((current) => current.id !== item.id))} className="rounded-xl p-2 text-danger hover:bg-danger/10 disabled:opacity-50" aria-label={`حذف ${item.name}`}><X className="h-4 w-4" /></button>
                           <div className="min-w-0 flex-1"><div className="truncate font-black">{item.name}</div><div className="text-xs font-bold text-muted-foreground">{item.quantity} × {fmt(item.unitPrice)} ج.م</div><div className="text-[11px] font-bold text-muted-foreground">المتاح للإرجاع: {item.maxQuantity} — الكمية المختارة: {item.quantity}</div></div>
                           <div className={cn("shrink-0 font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(item.unitPrice * item.quantity)} ج.م</div>
                         </div>)}
@@ -376,7 +376,7 @@ function ReturnsPage() {
                     <div className="border-b border-[var(--hairline)] pb-2"><h3 className="text-sm font-black">السبب والمراجعة</h3></div>
                     <div className="space-y-2">
                       <Label className="text-xs font-black">السبب / ملاحظات <span className="text-danger">*</span></Label>
-                      <Input value={reason} onChange={(event) => { setReason(event.target.value); setReasonTouched(true); }} placeholder="مثال: تلف في المنتج أو خطأ في المقاس..." className={cn("h-12 text-right font-bold", reasonTouched && !reason.trim() && "border-danger focus-visible:ring-danger")} aria-invalid={reasonTouched && !reason.trim()} />
+                      <Input value={reason} disabled={isSubmitting} onChange={(event) => { setReason(event.target.value); setReasonTouched(true); }} placeholder="مثال: تلف في المنتج أو خطأ في المقاس..." className={cn("h-12 text-right font-bold", reasonTouched && !reason.trim() && "border-danger focus-visible:ring-danger")} aria-invalid={reasonTouched && !reason.trim()} />
                       {reasonTouched && !reason.trim() && <p className="text-xs font-bold text-danger">سبب المرتجع مطلوب</p>}
                     </div>
                     <div className="select-none overflow-hidden rounded-xl border border-[var(--hairline)] bg-muted/10 text-xs font-bold" role="table" aria-label="ملخص المرتجع">
@@ -388,7 +388,7 @@ function ReturnsPage() {
                     <div className="grid gap-3 border-t border-[var(--hairline)] pt-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-black">طريقة رد المبلغ</Label>
-                          <Select value={refundPaymentMethod} onValueChange={(value) => { setRefundPaymentMethod(value); if (value === "none" || value === "supplier_credit") { setRefundReferenceNumber(""); } }}>
+                          <Select value={refundPaymentMethod} disabled={isSubmitting} onValueChange={(value) => { setRefundPaymentMethod(value); if (value === "none" || value === "supplier_credit") { setRefundReferenceNumber(""); } }}>
                           <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             {returnType === "supplier" ? <>
@@ -408,7 +408,7 @@ function ReturnsPage() {
                       {refundPaymentMethod !== "none" && refundPaymentMethod !== "supplier_credit" && <>
                         <div className="space-y-1.5">
                           <Label className="text-xs font-black">الخزينة / الحساب</Label>
-                          <Select value={refundAccountId} onValueChange={setRefundAccountId}>
+                          <Select value={refundAccountId} disabled={isSubmitting} onValueChange={setRefundAccountId}>
                             <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue placeholder="اختر الخزينة" /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="acc-cash-main">الخزينة الرئيسية</SelectItem>
@@ -418,7 +418,7 @@ function ReturnsPage() {
                         </div>
                         <div className="space-y-1.5 sm:col-span-2">
                           <Label className="text-xs font-black">رقم مرجع العملية <span className="font-normal text-muted-foreground">(اختياري)</span></Label>
-                          <Input value={refundReferenceNumber} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
+                          <Input value={refundReferenceNumber} disabled={isSubmitting} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
                         </div>
                       </>}
                       {(refundPaymentMethod === "none" || refundPaymentMethod === "supplier_credit") && <p className="text-xs font-bold text-muted-foreground sm:col-span-2">{refundPaymentMethod === "supplier_credit" ? "سيتم تسجيل المبلغ كرصد دائن للمورد بدون حركة خزينة." : "لن يتم إنشاء حركة خزينة أو تسجيل رقم مرجع لهذه العملية."}</p>}
@@ -477,7 +477,7 @@ function ReturnsPage() {
                 <p className="text-xs font-black">الأصناف</p>
                 {detailsReturn.items?.length ? detailsReturn.items.map((item: any) => <div key={item.id} className="flex justify-between border-b border-[var(--hairline)]/60 py-2 text-xs"><span>{item.name} × {item.quantity}</span><span>{fmt(item.unitPrice * item.quantity)} ج.م</span></div>) : <p className="text-xs text-muted-foreground">لا توجد أصناف</p>}
               </div>
-              {detailsReturn.status === "voided" && <div className="rounded-xl bg-danger/10 p-3 text-xs"><p className="font-black text-danger">بيانات الإلغاء</p><p className="mt-1">التاريخ: {detailsReturn.voidedAt ? format(new Date(detailsReturn.voidedAt), "yyyy/MM/dd - hh:mm a") : "—"}</p><p>بواسطة: {detailsReturn.voidedByName ?? "—"}</p><p>السبب: {detailsReturn.voidReason ?? "—"}</p><p className="mt-2 font-bold">تم إنشاء حركة عكسية للمخزون والخزينة.</p></div>}
+              {detailsReturn.status === "voided" && <div className="rounded-xl border border-danger/20 bg-danger/10 p-3 text-xs"><p className="font-black text-danger">هذا المرتجع ملغى</p><p className="mt-1">تاريخ الإلغاء: {detailsReturn.voidedAt ? format(new Date(detailsReturn.voidedAt), "yyyy/MM/dd - hh:mm a") : "—"}</p><p>منفذ الإلغاء: {detailsReturn.voidedByName ?? "—"}</p><p>سبب الإلغاء: {detailsReturn.voidReason ?? "—"}</p><p className="mt-2 font-bold text-danger">تم إنشاء حركة عكسية للمخزون، وحركة عكسية للخزينة عند وجود تسوية مالية.</p></div>}
               <div className="rounded-xl bg-muted/20 p-3 text-xs font-bold text-muted-foreground">لا يمكن تعديل المرتجع بعد تسجيله. استخدم الإلغاء ثم أنشئ مرتجعًا جديدًا.</div>
             </div>
           )}
