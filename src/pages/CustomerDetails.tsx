@@ -23,7 +23,7 @@ import { usePrivacy } from "@/lib/privacy";
 import { useLocation, useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
 import { ArrowRight, Banknote, CalendarDays, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 type DetailsStatus = "all" | "paid" | "partial" | "overdue" | "cancelled";
@@ -107,7 +107,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const nextInstallment = nextLegacyInstallment || nextInvoiceInstallment;
   const lastPayment = payments[0];
   const initials = c.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("") || "؟";
-  const paperStats = useMemo(() => {
+  const paperStats = (() => {
     const paidMonths = new Set(paperPayments.map((payment) => String(payment.paperMonth).slice(0, 7)));
     const overdueCount = legacyInstallments.filter((row) => row.status === "overdue").length;
     const upcomingCount = legacyInstallments.filter((row) => row.status === "upcoming" || row.status === "partial").length;
@@ -134,7 +134,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       ],
       monthly,
     };
-  }, [paperPayments, legacyInstallments]);
+  })();
 
   const toggleFreeze = async () => {
     try { await db.updateCustomer(c.id, { frozen: !c.frozen }); toast.success(c.frozen ? "تم إلغاء تجميد العميل" : "تم تجميد العميل ومنع البيع الآجل له"); }
