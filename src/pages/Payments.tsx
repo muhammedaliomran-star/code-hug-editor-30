@@ -3,7 +3,7 @@ import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
 import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw, History, MoreHorizontal, ChevronDown, X } from "lucide-react";
-import { db, useDB, PaymentVoucher, invoiceNumber } from "@/lib/store";
+import { db, useDB, PaymentVoucher, fmt, invoiceNumber } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
