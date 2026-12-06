@@ -69,6 +69,21 @@ describe.skipIf(!ready)("payment vouchers and treasury integrity", () => {
     expect(reversal.data.type).toBe("manual_out");
     expect(Number(reversal.data.amount)).toBe(12.5);
 
+    const repeatedVoid = await client.rpc("void_payment_voucher" as never, {
+      p_voucher_id: voucherId,
+      p_reason: "integration-test-retry",
+    } as never);
+    if (repeatedVoid.error) throw repeatedVoid.error;
+    expect((repeatedVoid.data as { status: string; idempotent_replay?: boolean }).status).toBe("voided");
+    expect((repeatedVoid.data as { status: string; idempotent_replay?: boolean }).idempotent_replay).toBe(true);
+
+    const reversalCount = await client
+      .from("treasury_transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("reference_number", `payment-voucher:void:${voucherId}`);
+    if (reversalCount.error) throw reversalCount.error;
+    expect(reversalCount.count).toBe(1);
+
     const voucher = await client.from("payment_vouchers").select("status").eq("id", voucherId).single();
     if (voucher.error) throw voucher.error;
     expect(voucher.data.status).toBe("voided");

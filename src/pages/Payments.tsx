@@ -248,6 +248,10 @@ export default function PaymentsPage() {
 
   const openEditVoucher = (voucher: PaymentVoucher) => {
     if (voucher.status === "voided") return;
+    if (voucher.paymentId) {
+      toast.error("لا يمكن تعديل سند مرتبط بدفعة فاتورة؛ عدّل الدفعة من شاشة الفاتورة");
+      return;
+    }
     setEditingVoucher(voucher);
     setDialogType(voucher.type);
     setDialogPartyId(voucher.customerId || voucher.supplierId || "");
@@ -534,10 +538,10 @@ export default function PaymentsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        disabled={voucher.status === "voided"}
+                        disabled={voucher.status === "voided" || Boolean(voucher.paymentId)}
                         onClick={() => openEditVoucher(voucher)}
                         className="h-10 w-10 rounded-full text-primary hover:bg-primary/10 opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="تعديل السند"
+                        title={voucher.paymentId ? "عدّل الدفعة من شاشة الفاتورة" : "تعديل السند"}
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
