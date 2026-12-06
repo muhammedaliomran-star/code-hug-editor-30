@@ -11,7 +11,7 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, Check, Search, UserRound, WalletCards } from "lucide-react";
+import { ArrowRight, BookOpen, Check, FileDown, FileSpreadsheet, Printer, Search, UserRound, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -122,6 +122,7 @@ export default function PaperLedgerPage() {
     return {
       paidMonths: paidMonths.size,
       total: scopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
+      scopedRecords,
       latestAmount: Number(latestRecord?.amount ?? 0),
       latestDate: latestRecord?.paidDate ?? null,
       donut: [
@@ -132,6 +133,38 @@ export default function PaperLedgerPage() {
       monthly,
     };
   }, [legacyInstallments, period, records, selectedYear]);
+
+  const exportExcel = async () => {
+    if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    const XLSX = await import("xlsx");
+    const rows = chartData.scopedRecords.map((record, index) => ({
+      "م": index + 1,
+      "العميل": selectedCustomer.name,
+      "كود العميل": getCustomerCode(selectedCustomer),
+      "شهر السداد": record.paperMonth,
+      "تاريخ السداد": record.paidDate,
+      "المبلغ": record.amount,
+      "ملاحظات": record.notes || "",
+      "المصدر": "الدفتر الورقي",
+    }));
+    const worksheet = XLSX.utils.json_to_sheet(rows.length ? rows : [{ "البيان": "لا توجد سدادات في الفترة المحددة" }]);
+    worksheet["!cols"] = [{ wch: 6 }, { wch: 24 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 34 }, { wch: 18 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "سداد الدفتر الورقي");
+    XLSX.writeFile(workbook, `سداد_دفتر_ورقي_${getCustomerCode(selectedCustomer)}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const printReport = (asPdf = false) => {
+    if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    const esc = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] ?? char));
+    const rows = chartData.scopedRecords.map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.paperMonth)}</td><td>${esc(record.paidDate)}</td><td>${esc(fmt(record.amount))} ج.م</td><td>${esc(record.notes || "—")}</td></tr>`).join("");
+    const title = asPdf ? "كشف سداد الدفتر الورقي — حفظ PDF" : "كشف سداد الدفتر الورقي";
+    const report = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Tahoma,"Segoe UI",sans-serif;color:#17202a;background:#fff;margin:0;padding:28px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding-bottom:14px}.muted{color:#64748b;font-size:12px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:19px;font-weight:800;margin-top:5px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:12px}th,td{border:1px solid #dbe4e8;padding:8px;text-align:right}th{background:#ecfdf5;color:#065f46}@media print{body{padding:0}button{display:none}}</style></head><body><div class="head"><div><h1>كشف سداد الدفتر الورقي</h1><div class="muted">العميل: ${esc(selectedCustomer.name)} · كود: ${esc(getCustomerCode(selectedCustomer))}</div></div><div class="muted">تاريخ الإصدار: ${esc(new Date().toLocaleDateString("ar-EG"))}</div></div><div class="summary"><div class="box"><div class="label">عدد الشهور المسددة</div><div class="value">${esc(chartData.paidMonths)} شهر</div></div><div class="box"><div class="label">إجمالي السداد</div><div class="value">${esc(fmt(chartData.total))} ج.م</div></div><div class="box"><div class="label">السجلات في الفترة</div><div class="value">${esc(chartData.scopedRecords.length)}</div></div></div><table><thead><tr><th>م</th><th>شهر السداد</th><th>تاريخ السداد</th><th>المبلغ</th><th>ملاحظات</th></tr></thead><tbody>${rows || `<tr><td colspan="5">لا توجد سدادات في الفترة المحددة</td></tr>`}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    const popup = window.open("", "_blank", "noopener,noreferrer,width=1000,height=760");
+    if (!popup) return toast.error("اسمح بفتح النوافذ المنبثقة لإخراج الكشف");
+    popup.document.write(report);
+    popup.document.close();
+  };
 
   const save = async () => {
     const numericAmount = Number(amount);
@@ -154,7 +187,7 @@ export default function PaperLedgerPage() {
   if (data.loading) return <AppShell><PageLoadingSkeleton /></AppShell>;
 
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
-    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button>} />
+    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={exportExcel} disabled={!selectedCustomer}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button><Button variant="outline" onClick={() => printReport(true)} disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />PDF</Button><Button variant="outline" onClick={() => printReport(false)} disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة</Button></div>} />
 
     <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
