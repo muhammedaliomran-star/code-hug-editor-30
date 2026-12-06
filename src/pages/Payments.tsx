@@ -2,7 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
-import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText } from "lucide-react";
+import { Banknote, Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Calendar, User, Truck, Receipt, Trash2, Wallet, Eye, EyeOff, Pencil, Download, FileText, WifiOff, RefreshCw } from "lucide-react";
 import { db, useDB, PaymentVoucher } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +25,8 @@ import { usePrivacy } from "@/lib/privacy";
 import { DatePickerField } from "@/components/DatePickerField";
 import { getTreasuryAccounts } from "@/lib/cashbox-system";
 import { exportPaymentsToExcel, printPaymentVoucherA4, printPaymentVouchersReportA4 } from "@/lib/payment-docs";
+import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, type OfflineQueueItem } from "@/lib/offline-queue";
+import { useShopSettings } from "@/lib/store";
 
 
 export default function PaymentsPage() {
@@ -32,6 +34,7 @@ export default function PaymentsPage() {
   const location = useLocation();
   const { paymentVouchers, customers, suppliers, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
   const { privacy, toggle } = usePrivacy();
+  const { settings: shopSettings } = useShopSettings();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -57,12 +60,27 @@ export default function PaymentsPage() {
   const [serverTotal, setServerTotal] = useState(0);
   const PAGE_SIZE = 25;
   const [treasuryAccounts, setTreasuryAccounts] = useState(() => getTreasuryAccounts().filter((account) => account.active));
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>([]);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+
+  const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
 
   useEffect(() => {
     db.listTreasuryAccounts()
       .then((accounts) => { if (accounts.length) setTreasuryAccounts(accounts as typeof treasuryAccounts); })
       .catch(() => { /* keep local accounts while offline */ });
   }, [isDialogOpen]);
+
+  useEffect(() => {
+    refreshOfflineQueue();
+    const onQueueChange = () => refreshOfflineQueue();
+    window.addEventListener("online", onQueueChange);
+    const timer = window.setInterval(onQueueChange, 5000);
+    return () => {
+      window.removeEventListener("online", onQueueChange);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const create = new URLSearchParams(location.search).get("create");
@@ -80,7 +98,9 @@ export default function PaymentsPage() {
       const matchesSearch = 
         customer.toLowerCase().includes(search.toLowerCase()) || 
         supplier.toLowerCase().includes(search.toLowerCase()) ||
-        v.description?.toLowerCase().includes(search.toLowerCase());
+        v.description?.toLowerCase().includes(search.toLowerCase()) ||
+        String(v.invoiceNumber ?? "").includes(search.replace(/^#/, "")) ||
+        String(v.voucherNumber ?? "").includes(search.replace(/^#/, ""));
       const matchesType = typeFilter === "all" || v.type === typeFilter;
       
       const vDate = new Date(v.voucherDate);
@@ -244,8 +264,12 @@ export default function PaymentsPage() {
   };
 
   const exportExcel = async () => {
-    const report = await db.listPaymentVouchersPage(1, 10000, reportFilters);
-    exportPaymentsToExcel(report.rows, {
+    const rows = await db.listAllPaymentVouchers(reportFilters);
+    exportPaymentsToExcel(rows.map((voucher) => ({
+      ...voucher,
+      accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name,
+      createdByName: voucher.createdByName,
+    })), {
       customers: new Map(customers.map((customer) => [customer.id, customer])),
       suppliers: new Map(suppliers.map((supplier) => [supplier.id, supplier])),
       carriers: new Map(),
@@ -266,6 +290,11 @@ export default function PaymentsPage() {
       voucherDate: voucher.voucherDate,
       description: voucher.description,
       invoiceNumber: voucher.invoiceNumber,
+      accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
+      status: voucher.status,
+      voidReason: voucher.voidReason,
+      createdByName: voucher.createdByName,
+      createdAt: voucher.createdAt,
     });
   };
 
@@ -288,15 +317,23 @@ export default function PaymentsPage() {
               />
               <ActionButton onClick={exportExcel} title="تصدير Excel" icon={<Download className="h-4 w-4" />} />
               <ActionButton
+                onClick={() => { refreshOfflineQueue(); setOfflineOpen(true); }}
+                title="طابور العمليات غير المتصلة"
+                tone={offlineQueue.length ? "primary" : "surface"}
+                icon={<WifiOff className="h-4 w-4" />}
+              >
+                {offlineQueue.length > 0 ? offlineQueue.length : undefined}
+              </ActionButton>
+              <ActionButton
                 onClick={async () => {
-                  const report = await db.listPaymentVouchersPage(1, 10000, reportFilters);
-                  printPaymentVouchersReportA4(report.rows.map((voucher) => ({
+                  const rows = await db.listAllPaymentVouchers(reportFilters);
+                  printPaymentVouchersReportA4(rows.map((voucher) => ({
                     ...voucher,
                     voucherNo: String(voucher.voucherNumber || voucher.id.slice(0, 8)),
                     partyName: customers.find((item) => item.id === voucher.customerId)?.name || suppliers.find((item) => item.id === voucher.supplierId)?.name || "جهة غير محددة",
                     paymentMethod: paymentMethodLabel(voucher.paymentMethod),
                     accountName: treasuryAccounts.find((account) => account.id === (voucher.accountId || "acc-cash-main"))?.name || "الخزينة الرئيسية",
-                  })), { from: dateFilter.from, to: dateFilter.to, receipts: stats.receipts, payments: stats.payments, balance: stats.balance });
+                  })), { from: dateFilter.from, to: dateFilter.to, receipts: stats.receipts, payments: stats.payments, balance: stats.balance, shopName: shopSettings.shopName, logoUrl: shopSettings.logoUrl });
                 }}
                 title="تصدير PDF"
                 icon={<FileText className="h-4 w-4" />}
@@ -323,7 +360,7 @@ export default function PaymentsPage() {
             <div className="relative">
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
-                placeholder="ابحث عن عميل، مورد، أو وصف..." 
+                placeholder="ابحث بعميل، مورد، رقم فاتورة، رقم سند، أو وصف..." 
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="h-12 pr-11 rounded-2xl bg-background/50 border-none shadow-none focus-visible:ring-1 focus-visible:ring-primary/20"
@@ -521,6 +558,34 @@ export default function PaymentsPage() {
           </div>
         </div>
       </PageTransition>
+
+      <Dialog open={offlineOpen} onOpenChange={setOfflineOpen}>
+        <DialogContent dir="rtl" className="max-w-xl rounded-[2rem]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><WifiOff className="h-5 w-5 text-warning" />طابور العمليات غير المتصلة</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-2xl bg-muted/50 p-3 text-sm">
+              <span>{offlineQueue.length ? `يوجد ${offlineQueue.length} عملية بانتظار المزامنة` : "لا توجد عمليات معلقة"}</span>
+              <Button variant="outline" size="sm" onClick={async () => { await drainOfflineQueue(); refreshOfflineQueue(); }} disabled={!offlineQueue.length}>
+                <RefreshCw className="ms-2 h-4 w-4" />مزامنة الكل
+              </Button>
+            </div>
+            {offlineQueue.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl border border-foreground/10 p-3">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold">{String((item.payload as { name?: string })?.name || item.tableName)}</div>
+                  <div className="text-xs text-muted-foreground">محاولات: {item.retries} · {format(new Date(item.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</div>
+                  {item.lastError && <div className="mt-1 truncate text-[11px] text-danger" title={item.lastError}>آخر خطأ: {item.lastError}</div>}
+                </div>
+                <Button variant="outline" size="sm" onClick={async () => { try { await retryOfflineQueueItem(item.id); toast.success("تمت المزامنة"); } catch { toast.error("تعذرت المزامنة، سيبقى العنصر في الطابور"); } refreshOfflineQueue(); }}>
+                  إعادة المحاولة
+                </Button>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent dir="rtl" className="flex h-[min(720px,calc(100dvh-1rem))] w-[calc(100vw-1rem)] max-w-lg flex-col overflow-hidden rounded-[2rem] border-none bg-card/95 p-0 shadow-2xl sm:w-[calc(100vw-2rem)]">

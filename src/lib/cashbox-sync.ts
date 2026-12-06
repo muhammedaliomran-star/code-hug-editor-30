@@ -150,9 +150,9 @@ export async function removeAccount(id: string): Promise<void> {
   const user_id = await uid();
   if (!user_id) return;
   try {
-    await withRetry(() => table("treasury_accounts").delete().eq("user_id", user_id).eq("id", id));
+    await withRetry(() => table("treasury_accounts").delete().eq("user_id", user_id).or(`id.eq.${id},local_key.eq.${id}`));
   } catch {
-    enqueueOffline({ tableName: "treasury_accounts", operation: "delete", payload: { id, user_id } });
+    enqueueOffline({ tableName: "treasury_accounts", operation: "delete", payload: { user_id, local_key: id } });
   }
 }
 

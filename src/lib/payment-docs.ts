@@ -24,6 +24,11 @@ export interface PaymentVoucherPrintData {
   voucherDate: string;
   description?: string | null;
   invoiceNumber?: string | number | null;
+  accountName?: string | null;
+  status?: "active" | "voided" | string;
+  voidReason?: string | null;
+  createdByName?: string | null;
+  createdAt?: string | null;
   allocations?: Array<{
     title: string;
     amount: number;
@@ -43,7 +48,7 @@ const egp = (n: number) =>
 
 export function printPaymentVouchersReportA4(
   vouchers: Array<any>,
-  summary: { from: string; to: string; receipts: number; payments: number; balance: number },
+  summary: { from: string; to: string; receipts: number; payments: number; balance: number; shopName?: string; logoUrl?: string | null },
 ) {
   const rows = vouchers.map((voucher, index) => `
     <tr>
@@ -55,9 +60,13 @@ export function printPaymentVouchersReportA4(
       <td>${esc(voucher.invoiceNumber ? `#${voucher.invoiceNumber}` : "مستقل")}</td>
       <td>${egp(voucher.amount)} ج.م</td>
       <td>${esc(voucher.paymentMethod || "—")}</td>
+      <td>${esc(voucher.accountName || voucher.accountId || "الخزينة الرئيسية")}</td>
+      <td>${voucher.status === "voided" ? "ملغى" : "فعال"}</td>
+      <td>${esc(voucher.status === "voided" ? voucher.voidReason || "—" : voucher.createdByName || "—")}</td>
       <td>${esc(voucher.description || "—")}</td>
     </tr>`).join("");
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الدفعات</title>${pdfFontLink}<style>${pdfCss}body{background:#fff;color:#111827}.sheet{max-width:1100px;margin:0 auto;padding:28px}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:18px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:20px;font-weight:900}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#ecfdf5;color:#065f46}th,td{padding:8px;border:1px solid #dbe4e8;text-align:right}@media print{.sheet{padding:0}button{display:none}}</style></head><body><main class="sheet"><div class="head"><div><h1>كشف سندات القبض والصرف</h1><p>الفترة: ${esc(summary.from)} إلى ${esc(summary.to)}</p></div><strong>التاريخ: ${esc(new Date().toLocaleDateString("ar-EG"))}</strong></div><section class="summary"><div class="box"><div class="label">إجمالي المقبوضات</div><div class="value">${egp(summary.receipts)} ج.م</div></div><div class="box"><div class="label">إجمالي المدفوعات</div><div class="value">${egp(summary.payments)} ج.م</div></div><div class="box"><div class="label">صافي الرصيد</div><div class="value">${egp(summary.balance)} ج.م</div></div></section><table><thead><tr><th>م</th><th>رقم السند</th><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>الفاتورة</th><th>المبلغ</th><th>طريقة الدفع</th><th>البيان</th></tr></thead><tbody>${rows}</tbody></table></main><script>window.onload=()=>window.print()</script></body></html>`;
+  const brand = summary.logoUrl ? `<img src="${esc(summary.logoUrl)}" style="height:48px;max-width:140px;object-fit:contain" />` : "";
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الدفعات</title>${pdfFontLink}<style>${pdfCss}body{background:#fff;color:#111827}.sheet{max-width:1350px;margin:0 auto;padding:28px}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:18px}.brand{display:flex;align-items:center;gap:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:20px;font-weight:900}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#ecfdf5;color:#065f46}th,td{padding:7px;border:1px solid #dbe4e8;text-align:right}@media print{.sheet{padding:0}button{display:none}}</style></head><body><main class="sheet"><div class="head"><div class="brand">${brand}<div><h1>${esc(summary.shopName || "كشف سندات القبض والصرف")}</h1><p>كشف سندات القبض والصرف — الفترة: ${esc(summary.from)} إلى ${esc(summary.to)}</p></div></div><strong>التاريخ: ${esc(new Date().toLocaleDateString("ar-EG"))}</strong></div><section class="summary"><div class="box"><div class="label">إجمالي المقبوضات</div><div class="value">${egp(summary.receipts)} ج.م</div></div><div class="box"><div class="label">إجمالي المدفوعات</div><div class="value">${egp(summary.payments)} ج.م</div></div><div class="box"><div class="label">صافي الرصيد</div><div class="value">${egp(summary.balance)} ج.م</div></div></section><table><thead><tr><th>م</th><th>رقم السند</th><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>الفاتورة</th><th>المبلغ</th><th>طريقة الدفع</th><th>الخزينة</th><th>الحالة</th><th>الملغي/المنشئ</th><th>البيان</th></tr></thead><tbody>${rows}</tbody></table></main><script>window.onload=()=>window.print()</script></body></html>`;
   const popup = window.open("", "_blank", "width=1100,height=800");
   if (!popup) return;
   popup.document.write(html);
@@ -254,6 +263,22 @@ export function printPaymentVoucherA4(data: PaymentVoucherPrintData) {
       <div class="info-cell">
         <label>تصنيف الجهة:</label>
         <span>${esc(data.categoryLabel || "حساب تجاري")}</span>
+      </div>
+      <div class="info-cell">
+        <label>الخزينة / الحساب:</label>
+        <span>${esc(data.accountName || "الخزينة الرئيسية")}</span>
+      </div>
+      <div class="info-cell">
+        <label>الفاتورة المرتبطة:</label>
+        <span>${esc(data.invoiceNumber ? `#${data.invoiceNumber}` : "سند مستقل")}</span>
+      </div>
+      <div class="info-cell">
+        <label>الحالة:</label>
+        <span>${esc(data.status === "voided" ? `ملغى — ${data.voidReason || "بدون سبب"}` : "فعال")}</span>
+      </div>
+      <div class="info-cell">
+        <label>أنشأه:</label>
+        <span>${esc(data.createdByName || "غير محدد")}</span>
       </div>
     </div>
 
@@ -528,6 +553,7 @@ export function exportPaymentsToExcel(
       "الحالة": v.status === "voided" ? "ملغى" : "فعال",
       "الخزينة": v.accountName || v.accountId || "الخزينة الرئيسية",
       "الفاتورة": v.invoiceNumber ? `#${v.invoiceNumber}` : "مستقل",
+      "سبب الإلغاء / المنشئ": v.status === "voided" ? v.voidReason || "-" : v.createdByName || "-",
     };
   });
 

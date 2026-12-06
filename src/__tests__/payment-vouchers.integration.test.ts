@@ -62,5 +62,9 @@ describe.skipIf(!ready)("payment vouchers and treasury integrity", () => {
     const voucher = await client.from("payment_vouchers").select("status").eq("id", voucherId).single();
     if (voucher.error) throw voucher.error;
     expect(voucher.data.status).toBe("voided");
+
+    const audit = await client.from("audit_events").select("operation,record_type,before_data,after_data").eq("record_id", voucherId).order("created_at", { ascending: false });
+    if (audit.error) throw audit.error;
+    expect(audit.data?.some((event) => event.record_type === "payment_vouchers" && event.operation === "update")).toBe(true);
   });
 });

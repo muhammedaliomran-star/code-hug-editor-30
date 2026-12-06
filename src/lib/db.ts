@@ -339,6 +339,8 @@ async function fetchAllInner() {
       paymentMethod: r.payment_method, description: r.description,
       voucherDate: r.voucher_date, createdAt: r.created_at, partyName: r.party_name, partyPhone: r.party_phone,
       paymentId: (r as any).payment_id ?? null,
+      createdBy: (r as any).created_by ?? null,
+      createdByName: (r as any).created_by_name ?? null,
       voucherNumber: r.voucher_number == null ? null : Number(r.voucher_number),
       accountId: r.account_id ?? null,
       status: (r.status ?? "active") as "active" | "voided",
@@ -1057,7 +1059,7 @@ export const db = {
     if (filters.paymentStatus === "unpaid") query = query.lte("paid", 0).neq("status", "paid");
     if (filters.paymentStatus === "overdue") query = query.neq("status", "paid").lt("first_due_date", new Date().toISOString().slice(0, 10));
 
-    const search = filters.search?.trim().replace(/[,%()]/g, " ");
+    const search = filters.search?.trim().replace(/^#/, "").replace(/[,%()]/g, " ");
     if (search) {
       const customerSearch: any = supabase
         .from("customers")
@@ -1134,17 +1136,31 @@ export const db = {
 
     const search = filters.search?.trim().replace(/[,%()]/g, " ");
     if (search) {
-      const [customersResult, suppliersResult] = await Promise.all([
+      const [customersResult, suppliersResult, invoicesResult] = await Promise.all([
         supabase.from("customers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
         supabase.from("suppliers").select("id").or(`name.ilike.%${search}%,phone.ilike.%${search}%`).limit(200),
+        supabase.from("invoices").select("id").eq("invoice_number", search).limit(200),
       ]);
       if (customersResult.error) throw customersResult.error;
       if (suppliersResult.error) throw suppliersResult.error;
+      if (invoicesResult.error) throw invoicesResult.error;
       const customerIds = ((customersResult.data ?? []) as Array<{ id: string }>).map((row) => row.id);
       const supplierIds = ((suppliersResult.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+      const invoiceIds = ((invoicesResult.data ?? []) as Array<{ id: string }>).map((row) => row.id);
       const parts = [`description.ilike.%${search}%`];
       if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
       if (supplierIds.length) parts.push(`supplier_id.in.(${supplierIds.join(",")})`);
+      if (invoiceIds.length) {
+        const { data: linkedPayments, error: linkedPaymentsError } = await supabase
+          .from("payments")
+          .select("id")
+          .in("invoice_id", invoiceIds)
+          .limit(500);
+        if (linkedPaymentsError) throw linkedPaymentsError;
+        const paymentIds = (linkedPayments ?? []).map((row: any) => row.id);
+        if (paymentIds.length) parts.push(`payment_id.in.(${paymentIds.join(",")})`);
+      }
+      if (/^\d+$/.test(search)) parts.push(`voucher_number.eq.${Number(search)}`);
       query = query.or(parts.join(","));
     }
 
@@ -1178,6 +1194,8 @@ export const db = {
       voucherDate: row.voucher_date,
       createdAt: row.created_at,
       paymentId: row.payment_id ?? null,
+      createdBy: row.created_by ?? null,
+      createdByName: row.created_by_name ?? null,
       invoiceNumber: row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
       voucherNumber: row.voucher_number == null ? null : Number(row.voucher_number),
       accountId: row.account_id ?? null,
@@ -1186,6 +1204,18 @@ export const db = {
       voidReason: row.void_reason ?? null,
     })) as PaymentVoucher[];
     return { rows, total: count ?? rows.length };
+  },
+  async listAllPaymentVouchers(
+    filters: { search?: string; type?: "all" | "receipt" | "payment"; paymentMethod?: string; accountId?: string; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},
+  ): Promise<PaymentVoucher[]> {
+    const pageSize = 500;
+    const rows: PaymentVoucher[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = await db.listPaymentVouchersPage(page, pageSize, filters);
+      rows.push(...result.rows);
+      if (result.rows.length < pageSize || rows.length >= result.total) break;
+    }
+    return rows;
   },
   async listTreasuryAccounts(): Promise<Array<{ id: string; name: string; type: string; initialBalance: number; active: boolean; createdAt: string }>> {
     const { data, error } = await (supabase.from as any)("treasury_accounts")

@@ -15,6 +15,25 @@ as $$
   end
 $$;
 
+alter table public.payment_vouchers
+  add column if not exists created_by uuid references auth.users(id) on delete set null,
+  add column if not exists created_by_name text;
+
+update public.payment_vouchers
+set created_by = user_id
+where created_by is null;
+
+update public.payment_vouchers v
+set created_by_name = nullif(p.display_name, '')
+from public.profiles p
+where v.created_by = p.id
+  and v.created_by_name is null;
+
+drop trigger if exists audit_payment_vouchers on public.payment_vouchers;
+create trigger audit_payment_vouchers
+after insert or update or delete on public.payment_vouchers
+for each row execute function public.audit_row_change();
+
 update public.payments
 set payment_method = public.normalize_payment_method(payment_method)
 where payment_method is not null;
@@ -111,12 +130,21 @@ as $$
 declare
   v_existing public.payment_vouchers;
   v_row public.payment_vouchers;
+  v_account text := coalesce(nullif(trim(p_account_id), ''), 'acc-cash-main');
 begin
   if auth.uid() is null then raise exception 'Not authenticated'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'مبلغ السند يجب أن يكون أكبر من صفر'; end if;
   if p_type not in ('receipt', 'payment') then raise exception 'نوع السند غير صحيح'; end if;
   if p_customer_id is null and p_supplier_id is null then raise exception 'يجب اختيار جهة السند'; end if;
   if p_customer_id is not null and p_supplier_id is not null then raise exception 'لا يمكن ربط السند بعميل ومورد معًا'; end if;
+  if v_account <> 'acc-cash-main' and not exists (
+    select 1 from public.treasury_accounts a
+    where a.user_id = auth.uid()
+      and a.active
+      and (a.local_key = v_account or a.id::text = v_account)
+  ) then
+    raise exception 'الخزينة أو الحساب غير موجود أو غير فعال';
+  end if;
 
   select * into v_existing from public.payment_vouchers where id = p_voucher_id and user_id = auth.uid();
   if found then
@@ -125,12 +153,15 @@ begin
 
   insert into public.payment_vouchers(
     id, user_id, customer_id, supplier_id, payment_id, amount, type,
-    payment_method, account_id, description, voucher_date, status
+    payment_method, account_id, description, voucher_date, status,
+    created_by, created_by_name
   ) values (
     p_voucher_id, auth.uid(), p_customer_id, p_supplier_id, p_payment_id,
     p_amount, p_type, public.normalize_payment_method(p_payment_method),
-    coalesce(nullif(trim(p_account_id), ''), 'acc-cash-main'),
-    nullif(trim(p_description), ''), coalesce(p_voucher_date, current_date), 'active'
+    v_account,
+    nullif(trim(p_description), ''), coalesce(p_voucher_date, current_date), 'active',
+    auth.uid(),
+    coalesce(auth.jwt()->'user_metadata'->>'full_name', auth.jwt()->'user_metadata'->>'name', auth.email())
   ) returning * into v_row;
 
   -- A voucher linked to an invoice payment is a receipt document only.
@@ -157,13 +188,23 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare v_row public.payment_vouchers;
+declare
+  v_row public.payment_vouchers;
+  v_account text := coalesce(nullif(trim(p_account_id), ''), 'acc-cash-main');
 begin
   if auth.uid() is null then raise exception 'Not authenticated'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'مبلغ السند يجب أن يكون أكبر من صفر'; end if;
   if p_type not in ('receipt', 'payment') then raise exception 'نوع السند غير صحيح'; end if;
   if p_customer_id is null and p_supplier_id is null then raise exception 'يجب اختيار جهة السند'; end if;
   if p_customer_id is not null and p_supplier_id is not null then raise exception 'لا يمكن ربط السند بعميل ومورد معًا'; end if;
+  if v_account <> 'acc-cash-main' and not exists (
+    select 1 from public.treasury_accounts a
+    where a.user_id = auth.uid()
+      and a.active
+      and (a.local_key = v_account or a.id::text = v_account)
+  ) then
+    raise exception 'الخزينة أو الحساب غير موجود أو غير فعال';
+  end if;
 
   update public.payment_vouchers set
     customer_id = p_customer_id,
@@ -171,7 +212,7 @@ begin
     amount = p_amount,
     type = p_type,
     payment_method = public.normalize_payment_method(p_payment_method),
-    account_id = coalesce(nullif(trim(p_account_id), ''), 'acc-cash-main'),
+    account_id = v_account,
     description = nullif(trim(p_description), ''),
     voucher_date = coalesce(p_voucher_date, voucher_date)
   where id = p_voucher_id and user_id = auth.uid() and status = 'active'

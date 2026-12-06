@@ -14,6 +14,7 @@ export interface OfflineQueueItem {
   payload: unknown;
   createdAt: string;
   retries: number;
+  lastError?: string;
   /** Conflict target for upsert (e.g. "user_id,category"). */
   onConflict?: string;
 }
@@ -100,6 +101,20 @@ export function dequeueOffline(id: string): void {
   writeQueue(readQueue().filter((item) => item.id !== id));
 }
 
+export async function retryOfflineQueueItem(id: string): Promise<void> {
+  const item = readQueue().find((entry) => entry.id === id);
+  if (!item) throw new Error("العملية غير موجودة في الطابور");
+  try {
+    await applyQueuedItem(item);
+    dequeueOffline(id);
+  } catch (error) {
+    writeQueue(readQueue().map((entry) => entry.id === id
+      ? { ...entry, retries: entry.retries + 1, lastError: error instanceof Error ? error.message : String(error) }
+      : entry));
+    throw error;
+  }
+}
+
 /**
  * Retry all queued items using a provided sync function.
  * @param syncFn - async function that receives (item) and throws on failure
@@ -115,12 +130,19 @@ export async function syncOfflineQueue(
   const remaining: OfflineQueueItem[] = [];
 
   for (const item of queue) {
-    if (item.retries >= MAX_RETRIES) continue; // drop permanently failed
+    if (item.retries >= MAX_RETRIES) {
+      remaining.push(item);
+      continue;
+    }
     try {
       await syncFn(item);
       synced++;
-    } catch {
-      remaining.push({ ...item, retries: item.retries + 1 });
+    } catch (error) {
+      remaining.push({
+        ...item,
+        retries: item.retries + 1,
+        lastError: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
