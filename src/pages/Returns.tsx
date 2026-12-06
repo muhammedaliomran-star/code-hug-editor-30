@@ -19,7 +19,7 @@ import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -60,6 +60,11 @@ function ReturnsPage() {
   const [items, setItems] = useState<Array<{ id: string; name: string; unitPrice: number; quantity: number; maxQuantity: number }>>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [returnRows, setReturnRows] = useState<Array<any>>([]);
+  const [returnTotal, setReturnTotal] = useState(0);
+  const [returnPage, setReturnPage] = useState(1);
+  const [returnsLoading, setReturnsLoading] = useState(false);
+  const RETURN_PAGE_SIZE = 20;
 
   const selectedSource = returnType === "sale"
     ? data.invoices.find((invoice) => invoice.id === sourceId)
@@ -84,6 +89,22 @@ function ReturnsPage() {
 
   // Keep every hook above unconditional. Returning the loading state before
   // useMemo caused React error #310 when the initial fetch completed.
+  useEffect(() => {
+    let cancelled = false;
+    setReturnsLoading(true);
+    db.listReturnsPage(returnPage, RETURN_PAGE_SIZE, { search: searchQuery })
+      .then((result) => {
+        if (cancelled) return;
+        setReturnRows(result.rows);
+        setReturnTotal(result.total);
+      })
+      .catch((error) => {
+        if (!cancelled) toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل المرتجعات");
+      })
+      .finally(() => { if (!cancelled) setReturnsLoading(false); });
+    return () => { cancelled = true; };
+  }, [returnPage, searchQuery]);
+
   if (data.loading) return <PageLoadingSkeleton type="table" />;
 
   const total = items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
@@ -128,15 +149,8 @@ function ReturnsPage() {
   };
 
   const activeReturns = data.returns.filter((r) => r.status !== "voided");
-  const filteredReturns = data.returns.filter(r => {
-    const term = searchQuery.toLowerCase();
-    return (
-      r.invoiceId?.toLowerCase().includes(term) ||
-      r.purchaseId?.toLowerCase().includes(term) ||
-      r.reason?.toLowerCase().includes(term) ||
-      (r.type === 'sale' ? 'مرتجع بيع' : 'مرتجع مورد').includes(term)
-    );
-  });
+  const filteredReturns = returnRows;
+  const returnPageCount = Math.max(1, Math.ceil(returnTotal / RETURN_PAGE_SIZE));
 
   return (
     <>
@@ -289,11 +303,11 @@ function ReturnsPage() {
                   placeholder="بحث في المرتجعات (رقم الفاتورة، السبب...)" 
                   className="pr-10 h-11 glass border-none"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); setReturnPage(1); }}
                 />
               </div>
               <Badge variant="secondary" className="px-4 py-2 rounded-xl font-black text-xs tracking-[0.12em] uppercase bg-muted/50 hidden md:flex shrink-0">
-                {filteredReturns.length} عملية مؤرشفة
+                {returnTotal} عملية
               </Badge>
             </div>
             <h3 className="text-sm font-black flex items-center gap-3 text-right order-1 lg:order-2 w-full lg:w-auto justify-end uppercase tracking-tighter">
@@ -307,7 +321,9 @@ function ReturnsPage() {
 
         <Reveal delay={100}>
           <div className="flex flex-col gap-3">
-            {filteredReturns.length === 0 ? (
+            {returnsLoading ? (
+              <div className="rounded-2xl border border-foreground/10 bg-card/70 px-6 py-10 text-center text-sm text-muted-foreground">جاري تحميل سجل المرتجعات...</div>
+            ) : filteredReturns.length === 0 ? (
               <div className="rounded-2xl border border-foreground/10 bg-card/70">
                 <div className=" px-6 py-10">
                   <EmptyState
@@ -413,6 +429,15 @@ function ReturnsPage() {
               ))
             )}
           </div>
+          {returnTotal > 0 && (
+            <div className="flex items-center justify-between rounded-2xl border border-foreground/10 bg-card/50 px-4 py-3 text-sm">
+              <span className="text-muted-foreground">صفحة {returnPage} من {returnPageCount}</span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={returnPage <= 1} onClick={() => setReturnPage((page) => page - 1)}>السابق</Button>
+                <Button variant="outline" size="sm" disabled={returnPage >= returnPageCount} onClick={() => setReturnPage((page) => page + 1)}>التالي</Button>
+              </div>
+            </div>
+          )}
         </Reveal>
 
       </div>

@@ -1118,6 +1118,59 @@ export const db = {
     } as Invoice));
     return { rows, total: count ?? rows.length };
   },
+  async listReturnsPage(
+    page: number,
+    pageSize: number,
+    filters: { search?: string; type?: "all" | "sale" | "supplier"; status?: "all" | "active" | "voided"; dateFrom?: string; dateTo?: string } = {},
+  ): Promise<{ rows: Array<ReturnRecord & { items: ReturnItem[] }>; total: number }> {
+    const from = Math.max(0, page - 1) * pageSize;
+    const to = from + pageSize - 1;
+    let query: any = supabase
+      .from("return_records")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false });
+    if (filters.type && filters.type !== "all") query = query.eq("type", filters.type);
+    if (filters.status && filters.status !== "all") query = query.eq("status", filters.status);
+    if (filters.dateFrom) query = query.gte("created_at", `${filters.dateFrom}T00:00:00`);
+    if (filters.dateTo) query = query.lt("created_at", `${filters.dateTo}T23:59:59.999`);
+    const search = filters.search?.trim().replace(/[,%()]/g, " ");
+    if (search) {
+      const { data: matchingIds, error: searchError } = await (supabase.rpc as any)("search_return_ids", { p_search: search });
+      if (searchError) throw searchError;
+      const ids = ((matchingIds ?? []) as Array<{ id: string }>).map((row) => row.id);
+      if (!ids.length) return { rows: [], total: 0 };
+      query = query.in("id", ids);
+    }
+    const { data, count, error } = await query.range(from, to);
+    if (error) throw error;
+    const rawRows = (data ?? []) as Array<any>;
+    const ids = rawRows.map((row) => row.id);
+    const { data: itemRows, error: itemError } = ids.length
+      ? await supabase.from("return_items").select("*").in("return_id", ids)
+      : { data: [], error: null };
+    if (itemError) throw itemError;
+    const itemsByReturn = new Map<string, ReturnItem[]>();
+    for (const row of (itemRows ?? []) as Array<any>) {
+      const list = itemsByReturn.get(row.return_id) ?? [];
+      list.push({ id: row.id, returnId: row.return_id, name: row.name, unitPrice: Number(row.unit_price ?? 0) / 100, quantity: Number(row.quantity ?? 0), createdAt: row.created_at });
+      itemsByReturn.set(row.return_id, list);
+    }
+    const rows = rawRows.map((row) => ({
+      id: row.id,
+      invoiceId: row.invoice_id ?? null,
+      purchaseId: row.purchase_id ?? null,
+      type: row.type as "sale" | "supplier",
+      totalAmount: Number(row.total_amount ?? 0) / 100,
+      reason: row.reason ?? null,
+      notes: row.notes ?? null,
+      createdAt: row.created_at,
+      status: (row.status ?? "active") as "active" | "voided",
+      voidedAt: row.voided_at ?? null,
+      voidReason: row.void_reason ?? null,
+      items: itemsByReturn.get(row.id) ?? [],
+    }));
+    return { rows, total: count ?? rows.length };
+  },
   async listPaymentVouchersPage(
     page: number,
     pageSize: number,

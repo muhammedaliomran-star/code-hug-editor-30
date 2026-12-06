@@ -28,6 +28,26 @@ $$;
 create index if not exists return_records_user_status_created_idx
   on public.return_records(user_id, status, created_at desc);
 
+create or replace function public.search_return_ids(p_search text)
+returns table(id uuid)
+language sql
+security invoker
+set search_path = public
+as $$
+  select rr.id
+  from public.return_records rr
+  where rr.user_id = auth.uid()
+    and (
+      rr.id::text ilike '%' || trim(p_search) || '%'
+      or coalesce(rr.invoice_id::text, '') ilike '%' || trim(p_search) || '%'
+      or coalesce(rr.purchase_id::text, '') ilike '%' || trim(p_search) || '%'
+      or coalesce(rr.reason, '') ilike '%' || trim(p_search) || '%'
+    );
+$$;
+
+revoke all on function public.search_return_ids(text) from public, anon;
+grant execute on function public.search_return_ids(text) to authenticated;
+
 -- Voided supplier returns no longer reduce the effective purchase totals.
 create or replace function public.assert_purchase_totals(p_purchase_id uuid)
 returns void
