@@ -710,6 +710,23 @@ export const db = {
     };
   },
 
+  async searchCustomersForPaperLedger(query: string, limit = 12, offset = 0): Promise<Customer[]> {
+    const { data, error } = await (supabase.rpc as any)("search_customers_for_paper_ledger", {
+      p_query: query.trim(),
+      p_limit: limit,
+      p_offset: offset,
+    });
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((row) => ({
+      id: row.id,
+      name: row.name ?? "",
+      phone: row.phone ?? "",
+      customerCode: Number(row.customer_code ?? 0) || undefined,
+      frozen: Boolean(row.frozen),
+      status: row.status ?? "neutral",
+    } as Customer));
+  },
+
   async ensureCustomerLegacyInstallmentSchedule(customerId: string, monthlyInstallment: number): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("ensure_customer_legacy_installment_schedule", {
       p_customer_id: customerId,

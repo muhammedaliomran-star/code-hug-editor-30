@@ -8,20 +8,22 @@ import { Badge } from "@/components/ui/badge";
 import { DatePickerField } from "@/components/DatePickerField";
 import { useDB, db, fmt, type Customer } from "@/lib/store";
 import { getCustomerCode } from "@/lib/customer-utils";
-import { isoToDDMMYYYY } from "@/lib/date-utils";
+import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
 import { ArrowRight, BookOpen, Check, FileDown, FileSpreadsheet, Printer, Search, UserRound, WalletCards } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = cairoToday;
 type LedgerPeriod = "6" | "12" | "year" | "all";
 
 export default function PaperLedgerPage() {
   const data = useDB();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+  const [customerResults, setCustomerResults] = useState<Customer[]>([]);
+  const searchSequence = useRef(0);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("customerId");
@@ -38,12 +40,27 @@ export default function PaperLedgerPage() {
   const [period, setPeriod] = useState<LedgerPeriod>("12");
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
 
-  const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId) ?? null;
-  const filteredCustomers = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return data.customers.slice(0, 8);
-    return data.customers.filter((customer) => [customer.name, customer.phone, getCustomerCode(customer)].some((value) => String(value ?? "").toLowerCase().includes(needle))).slice(0, 12);
-  }, [data.customers, query]);
+  const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
+    ?? customerResults.find((customer) => customer.id === selectedCustomerId)
+    ?? null;
+
+  useEffect(() => {
+    const requestId = ++searchSequence.current;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await db.searchCustomersForPaperLedger(query, 12, 0);
+        if (requestId === searchSequence.current) setCustomerResults(result);
+      } catch (error) {
+        if (requestId === searchSequence.current) {
+          setCustomerResults([]);
+          console.error("[paper-ledger] customer search failed", error);
+        }
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const filteredCustomers = customerResults;
 
   const loadRecords = async (customer: Customer | null) => {
     if (!customer) { setRecords([]); setLegacyInstallments([]); return; }
