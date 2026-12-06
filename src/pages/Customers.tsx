@@ -134,12 +134,12 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "settled", label: "الخالصون" },
 ];
 
-const BASIC_FILTERS: FilterTab[] = ["all", "dueToday", "overdue", "settled"];
+const BASIC_FILTERS: FilterTab[] = ["all", "active", "dueToday", "overdue", "settled"];
 
 function CustomersPage() {
   const data = useDB();
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<FilterTab>("all");
+  const [filter, setFilter] = useState<FilterTab>("active");
   const [dueDayFilter, setDueDayFilter] = useState<string>("all");
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
@@ -241,10 +241,10 @@ function CustomersPage() {
     });
   }, [enriched, q, filter, dueDayFilter, sortKey, sortDir]);
 
-  const hasActiveFilters = q.trim().length > 0 || filter !== "all" || dueDayFilter !== "all";
+  const hasActiveFilters = q.trim().length > 0 || filter !== "active" || dueDayFilter !== "all";
   const clearFilters = () => {
     setQ("");
-    setFilter("all");
+    setFilter("active");
     setDueDayFilter("all");
   };
 
