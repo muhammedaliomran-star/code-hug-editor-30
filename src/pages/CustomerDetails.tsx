@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePickerField } from "@/components/DatePickerField";
-import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MetricCard } from "@/components/MetricCard";
@@ -25,7 +24,7 @@ import { StarRating } from "@/components/StarRating";
 import { usePrivacy } from "@/lib/privacy";
 import { useLocation, useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, Banknote, CalendarDays, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, X } from "lucide-react";
+import { ArrowRight, Banknote, CalendarDays, ChevronLeft, ChevronRight, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { format, parseISO } from "date-fns";
@@ -220,7 +219,9 @@ function CustomerDetailsLoading() {
 function MonthPickerField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const selected = value ? parseISO(`${value}-01`) : undefined;
-  return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><Button type="button" variant="outline" disabled={disabled} className="group h-10 w-full justify-between rounded-xl border-border/60 bg-background/70 px-3 text-right font-medium"><span className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary/80" /><span dir="ltr" className="text-xs">{selected ? format(selected, "MMMM yyyy", { locale: ar }) : "اختر الشهر"}</span></span><span className="text-[10px] font-bold text-muted-foreground">فتح</span></Button></PopoverTrigger><PopoverContent dir="rtl" align="start" className="w-auto rounded-2xl border-border/70 bg-card/95 p-2 shadow-[0_24px_70px_-28px_hsl(0_0%_0%/0.8)]"><Calendar mode="single" selected={selected} onSelect={(date) => { if (date) { onChange(format(date, "yyyy-MM")); setOpen(false); } }} locale={ar} captionLayout="dropdown" fromYear={new Date().getFullYear() - 20} toYear={new Date().getFullYear() + 5} initialFocus /></PopoverContent></Popover>;
+  const [year, setYear] = useState(selected?.getFullYear() ?? new Date().getFullYear());
+  const months = Array.from({ length: 12 }, (_, month) => ({ month, label: format(new Date(year, month, 1), "MMMM", { locale: ar }) }));
+  return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><Button type="button" variant="outline" disabled={disabled} className="group h-10 w-full justify-between rounded-xl border-border/60 bg-background/70 px-3 text-right font-medium"><span className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary/80" /><span dir="ltr" className="text-xs">{selected ? format(selected, "MMMM yyyy", { locale: ar }) : "اختر الشهر"}</span></span><span className="text-[10px] font-bold text-muted-foreground">فتح</span></Button></PopoverTrigger><PopoverContent dir="rtl" align="start" className="w-[280px] rounded-2xl border-border/70 bg-card/95 p-3 shadow-[0_24px_70px_-28px_hsl(0_0%_0%/0.8)]"><div className="mb-3 flex items-center justify-between rounded-xl bg-foreground/[0.04] p-1"><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setYear((current) => current - 1)} aria-label="السنة السابقة"><ChevronRight className="h-4 w-4" /></Button><span className="text-sm font-black tabular-nums">{year}</span><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setYear((current) => current + 1)} aria-label="السنة التالية"><ChevronLeft className="h-4 w-4" /></Button></div><div className="grid grid-cols-3 gap-2">{months.map(({ month, label }) => { const monthValue = `${year}-${String(month + 1).padStart(2, "0")}`; const active = value === monthValue; return <button key={monthValue} type="button" onClick={() => { onChange(monthValue); setOpen(false); }} className={`rounded-xl px-2 py-3 text-xs font-bold transition-colors ${active ? "bg-primary text-primary-foreground shadow-sm" : "bg-foreground/[0.04] text-foreground hover:bg-primary/10 hover:text-primary"}`}>{label}</button>; })}</div></PopoverContent></Popover>;
 }
 
 function LegacyInstallmentTable({ rows, onPay }: { rows: any[]; onPay: (row: any) => void }) {
