@@ -1512,7 +1512,7 @@ export const db = {
       afterData: row.after_data ?? null,
       reason: row.reason ?? null,
       actorUserId: row.actor_user_id ?? null,
-      actorName: profileMap.get(row.actor_user_id) || row.actor_name || null,
+      actorName: profileMap.get(row.actor_user_id) || row.actor_name || (row.actor_user_id ? "مستخدم بدون اسم" : "النظام"),
       invoiceNumber: invoiceMap.get(row.after_data?.invoice_id ?? row.before_data?.invoice_id) ?? null,
       createdAt: row.created_at,
     }));

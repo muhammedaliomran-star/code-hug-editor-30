@@ -759,7 +759,7 @@ export default function PaymentsPage() {
               <SelectTrigger className="h-10 rounded-xl bg-background text-xs font-bold"><SelectValue placeholder="المستخدم" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">كل المستخدمين</SelectItem>
-                {Array.from(new Map(auditEvents.filter((event) => event.actorUserId).map((event) => [event.actorUserId, event.actorName || `${event.actorUserId?.slice(0, 8)}...`])).entries()).map(([id, name]) => (
+                {Array.from(new Map(auditEvents.filter((event) => event.actorUserId).map((event) => [event.actorUserId, event.actorName || "مستخدم بدون اسم"])).entries()).map(([id, name]) => (
                   <SelectItem key={id} value={id!}>{name}</SelectItem>
                 ))}
               </SelectContent>
@@ -829,7 +829,7 @@ export default function PaymentsPage() {
                       <span className="text-xs text-muted-foreground">{format(new Date(event.createdAt), "dd/MM/yyyy hh:mm:ss a", { locale: ar })}</span>
                     </div>
                     <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                      <span>المستخدم: {event.actorName || (event.actorUserId ? `${event.actorUserId.slice(0, 8)}...` : "النظام")}</span>
+                      <span>المستخدم: {event.actorName || (event.actorUserId ? "مستخدم بدون اسم" : "النظام")}</span>
                       <span>السبب: {event.reason || "—"}</span>
                       <span>الحالة: {String(after.status ?? before.status ?? "—")}</span>
                       <span>المبلغ: {displayAmount}</span>
