@@ -662,7 +662,7 @@ export const db = {
         id: c.id, customerCode: Number(c.customer_code ?? 0) || undefined, name: c.name, phone: c.phone ?? "",
         rating: Number(c.rating ?? 0), status: c.status ?? "neutral", customerType: c.customer_type ?? "installment",
         notes: c.notes ?? null, frozen: Boolean(c.frozen), address: c.address ?? null, joiningDate: c.joining_date,
-        creditLimit: Number(c.credit_limit ?? 0), dueDay: Number(c.due_day ?? 1), openingBalance: Number(c.opening_balance ?? 0),
+        creditLimit: Number(c.credit_limit ?? 0) / 100, dueDay: Number(c.due_day ?? 1), openingBalance: Number(c.opening_balance ?? 0) / 100,
         nationalId: c.national_id ?? undefined, paperLedgerNumber: c.paper_ledger_number ?? undefined,
         createdAt: c.created_at,
       },
