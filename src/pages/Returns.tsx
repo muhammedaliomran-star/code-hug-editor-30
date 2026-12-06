@@ -294,7 +294,7 @@ function ReturnsPage() {
                 <div className="space-y-4 p-4 text-right sm:p-5" dir="rtl">
                   <section className="space-y-2.5">
                     <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
-                      <h3 className="text-sm font-black">بيانات المرتجع</h3>
+                      <h3 className="select-none text-sm font-black">بيانات المرتجع</h3>
                       <div className="flex items-center gap-2 text-[11px] font-bold" aria-label="خطوات تسجيل المرتجع">
                         <span className={cn("rounded-full px-2 py-1", "bg-foreground text-background")}>1 البيانات</span>
                         <span className="text-muted-foreground">2 الأصناف</span>
@@ -365,11 +365,11 @@ function ReturnsPage() {
                       <Input value={reason} onChange={(event) => { setReason(event.target.value); setReasonTouched(true); }} placeholder="مثال: تلف في المنتج أو خطأ في المقاس..." className={cn("h-12 text-right font-bold", reasonTouched && !reason.trim() && "border-danger focus-visible:ring-danger")} aria-invalid={reasonTouched && !reason.trim()} />
                       {reasonTouched && !reason.trim() && <p className="text-xs font-bold text-danger">سبب المرتجع مطلوب</p>}
                     </div>
-                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/15 p-3 text-xs font-bold">
-                      <div><span className="text-muted-foreground">نوع العملية</span><div>{returnType === "sale" ? "مرتجع بيع" : "مرتجع مورد"}</div></div>
-                      <div><span className="text-muted-foreground">تأثير الخزينة</span><div>{isReady ? (returnType === "sale" ? "رد مبلغ للعميل" : "استرداد من المورد") : "سيظهر بعد اختيار الأصناف"}</div></div>
-                      <div><span className="text-muted-foreground">تأثير المخزون</span><div>{returnType === "sale" ? "إضافة للمخزون" : "خصم من المخزون"}</div></div>
-                      <div><span className="text-muted-foreground">الإجمالي</span><div className={cn("font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)}>{fmt(total)} ج.م</div></div>
+                    <div className="select-none overflow-hidden rounded-xl border border-[var(--hairline)] bg-muted/10 text-xs font-bold" role="table" aria-label="ملخص المرتجع">
+                      <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">نوع العملية</span><span role="cell">{returnType === "sale" ? "مرتجع بيع" : "مرتجع مورد"}</span></div>
+                      <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">تأثير المخزون</span><span role="cell">{returnType === "sale" ? "إضافة للمخزون" : "خصم من المخزون"}</span></div>
+                      <div className="flex items-center justify-between gap-4 border-b border-[var(--hairline)] px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">تأثير الخزينة</span><span role="cell">{isReady && refundPaymentMethod !== "none" ? (returnType === "sale" ? "رد مبلغ للعميل" : "استرداد من المورد") : "بدون رد مالي"}</span></div>
+                      <div className="flex items-center justify-between gap-4 px-3 py-2.5" role="row"><span className="text-muted-foreground" role="cell">الإجمالي</span><span className={cn("font-black", returnType === "sale" ? "text-danger" : "text-warning", blurCls)} role="cell">{fmt(total)} ج.م</span></div>
                     </div>
                     <div className="grid gap-3 border-t border-[var(--hairline)] pt-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
@@ -384,20 +384,23 @@ function ReturnsPage() {
                           </SelectContent>
                         </Select>
                       </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-xs font-black">الخزينة / الحساب</Label>
-                        <Select value={refundAccountId} onValueChange={setRefundAccountId}>
-                          <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue placeholder="اختر الخزينة" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="acc-cash-main">الخزينة الرئيسية</SelectItem>
-                            {treasuryAccounts.filter((account) => account.id !== "acc-cash-main").map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label className="text-xs font-black">رقم مرجع العملية <span className="font-normal text-muted-foreground">(اختياري)</span></Label>
-                        <Input value={refundReferenceNumber} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
-                      </div>
+                      {refundPaymentMethod !== "none" && <>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-black">الخزينة / الحساب</Label>
+                          <Select value={refundAccountId} onValueChange={setRefundAccountId}>
+                            <SelectTrigger className="h-10 text-right text-sm font-bold"><SelectValue placeholder="اختر الخزينة" /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="acc-cash-main">الخزينة الرئيسية</SelectItem>
+                              {treasuryAccounts.filter((account) => account.id !== "acc-cash-main").map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5 sm:col-span-2">
+                          <Label className="text-xs font-black">رقم مرجع العملية <span className="font-normal text-muted-foreground">(اختياري)</span></Label>
+                          <Input value={refundReferenceNumber} onChange={(event) => setRefundReferenceNumber(event.target.value)} placeholder="مثال: رقم التحويل أو الإيصال" className="h-10 text-right text-sm font-bold" />
+                        </div>
+                      </>}
+                      {refundPaymentMethod === "none" && <p className="text-xs font-bold text-muted-foreground sm:col-span-2">لن يتم إنشاء حركة خزينة أو تسجيل رقم مرجع لهذه العملية.</p>}
                     </div>
                   </section>
                 </div>
