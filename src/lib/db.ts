@@ -690,6 +690,26 @@ export const db = {
     };
   },
 
+  async getCustomerPaperLedger(customerId: string): Promise<{ customer: any; legacyInstallments: any[]; paperPayments: any[] }> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger", { p_customer_id: customerId });
+    if (error) throw error;
+    const payload = (data ?? {}) as any;
+    const c = payload.customer ?? {};
+    return {
+      customer: { id: c.id, customerCode: Number(c.customer_code ?? 0) || undefined, name: c.name, phone: c.phone ?? "", createdAt: c.created_at },
+      legacyInstallments: (payload.legacy_installments ?? []).map((row: any) => ({
+        id: row.id, installmentNumber: Number(row.installment_number), dueDate: row.due_date,
+        amount: Number(row.amount_cents ?? 0) / 100, paidAmount: Number(row.paid_amount_cents ?? 0) / 100,
+        remainingAmount: Number(row.remaining_cents ?? 0) / 100, status: row.status ?? "upcoming",
+      })),
+      paperPayments: (payload.paper_payments ?? []).map((row: any) => ({
+        id: row.id, paperMonth: row.paper_month, paidDate: row.paid_date,
+        amount: Number(row.amount_cents ?? 0) / 100, notes: row.notes ?? null,
+        operationId: row.operation_id ?? null, voided: Boolean(row.voided), voidedAt: row.voided_at ?? null, voidReason: row.void_reason ?? null,
+      })),
+    };
+  },
+
   async ensureCustomerLegacyInstallmentSchedule(customerId: string, monthlyInstallment: number): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("ensure_customer_legacy_installment_schedule", {
       p_customer_id: customerId,
@@ -722,6 +742,15 @@ export const db = {
       p_amount: amount,
       p_notes: notes ?? null,
       p_operation_id: operationId ?? null,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async voidCustomerLegacyPaperPayment(paymentId: string, reason?: string | null): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("void_customer_legacy_paper_payment", {
+      p_payment_id: paymentId,
+      p_reason: reason ?? null,
     });
     if (error) throw error;
     return data;

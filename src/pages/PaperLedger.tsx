@@ -33,6 +33,7 @@ export default function PaperLedgerPage() {
   const [legacyInstallments, setLegacyInstallments] = useState<any[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [voidingId, setVoidingId] = useState<string | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
   const [period, setPeriod] = useState<LedgerPeriod>("12");
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
@@ -48,7 +49,7 @@ export default function PaperLedgerPage() {
     if (!customer) { setRecords([]); setLegacyInstallments([]); return; }
     setLoadingRecords(true);
     try {
-      const details = await db.getCustomerAccountDetails(customer.id);
+      const details = await db.getCustomerPaperLedger(customer.id);
       setRecords(details.paperPayments ?? []);
       setLegacyInstallments(details.legacyInstallments ?? []);
     } catch (error) {
@@ -59,6 +60,22 @@ export default function PaperLedgerPage() {
   };
 
   useEffect(() => { void loadRecords(selectedCustomer); }, [selectedCustomerId, selectedCustomer?.id]);
+
+  const voidRecord = async (record: any) => {
+    const reason = window.prompt("اكتب سبب إلغاء سداد الدفتر الورقي:", "تم تسجيل السداد بالخطأ");
+    if (reason === null) return;
+    if (!reason.trim()) return toast.error("سبب الإلغاء مطلوب");
+    try {
+      setVoidingId(record.id);
+      await db.voidCustomerLegacyPaperPayment(record.id, reason.trim());
+      toast.success("تم إلغاء السداد مع الاحتفاظ بسجله");
+      await loadRecords(selectedCustomer);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إلغاء السداد");
+    } finally {
+      setVoidingId(null);
+    }
+  };
 
   const selectCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
@@ -81,7 +98,7 @@ export default function PaperLedgerPage() {
     if (period === "year") {
       monthKeys = Array.from({ length: 12 }, (_, index) => `${selectedYear}-${String(index + 1).padStart(2, "0")}`);
     } else if (period === "all") {
-      const keys = records.map((record) => String(record.paperMonth).slice(0, 7)).sort();
+      const keys = records.filter((record) => !record.voided).map((record) => String(record.paperMonth).slice(0, 7)).sort();
       if (keys.length > 0) {
         const start = new Date(`${keys[0]}-01T12:00:00`);
         const end = new Date(`${keys[keys.length - 1]}-01T12:00:00`);
@@ -96,8 +113,9 @@ export default function PaperLedgerPage() {
       });
     }
 
+    const activeRecords = records.filter((record) => !record.voided);
     const recordsByMonth = new Map<string, number>();
-    records.forEach((record) => {
+    activeRecords.forEach((record) => {
       const key = String(record.paperMonth).slice(0, 7);
       recordsByMonth.set(key, (recordsByMonth.get(key) ?? 0) + Number(record.amount ?? 0));
     });
@@ -111,18 +129,19 @@ export default function PaperLedgerPage() {
       : period === "all"
         ? legacyInstallments
         : legacyInstallments.filter((row) => monthKeys.includes(String(row.dueDate).slice(0, 7)));
-    const paidMonths = new Set(scopedRecords.map((record) => String(record.paperMonth).slice(0, 7)));
+    const activeScopedRecords = scopedRecords.filter((record) => !record.voided);
+    const paidMonths = new Set(activeScopedRecords.map((record) => String(record.paperMonth).slice(0, 7)));
     const paidInstallments = scopedInstallments.filter((row) => row.status === "paid").length;
     const overdue = scopedInstallments.filter((row) => row.status === "overdue").length;
     const upcoming = scopedInstallments.filter((row) => row.status === "upcoming" || row.status === "partial").length;
-    const latestRecord = [...scopedRecords].sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
+    const latestRecord = [...activeScopedRecords].sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))[0];
     const monthly = monthKeys.map((key) => {
       const date = new Date(`${key}-01T12:00:00`);
       return { key, label: new Intl.DateTimeFormat("ar-EG", { month: "short", year: period === "all" ? "2-digit" : undefined }).format(date), amount: recordsByMonth.get(key) ?? 0 };
     });
     return {
       paidMonths: paidMonths.size,
-      total: scopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
+      total: activeScopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
       scopedRecords,
       latestAmount: Number(latestRecord?.amount ?? 0),
       latestDate: latestRecord?.paidDate ?? null,
@@ -146,6 +165,8 @@ export default function PaperLedgerPage() {
       "تاريخ السداد": record.paidDate,
       "المبلغ": record.amount,
       "ملاحظات": record.notes || "",
+      "الحالة": record.voided ? "ملغى" : "فعال",
+      "سبب الإلغاء": record.voidReason || "",
       "المصدر": "الدفتر الورقي",
     }));
     const worksheet = XLSX.utils.json_to_sheet(rows.length ? rows : [{ "البيان": "لا توجد سدادات في الفترة المحددة" }]);
@@ -158,9 +179,9 @@ export default function PaperLedgerPage() {
   const printReport = (asPdf = false) => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     const esc = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] ?? char));
-    const rows = chartData.scopedRecords.map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.paperMonth)}</td><td>${esc(record.paidDate)}</td><td>${esc(fmt(record.amount))} ج.م</td><td>${esc(record.notes || "—")}</td></tr>`).join("");
+    const rows = chartData.scopedRecords.map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.paperMonth)}</td><td>${esc(record.paidDate)}</td><td>${esc(fmt(record.amount))} ج.م</td><td>${esc(record.voided ? "ملغى" : "فعال")}</td><td>${esc(record.voidReason || record.notes || "—")}</td></tr>`).join("");
     const title = asPdf ? "كشف سداد الدفتر الورقي — حفظ PDF" : "كشف سداد الدفتر الورقي";
-    const report = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Tahoma,"Segoe UI",sans-serif;color:#17202a;background:#fff;margin:0;padding:28px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding-bottom:14px}.muted{color:#64748b;font-size:12px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:19px;font-weight:800;margin-top:5px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:12px}th,td{border:1px solid #dbe4e8;padding:8px;text-align:right}th{background:#ecfdf5;color:#065f46}@media print{body{padding:0}button{display:none}}</style></head><body><div class="head"><div><h1>كشف سداد الدفتر الورقي</h1><div class="muted">العميل: ${esc(selectedCustomer.name)} · كود: ${esc(getCustomerCode(selectedCustomer))}</div></div><div class="muted">تاريخ الإصدار: ${esc(new Date().toLocaleDateString("ar-EG"))}</div></div><div class="summary"><div class="box"><div class="label">عدد الشهور المسددة</div><div class="value">${esc(chartData.paidMonths)} شهر</div></div><div class="box"><div class="label">إجمالي السداد</div><div class="value">${esc(fmt(chartData.total))} ج.م</div></div><div class="box"><div class="label">السجلات في الفترة</div><div class="value">${esc(chartData.scopedRecords.length)}</div></div></div><table><thead><tr><th>م</th><th>شهر السداد</th><th>تاريخ السداد</th><th>المبلغ</th><th>ملاحظات</th></tr></thead><tbody>${rows || `<tr><td colspan="5">لا توجد سدادات في الفترة المحددة</td></tr>`}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    const report = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Tahoma,"Segoe UI",sans-serif;color:#17202a;background:#fff;margin:0;padding:28px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding-bottom:14px}.muted{color:#64748b;font-size:12px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:19px;font-weight:800;margin-top:5px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:12px}th,td{border:1px solid #dbe4e8;padding:8px;text-align:right}th{background:#ecfdf5;color:#065f46}@media print{body{padding:0}button{display:none}}</style></head><body><div class="head"><div><h1>كشف سداد الدفتر الورقي</h1><div class="muted">العميل: ${esc(selectedCustomer.name)} · كود: ${esc(getCustomerCode(selectedCustomer))}</div></div><div class="muted">تاريخ الإصدار: ${esc(new Date().toLocaleDateString("ar-EG"))}</div></div><div class="summary"><div class="box"><div class="label">عدد الشهور المسددة</div><div class="value">${esc(chartData.paidMonths)} شهر</div></div><div class="box"><div class="label">إجمالي السداد</div><div class="value">${esc(fmt(chartData.total))} ج.م</div></div><div class="box"><div class="label">السجلات في الفترة</div><div class="value">${esc(chartData.scopedRecords.length)}</div></div></div><table><thead><tr><th>م</th><th>شهر السداد</th><th>تاريخ السداد</th><th>المبلغ</th><th>الحالة</th><th>ملاحظات/سبب الإلغاء</th></tr></thead><tbody>${rows || `<tr><td colspan="6">لا توجد سدادات في الفترة المحددة</td></tr>`}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
     const popup = window.open("", "_blank", "noopener,noreferrer,width=1000,height=760");
     if (!popup) return toast.error("اسمح بفتح النوافذ المنبثقة لإخراج الكشف");
     popup.document.write(report);
@@ -203,7 +224,7 @@ export default function PaperLedgerPage() {
         <Button className="w-full" onClick={save} disabled={submitting || !selectedCustomer}>{submitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}<Check className="me-2 h-4 w-4" /></Button>
       </div></div>
 
-      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">السدادات السابقة</h2><p className="mt-1 text-sm text-muted-foreground">تظهر للعميل المحدد فقط.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل السدادات الورقية المسجلة له.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد سدادات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <div className="space-y-3">{records.map((record) => <div key={record.id} className="flex items-center justify-between gap-4 rounded-2xl border border-primary/15 bg-primary/[0.035] p-4"><div><div className="font-bold">سداد شهر {new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(new Date(`${record.paperMonth}T12:00:00`))}</div><div className="mt-1 text-xs text-muted-foreground">تم السداد في {isoToDDMMYYYY(record.paidDate)}{record.notes ? ` · ${record.notes}` : ""}</div></div><strong className="whitespace-nowrap text-lg text-success">{fmt(record.amount)} ج.م</strong></div>)}</div>}</div></div>
+      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">السدادات السابقة</h2><p className="mt-1 text-sm text-muted-foreground">تظهر للعميل المحدد فقط، مع الاحتفاظ بالسجلات الملغاة للمراجعة.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل السدادات الورقية المسجلة له.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد سدادات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <div className="space-y-3">{records.map((record) => <div key={record.id} className="flex items-center justify-between gap-4 rounded-2xl border border-primary/15 bg-primary/[0.035] p-4"><div><div className="font-bold">سداد شهر {new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(new Date(`${record.paperMonth}T12:00:00`))}</div><div className="mt-1 text-xs text-muted-foreground">تم السداد في {isoToDDMMYYYY(record.paidDate)}{record.voidedAt ? ` · أُلغي في ${isoToDDMMYYYY(String(record.voidedAt).slice(0, 10))}` : ""}{record.notes ? ` · ${record.notes}` : ""}</div>{record.voidReason && <div className="mt-1 text-xs text-danger">سبب الإلغاء: {record.voidReason}</div>}<div className="mt-2">{record.voided ? <Badge variant="outline" className="border-danger/30 text-danger">ملغى</Badge> : <Badge variant="outline" className="border-success/30 text-success">فعال</Badge>}</div></div><div className="flex shrink-0 flex-col items-end gap-2"><strong className={`whitespace-nowrap text-lg ${record.voided ? "text-muted-foreground line-through" : "text-success"}`}>{fmt(record.amount)} ج.م</strong>{!record.voided && <Button type="button" size="sm" variant="outline" disabled={voidingId === record.id} onClick={() => voidRecord(record)}>{voidingId === record.id ? "جاري الإلغاء..." : "إلغاء السداد"}</Button>}</div></div>)}</div>}</div></div>
     </section>
 
     {selectedCustomer && <section className="space-y-4">
