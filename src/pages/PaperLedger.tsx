@@ -74,6 +74,7 @@ export default function PaperLedgerPage() {
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [voidDialogRecord, setVoidDialogRecord] = useState<any | null>(null);
   const [voidReason, setVoidReason] = useState("تم تسجيل السداد بالخطأ");
+  const [restoreDialogRecord, setRestoreDialogRecord] = useState<any | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [formStep, setFormStep] = useState<1 | 2 | 3 | 4>(1);
@@ -179,11 +180,17 @@ export default function PaperLedgerPage() {
   };
 
   const restoreRecord = async (record: any) => {
-    if (!window.confirm("سيتم استرجاع السداد والمنتجات المرتبطة به إلى حالة فعال. هل تريد المتابعة؟")) return;
+    setRestoreDialogRecord(record);
+  };
+
+  const confirmRestoreRecord = async () => {
+    if (!restoreDialogRecord) return;
     try {
-      setVoidingId(record.paymentId ?? record.id);
-      await db.restoreCustomerLegacyPaperPayment(record.paymentId ?? record.id);
+      const paymentId = restoreDialogRecord.paymentId ?? restoreDialogRecord.id;
+      setVoidingId(paymentId);
+      await db.restoreCustomerLegacyPaperPayment(paymentId);
       toast.success("تم استرجاع السداد والمنتجات المرتبطة به");
+      setRestoreDialogRecord(null);
       await loadRecords(selectedCustomer);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر استرجاع السداد");
@@ -496,6 +503,19 @@ export default function PaperLedgerPage() {
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setVoidDialogRecord(null)} disabled={Boolean(voidingId)}>إلغاء</Button>
           <Button type="button" variant="destructive" onClick={confirmVoidRecord} disabled={Boolean(voidingId) || !voidReason.trim()}>{voidingId ? "جاري الإلغاء..." : "تأكيد الإلغاء"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={Boolean(restoreDialogRecord)} onOpenChange={(open) => { if (!open && !voidingId) setRestoreDialogRecord(null); }}>
+      <DialogContent dir="rtl" className="max-w-md border-success/20 bg-card/95">
+        <DialogHeader>
+          <DialogTitle>استرجاع تعامل الدفتر الورقي</DialogTitle>
+          <DialogDescription>سيتم استرجاع السداد والمنتجات المرتبطة به إلى الحالة الفعالة داخل سجل الدفتر الورقي فقط.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setRestoreDialogRecord(null)} disabled={Boolean(voidingId)}>إلغاء</Button>
+          <Button type="button" onClick={confirmRestoreRecord} disabled={Boolean(voidingId)}>{voidingId ? "جاري الاسترجاع..." : "تأكيد الاسترجاع"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
