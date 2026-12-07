@@ -742,7 +742,7 @@ export const db = {
   async getCustomerPaperLedgerTimeline(customerId: string): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger_timeline", { p_customer_id: customerId });
     if (error) throw error;
-    return ((data ?? []) as any[]).map((event) => ({
+    return ((data ?? []) as any[]).filter((event) => event.event_type !== "payment" || Number(event.amount_cents ?? 0) > 0).map((event) => ({
       id: event.id,
       eventType: event.event_type,
       eventDate: event.event_date,
@@ -788,7 +788,7 @@ export const db = {
   },
 
   async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null, items: Array<{ productName: string; acquiredDate?: string; quantity: number; purchaseUnitAmount: number; saleUnitAmount: number }> = []): Promise<any> {
-    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment_with_products", {
+    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment_with_products_v3", {
       p_customer_id: customerId,
       p_paid_date: paidDate,
       p_amount: amount,

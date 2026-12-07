@@ -253,9 +253,12 @@ export default function PaperLedgerPage() {
   };
 
   const save = async () => {
-    const numericAmount = Number(amount);
+    const hasPaymentAmount = amount.trim() !== "";
+    const numericAmount = hasPaymentAmount ? Number(amount) : 0;
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
-    if (!paidDate || !Number.isFinite(numericAmount) || numericAmount <= 0) return toast.error("حدد تاريخ السداد وأدخل مبلغًا صحيحًا");
+    if (!paidDate) return toast.error("حدد تاريخ التسجيل");
+    if (hasPaymentAmount && (!Number.isFinite(numericAmount) || numericAmount <= 0)) return toast.error("أدخل مبلغ سداد صحيحًا أو اتركه فارغًا لتسجيل منتج فقط");
+    if (!hasPaymentAmount && productRows.length === 0) return toast.error("أدخل مبلغ سداد أو أضف منتجًا واحدًا على الأقل");
     if (productRows.some((row) => !row.productName.trim() || !row.quantity.trim() || !row.purchaseUnitAmount.trim() || !row.saleUnitAmount.trim() || Number(row.quantity) <= 0 || Number(row.purchaseUnitAmount) < 0 || Number(row.saleUnitAmount) < 0)) {
       return toast.error("أكمل بيانات كل منتج أو احذفه قبل الحفظ");
     }
