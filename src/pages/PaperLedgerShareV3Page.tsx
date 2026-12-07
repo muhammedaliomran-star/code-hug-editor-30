@@ -45,6 +45,7 @@ export default function PaperLedgerShareV3Page() {
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const shareUrl = link?.token && typeof window !== "undefined"
     ? `${window.location.origin}/paper-ledger-share?token=${encodeURIComponent(link.token)}`
@@ -76,9 +77,18 @@ export default function PaperLedgerShareV3Page() {
 
   useEffect(() => {
     if (!customerId) { setLoading(false); return; }
-    void Promise.all([db.getCustomerPaperLedger(customerId), db.getPaperLedgerShareLinksV3(customerId)])
-      .then(async ([details, links]) => {
+    void (async () => {
+      try {
+        const details = await db.getCustomerPaperLedger(customerId);
         setLedger(details);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "تعذر تحميل بيانات الدفتر الورقي");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const links = await db.getPaperLedgerShareLinksV3(customerId);
         const next = links.find((item: any) => item.is_default && usable(item)) ?? links.find(usable);
         if (next) applyLink(next);
         else {
@@ -86,9 +96,14 @@ export default function PaperLedgerShareV3Page() {
           applyLink(created);
           toast.success("تم إنشاء رابط مشاركة جديد");
         }
-      })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "تعذر تجهيز صفحة المشاركة"))
-      .finally(() => setLoading(false));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "تعذر تحميل روابط المشاركة";
+        setLinkError(message);
+        toast.error(message);
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [customerId]);
 
   const qr = useMemo(() => {
@@ -160,7 +175,7 @@ export default function PaperLedgerShareV3Page() {
     <section className="bezel-shell"><div className="bezel-core space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">حساب {customer.name}</h2><p className="mt-1 text-sm text-muted-foreground">{label}</p></div><Button variant="outline" onClick={() => setPreviewOpen(true)}><Eye className="me-2 h-4 w-4" />معاينة</Button></div>
       <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي المنتجات</span><strong className="mt-2 block text-2xl">{fmt(totals.sales)} ج.م</strong></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي السداد</span><strong className="mt-2 block text-2xl text-success">{fmt(totals.paid)} ج.م</strong></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">السجلات الورقية</span><strong className="mt-2 block text-2xl">{totals.entries}</strong></div></div>
-      <div className="grid gap-5 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 md:grid-cols-[1fr_auto] md:items-center"><div><label className="text-xs font-bold text-muted-foreground">رابط العميل</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><div dir="ltr" title={shareUrl} className="min-w-0 flex-1 truncate rounded-xl border border-foreground/10 bg-background/70 px-3 py-3 text-xs text-muted-foreground">{shareUrl || "لا يوجد رابط"}</div><Button onClick={copy} disabled={!active}>{copied ? <Check className="me-2 h-4 w-4" /> : <Copy className="me-2 h-4 w-4" />}{copied ? "تم النسخ" : "نسخ الرابط"}</Button></div><p className="mt-2 text-xs text-muted-foreground">الانتهاء: {link?.expires_at ? isoToDDMMYYYY(String(link.expires_at).slice(0, 10)) : "—"} · الفتح: {link?.view_count ?? 0}{link?.max_views ? ` من ${link.max_views}` : " بدون حد"}</p></div>{qr && <div className="rounded-2xl border border-foreground/10 bg-background/50 p-3 text-center"><img src={qr} alt="QR رابط الدفتر الورقي" className="mx-auto h-28 w-28" /><p className="mt-2 text-xs font-bold text-muted-foreground">امسح لمشاركة الرابط</p></div>}</div>
+      <div className="grid gap-5 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 md:grid-cols-[1fr_auto] md:items-center"><div><label className="text-xs font-bold text-muted-foreground">رابط العميل</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><div dir="ltr" title={shareUrl} className="min-w-0 flex-1 truncate rounded-xl border border-foreground/10 bg-background/70 px-3 py-3 text-xs text-muted-foreground">{shareUrl || "لا يوجد رابط فعال بعد"}</div><Button onClick={copy} disabled={!active}>{copied ? <Check className="me-2 h-4 w-4" /> : <Copy className="me-2 h-4 w-4" />}{copied ? "تم النسخ" : "نسخ الرابط"}</Button></div><p className="mt-2 text-xs text-muted-foreground">الانتهاء: {link?.expires_at ? isoToDDMMYYYY(String(link.expires_at).slice(0, 10)) : "—"} · الفتح: {link?.view_count ?? 0}{link?.max_views ? ` من ${link.max_views}` : " بدون حد"}</p>{linkError && <p className="mt-2 text-xs font-bold text-destructive">{linkError}</p>}</div>{qr && <div className="rounded-2xl border border-foreground/10 bg-background/50 p-3 text-center"><img src={qr} alt="QR رابط الدفتر الورقي" className="mx-auto h-28 w-28" /><p className="mt-2 text-xs font-bold text-muted-foreground">امسح لمشاركة الرابط</p></div>}</div>
       <section className="space-y-4"><div><h3 className="text-lg font-black">إعدادات الرابط</h3><p className="mt-1 text-xs text-muted-foreground">غيّر الصلاحية وما يظهر للعميل ثم احفظ.</p></div><div className="grid gap-4 sm:grid-cols-2"><label className="space-y-2 text-sm font-bold">اسم الرابط<input value={label} onChange={(event) => setLabel(event.target.value)} className="h-11 w-full rounded-xl border bg-background px-3 font-normal" maxLength={80} /></label><label className="space-y-2 text-sm font-bold">صالح حتى<input type="date" value={expiresDate} onChange={(event) => setExpiresDate(event.target.value)} className="h-11 w-full rounded-xl border bg-background px-3 font-normal" /></label><label className="space-y-2 text-sm font-bold">الحد الأقصى للفتح<select value={maxViews} onChange={(event) => setMaxViews(event.target.value)} className="h-11 w-full rounded-xl border bg-background px-3 font-normal"><option value="unlimited">بدون حد</option><option value="1">مرة واحدة</option><option value="5">5 مرات</option><option value="10">10 مرات</option></select></label><label className="space-y-2 text-sm font-bold">رمز PIN اختياري<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" placeholder="4 أرقام على الأقل" className="h-11 w-full rounded-xl border bg-background px-3 font-normal" /></label></div><div className="flex flex-wrap gap-5 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={!paused} onChange={(event) => setPaused(!event.target.checked)} />الرابط فعال</label><label className="flex items-center gap-2"><input type="checkbox" checked={showPayments} onChange={(event) => setShowPayments(event.target.checked)} />إظهار السدادات</label><label className="flex items-center gap-2"><input type="checkbox" checked={showProducts} onChange={(event) => setShowProducts(event.target.checked)} />إظهار المنتجات</label></div><div className="flex flex-wrap gap-2"><Button onClick={save} disabled={saving || !link}>{saving ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : null}{saving ? "جاري الحفظ..." : "حفظ الإعدادات"}</Button><Button variant="outline" onClick={share} disabled={!active}><Share2 className="me-2 h-4 w-4" />مشاركة</Button><Button variant="outline" onClick={createNew} disabled={busy}><RefreshCw className="me-2 h-4 w-4" />إنشاء رابط جديد</Button></div></section>
     </div></section>
     {active && <div className="fixed inset-x-4 bottom-4 z-30 sm:hidden"><Button className="w-full shadow-xl" onClick={share}><Share2 className="me-2 h-4 w-4" />مشاركة الرابط</Button></div>}
