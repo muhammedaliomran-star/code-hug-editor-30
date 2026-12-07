@@ -892,6 +892,54 @@ export const db = {
     return Array.isArray(data) ? data : [];
   },
 
+  async getPaperLedgerShareTokens(customerId: string): Promise<any[]> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_tokens", { p_customer_id: customerId });
+    if (error) throw error;
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getPaperLedgerShareTokenEvents(customerId: string): Promise<any[]> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_token_events", { p_customer_id: customerId });
+    if (error) throw error;
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createPaperLedgerShareTokenV2(input: { customerId: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; showPayments: boolean; showProducts: boolean; isDefault: boolean }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token_v2", {
+      p_customer_id: input.customerId,
+      p_expires_at: input.expiresAt,
+      p_max_views: input.maxViews,
+      p_pin: input.pin?.trim() || null,
+      p_label: input.label?.trim() || null,
+      p_show_payments: input.showPayments,
+      p_show_products: input.showProducts,
+      p_is_default: input.isDefault,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async updatePaperLedgerShareTokenV2(input: { token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_token_v2", {
+      p_token: input.token,
+      p_expires_at: input.expiresAt,
+      p_max_views: input.maxViews,
+      p_pin: input.pin?.trim() || null,
+      p_label: input.label?.trim() || null,
+      p_is_paused: input.isPaused,
+      p_is_default: input.isDefault,
+      p_show_payments: input.showPayments,
+      p_show_products: input.showProducts,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async revokePaperLedgerShareToken(token: string): Promise<void> {
+    const { error } = await (supabase.rpc as any)("revoke_paper_ledger_share_token", { p_token: token });
+    if (error) throw error;
+  },
+
   async updatePaperLedgerShareSettings(customerId: string, expiresAt: string, maxViews: number | null, pin?: string | null): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_settings", {
       p_customer_id: customerId,

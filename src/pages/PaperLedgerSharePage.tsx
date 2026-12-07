@@ -32,6 +32,14 @@ export default function PaperLedgerSharePage() {
   const [hasPin, setHasPin] = useState(false);
   const [createdAt, setCreatedAt] = useState<string | null>(null);
   const [accessLog, setAccessLog] = useState<any[]>([]);
+  const [shareTokens, setShareTokens] = useState<any[]>([]);
+  const [tokenEvents, setTokenEvents] = useState<any[]>([]);
+  const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
+  const [linkLabel, setLinkLabel] = useState("رابط الدفتر الورقي");
+  const [isPaused, setIsPaused] = useState(false);
+  const [isDefault, setIsDefault] = useState(true);
+  const [showPayments, setShowPayments] = useState(true);
+  const [showProducts, setShowProducts] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [expiryPreset, setExpiryPreset] = useState("custom");
   const [ledger, setLedger] = useState<any | null>(null);
@@ -59,15 +67,43 @@ export default function PaperLedgerSharePage() {
     setMaxViewsValue(settings?.max_views ? String(settings.max_views) : "unlimited");
   };
 
+  const applyTokenSettings = (settings: any) => {
+    applySettings(settings);
+    setSelectedTokenId(settings?.token ? String(settings.token) : null);
+    setLinkLabel(settings?.label ?? "رابط الدفتر الورقي");
+    setIsPaused(Boolean(settings?.is_paused));
+    setIsDefault(Boolean(settings?.is_default));
+    setShowPayments(settings?.show_payments !== false);
+    setShowProducts(settings?.show_products !== false);
+  };
+
+  const refreshShareManagement = async (preferredToken?: string | null) => {
+    if (!customerId) return;
+    const [tokens, events] = await Promise.all([
+      db.getPaperLedgerShareTokens(customerId),
+      db.getPaperLedgerShareTokenEvents(customerId),
+    ]);
+    setShareTokens(tokens);
+    setTokenEvents(events);
+    const selected = tokens.find((item: any) => item.token === preferredToken)
+      ?? tokens.find((item: any) => item.is_default && !item.revoked_at)
+      ?? tokens.find((item: any) => !item.revoked_at);
+    if (selected) applyTokenSettings(selected);
+  };
+
   const issueToken = async (date = expiryDate, limit = maxViewsValue === "unlimited" ? null : Number(maxViewsValue)) => {
     if (!customerId) return;
-    const nextToken = await db.createPaperLedgerShareToken(customerId, expiryAt ?? endOfDayIso(date), limit, pin || null);
-    setToken(nextToken);
-    setExpiresAt(endOfDayIso(date));
-    setMaxViews(limit);
-    setViewCount(0);
-    setHasPin(Boolean(pin));
-    setCreatedAt(new Date().toISOString());
+    const created = await db.createPaperLedgerShareTokenV2({
+      customerId,
+      expiresAt: expiryAt ?? endOfDayIso(date),
+      maxViews: limit,
+      pin: pin || null,
+      label: linkLabel,
+      showPayments,
+      showProducts,
+      isDefault,
+    });
+    await refreshShareManagement(created?.token ?? null);
   };
 
   useEffect(() => {
@@ -75,13 +111,25 @@ export default function PaperLedgerSharePage() {
     void Promise.all([db.getCustomerPaperLedger(customerId), db.getPaperLedgerShareSettings(customerId)])
       .then(async ([details, settings]) => {
         setLedger(details);
+        let tokens: any[] = [];
+        let events: any[] = [];
+        try {
+          [tokens, events] = await Promise.all([db.getPaperLedgerShareTokens(customerId), db.getPaperLedgerShareTokenEvents(customerId)]);
+        } catch {
+          // ميزات إدارة الروابط الجديدة لا تمنع فتح الصفحة إذا لم تُطبق migration بعد.
+        }
+        setShareTokens(tokens);
+        setTokenEvents(events);
         try {
           setAccessLog(await db.getPaperLedgerShareAccessLog(customerId));
         } catch {
           // سجل الوصول إضافة اختيارية؛ لا يمنع فتح صفحة المشاركة قبل تطبيق migration الخاصة به.
           setAccessLog([]);
         }
-        if (settings) applySettings(settings);
+        const selected = tokens.find((item: any) => item.is_default && !item.revoked_at)
+          ?? tokens.find((item: any) => !item.revoked_at);
+        if (selected) applyTokenSettings(selected);
+        else if (settings) applySettings(settings);
         else await issueToken();
       })
       .catch((error) => toast.error(error instanceof Error ? error.message : "تعذر تجهيز صفحة المشاركة"))
@@ -107,8 +155,19 @@ export default function PaperLedgerSharePage() {
     if (!customerId || !token) return;
     setSavingSettings(true);
     try {
-      const result = await db.updatePaperLedgerShareSettings(customerId, expiryAt ?? endOfDayIso(expiryDate), maxViewsValue === "unlimited" ? null : Number(maxViewsValue), pin || null);
-      applySettings(result);
+      const result = await db.updatePaperLedgerShareTokenV2({
+        token,
+        expiresAt: expiryAt ?? endOfDayIso(expiryDate),
+        maxViews: maxViewsValue === "unlimited" ? null : Number(maxViewsValue),
+        pin: pin || null,
+        label: linkLabel,
+        isPaused,
+        isDefault,
+        showPayments,
+        showProducts,
+      });
+      applyTokenSettings(result);
+      await refreshShareManagement(token);
       toast.success("تم تحديث صلاحية رابط المشاركة");
     } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر حفظ إعدادات الرابط"); }
     finally { setSavingSettings(false); }
@@ -137,11 +196,24 @@ export default function PaperLedgerSharePage() {
     return "متصفح آخر";
   };
 
+  const shareWhatsApp = () => {
+    if (!shareUrl) return;
+    const message = `حساب الدفتر الورقي للعميل ${customer?.name ?? ""}: ${shareUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const selectShareToken = (nextToken: any) => {
+    applyTokenSettings(nextToken);
+    setExpiryAt(nextToken.expires_at ?? null);
+    setExpiryDate(String(nextToken.expires_at ?? daysFromNow(30)).slice(0, 10));
+    setExpiryPreset(String(nextToken.expires_at ?? "").slice(0, 10) >= "2999-01-01" ? "never" : "custom");
+  };
+
   const confirmAction = async () => {
     if (!customerId || !pendingAction) return;
     setBusyAction(pendingAction);
     try {
-      if (pendingAction === "revoke") { await db.revokePaperLedgerShareTokens(customerId); setToken(null); setExpiresAt(null); setMaxViews(null); setHasPin(false); toast.success("تم إلغاء رابط المشاركة"); }
+      if (pendingAction === "revoke") { if (token) await db.revokePaperLedgerShareToken(token); setToken(null); setExpiresAt(null); setMaxViews(null); setHasPin(false); await refreshShareManagement(); toast.success("تم إلغاء رابط المشاركة"); }
       else { await issueToken(); toast.success("تم إنشاء رابط مشاركة جديد"); }
     } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تحديث رابط المشاركة"); }
     finally { setBusyAction(null); setPendingAction(null); }
@@ -158,14 +230,23 @@ export default function PaperLedgerSharePage() {
         ? isoToDDMMYYYY(expiresAt.slice(0, 10))
         : null;
   const usageLabel = maxViews ? `${viewCount} من ${maxViews} فتحة` : `${viewCount} فتحة`;
-  const linkActive = Boolean(token && (!maxViews || viewCount < maxViews) && (!expiresAt || new Date(expiresAt).getTime() > Date.now()));
-  const inactiveReason = maxViews && viewCount >= maxViews ? "اكتمل الحد الأقصى للفتح" : "انتهت صلاحية الرابط";
+  const linkActive = Boolean(token && !isPaused && (!maxViews || viewCount < maxViews) && (!expiresAt || new Date(expiresAt).getTime() > Date.now()));
+  const inactiveReason = isPaused ? "الرابط متوقف مؤقتًا" : maxViews && viewCount >= maxViews ? "اكتمل الحد الأقصى للفتح" : "انتهت صلاحية الرابط";
   return <AppShell hideMobileNavigation><PageTransition><main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
     <div className="flex flex-wrap items-start justify-between gap-4"><div><Button variant="ghost" onClick={() => navigate(`/paper-ledger?customerId=${customer.id}`)}><ArrowRight className="me-2 h-4 w-4" />العودة للدفتر الورقي</Button><h1 className="mt-3 text-2xl font-black sm:text-3xl">مشاركة حساب الدفتر الورقي</h1><p className="mt-1 text-sm text-muted-foreground">تحكم في مدة الرابط وعدد مرات فتحه قبل إرساله للعميل.</p></div><span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><Share2 className="h-6 w-6" /></span></div>
     <section className="bezel-shell"><div className="bezel-core space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><BookOpen className="h-6 w-6" /></span><div><h2 className="text-lg font-black">معاينة المشاركة</h2><p className="text-sm text-muted-foreground">العميل: {customer.name}</p></div></div>{linkActive ? <div className="text-end"><span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-3 py-1 text-xs font-bold text-success"><ShieldCheck className="h-4 w-4" />الرابط فعال</span>{expiryLabel && <p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground"><CalendarClock className="h-3.5 w-3.5" />صالح حتى {expiryLabel}</p>}</div> : <div className="text-end"><span className="inline-flex items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3 py-1 text-xs font-bold text-destructive"><XCircle className="h-4 w-4" />{token ? inactiveReason : "الرابط ملغى"}</span>{expiryLabel && <p className="mt-1 text-xs text-muted-foreground">يمكن إعادة تفعيله بتعديل الإعدادات أو إنشاء رابط جديد</p>}</div>}</div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي المنتجات</span><strong className="mt-2 block text-xl">{fmt(totals.sales)} ج.م</strong><p className="mt-1 text-[11px] text-muted-foreground">القيمة الظاهرة للعميل</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي السداد</span><strong className="mt-2 block text-xl text-success">{fmt(totals.paid)} ج.م</strong><p className="mt-1 text-[11px] text-muted-foreground">السدادات الفعالة فقط</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">مرات فتح الرابط</span><strong className="mt-2 flex items-center gap-2 text-xl"><Eye className="h-5 w-5 text-primary" />{usageLabel}</strong><p className="mt-1 text-[11px] text-muted-foreground">ليست عدد أشخاص فريدين</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">حالة الرابط</span><strong className={`mt-2 block text-xl ${linkActive ? "text-success" : "text-destructive"}`}>{linkActive ? "فعال" : "غير فعال"}</strong><p className="mt-1 text-[11px] text-muted-foreground">{expiryLabel ? `ينتهي ${expiryLabel}` : "راجع إعدادات الوصول"}</p></div></div>
       <div className="grid gap-5 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 md:grid-cols-[1fr_auto] md:items-center"><div><label className="text-xs font-bold text-muted-foreground">رابط العميل</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><div title={shareUrl} dir="ltr" className="min-w-0 flex-1 truncate rounded-xl border border-foreground/10 bg-background/70 px-3 py-2 text-xs text-muted-foreground">{shareUrl ? `${shareUrl.slice(0, 30)}…${shareUrl.slice(-12)}` : "لا يوجد رابط فعال"}</div><Button onClick={copyLink} disabled={!token}>{copied ? <Check className="me-2 h-4 w-4" /> : <Copy className="me-2 h-4 w-4" />}{copied ? "تم النسخ" : "نسخ الرابط"}</Button></div><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground"><span>تاريخ الإنشاء: {createdAt ? isoToDDMMYYYY(createdAt.slice(0, 10)) : "—"}</span><span>الانتهاء: {expiryLabel ?? "—"}</span></div><p className="mt-2 text-xs text-muted-foreground">الرابط لا يعرض سعر الشراء أو الربح أو بيانات التطبيق.</p></div>{qrDataUrl && <div className="rounded-2xl border border-foreground/10 bg-background/40 p-3 text-center"><img src={qrDataUrl} alt="رمز QR لمشاركة الدفتر الورقي" className="mx-auto h-28 w-28" /><p className="mt-2 text-[11px] font-bold text-muted-foreground">مسح QR</p><div className="mt-2 flex justify-center gap-1"><Button size="sm" variant="outline" onClick={downloadQr} title="تحميل QR"><Download className="h-4 w-4" /></Button><Button size="sm" variant="outline" onClick={shareQr} title="مشاركة QR"><Share2 className="h-4 w-4" /></Button></div></div>}</div>
+      <section className="rounded-2xl border border-foreground/10 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="font-black">روابط المشاركة</h3><p className="mt-1 text-xs text-muted-foreground">يمكنك إنشاء أكثر من رابط للعميل وتحديد الرابط الافتراضي.</p></div>
+          <Button size="sm" variant="outline" onClick={() => setPendingAction("new")}><RefreshCw className="me-2 h-4 w-4" />رابط جديد</Button>
+        </div>
+        <div className="mt-3 grid gap-2">
+          {shareTokens.length === 0 ? <p className="rounded-xl border border-dashed border-foreground/15 p-3 text-sm text-muted-foreground">لا توجد روابط أخرى.</p> : shareTokens.map((item: any) => <button key={item.token} type="button" onClick={() => selectShareToken(item)} className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-start transition ${item.token === token ? "border-primary/50 bg-primary/10" : "border-foreground/10 bg-background/30 hover:border-primary/30"}`}><span><strong className="block">{item.label || "رابط الدفتر الورقي"}{item.is_default && <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">افتراضي</span>}</strong><span className="mt-1 block text-[11px] text-muted-foreground">{item.is_paused ? "متوقف مؤقتًا" : item.revoked_at ? "ملغى" : "فعال"} · فتح {item.view_count ?? 0} مرة</span></span><span className="text-xs text-muted-foreground">{item.expires_at ? isoToDDMMYYYY(String(item.expires_at).slice(0, 10)) : "—"}</span></button>)}
+        </div>
+      </section>
       <details open className="group rounded-2xl border border-foreground/10 p-4">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
           <span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" /><span className="font-black">صلاحية الرابط</span></span>
@@ -208,12 +289,19 @@ export default function PaperLedgerSharePage() {
           </label>
           <label className="grid gap-1.5 text-sm font-bold">رمز PIN اختياري<div className="relative"><KeyRound className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary/70" /><input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" placeholder={hasPin ? "مفعل — أدخل رمزًا جديدًا" : "4 أرقام على الأقل"} disabled={!token || savingSettings} className="h-10 w-full rounded-xl border border-foreground/10 bg-background px-10 text-sm font-normal" /></div></label>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">اترك الحقل فارغًا لإزالة PIN الحالي. إذا كان مفعّلًا، سيطلبه العميل قبل عرض الحساب.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="grid gap-1.5 text-sm font-bold">اسم الرابط<input value={linkLabel} onChange={(event) => setLinkLabel(event.target.value.slice(0, 80))} placeholder="مثال: رابط العميل الرئيسي" disabled={!token || savingSettings} className="h-10 w-full rounded-xl border border-foreground/10 bg-background px-3 text-sm font-normal" /></label>
+          <label className="flex items-center gap-2 rounded-xl border border-foreground/10 px-3 text-sm font-bold"><input type="checkbox" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} disabled={!token || savingSettings} /> الرابط الافتراضي</label>
+          <label className="flex items-center gap-2 rounded-xl border border-foreground/10 px-3 text-sm font-bold"><input type="checkbox" checked={isPaused} onChange={(event) => setIsPaused(event.target.checked)} disabled={!token || savingSettings} /> إيقاف الرابط مؤقتًا</label>
+          <div className="grid gap-2 rounded-xl border border-foreground/10 p-3 text-xs"><span className="font-bold">ما يظهر للعميل</span><label className="flex items-center gap-2"><input type="checkbox" checked={showPayments} onChange={(event) => setShowPayments(event.target.checked)} disabled={!token || savingSettings} /> السدادات</label><label className="flex items-center gap-2"><input type="checkbox" checked={showProducts} onChange={(event) => setShowProducts(event.target.checked)} disabled={!token || savingSettings} /> المنتجات</label></div>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">اترك PIN فارغًا للإبقاء عليه كما هو. إذا كان مفعّلًا، سيطلبه العميل قبل عرض الحساب.</p>
         <Button className="mt-4 w-full sm:w-auto" onClick={saveSettings} disabled={!token || savingSettings}>{savingSettings ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Save className="me-2 h-4 w-4" />}{savingSettings ? "جاري الحفظ..." : "حفظ إعدادات الرابط"}</Button>
       </details>
       <section className="rounded-2xl border border-foreground/10 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><History className="h-5 w-5 text-primary" /><h3 className="font-black">سجل الوصول</h3></div><p className="mt-1 text-xs text-muted-foreground">عدد مرات الفتح وليس عدد الأشخاص الفريدين.</p></div><Button variant="outline" size="sm" onClick={() => setPendingAction("revoke")} disabled={!token || busyAction !== null}><XCircle className="me-2 h-4 w-4" />إلغاء كل الجلسات</Button></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-background/40 p-3"><span className="text-xs text-muted-foreground">عدد مرات الفتح</span><strong className="mt-1 block text-lg">{viewCount}</strong></div><div className="rounded-xl bg-background/40 p-3"><span className="text-xs text-muted-foreground">آخر فتح</span><strong className="mt-1 block text-sm">{accessLog[0]?.accessed_at ? new Date(accessLog[0].accessed_at).toLocaleString("ar-EG") : "لم يُفتح بعد"}</strong></div><div className="rounded-xl bg-background/40 p-3"><span className="text-xs text-muted-foreground">الجهاز الأخير</span><strong className="mt-1 block text-sm">{deviceLabel(accessLog[0]?.user_agent ?? null)}</strong></div></div>{accessLog.length > 0 && <div className="mt-4 space-y-2">{accessLog.slice(0, 5).map((entry) => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-foreground/10 px-3 py-2 text-xs"><span className="flex items-center gap-2"><Monitor className="h-4 w-4 text-primary" />{deviceLabel(entry.user_agent)}</span><time className="text-muted-foreground">{new Date(entry.accessed_at).toLocaleString("ar-EG")}</time></div>)}</div>}</section>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap"><Button className="w-full sm:w-auto" onClick={shareLink} disabled={!linkActive}><Share2 className="me-2 h-4 w-4" />مشاركة الرابط</Button><Button className="w-full sm:w-auto" variant="outline" onClick={copyLink} disabled={!token}><Copy className="me-2 h-4 w-4" />نسخ الرابط</Button><Button className="w-full sm:w-auto" variant="outline" onClick={() => setPreviewOpen(true)} disabled={!shareUrl}><Eye className="me-2 h-4 w-4" />معاينة ما سيراه العميل</Button>{shareUrl && <Button className="w-full sm:w-auto" variant="outline" disabled={!linkActive} asChild><a href={shareUrl} target="_blank" rel="noreferrer"><ExternalLink className="me-2 h-4 w-4" />فتح صفحة العميل</a></Button>}<Button className="w-full sm:w-auto" variant="outline" onClick={() => setPendingAction("new")} disabled={busyAction !== null}><RefreshCw className="me-2 h-4 w-4" />إنشاء رابط جديد</Button></div><div className="border-t border-foreground/10 pt-3"><Button className="text-destructive hover:bg-destructive/10 hover:text-destructive" variant="ghost" onClick={() => setPendingAction("revoke")} disabled={!token || busyAction !== null}><XCircle className="me-2 h-4 w-4" />إلغاء الرابط وكل الجلسات</Button></div>
     </div></section>
+    <section className="rounded-2xl border border-foreground/10 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black">سجل تغييرات الرابط</h3><p className="mt-1 text-xs text-muted-foreground">يوضح إنشاء الرابط وتعديله وإيقافه وإلغائه.</p></div><Button variant="outline" onClick={shareWhatsApp} disabled={!linkActive}><Share2 className="me-2 h-4 w-4" />مشاركة عبر WhatsApp</Button></div>{tokenEvents.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">لا توجد تغييرات مسجلة بعد.</p> : <div className="mt-4 space-y-2">{tokenEvents.slice(0, 6).map((event: any) => <div key={event.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-foreground/10 px-3 py-2 text-xs"><span className="font-bold">{event.event_type === "created" ? "إنشاء الرابط" : event.event_type === "paused" ? "إيقاف مؤقت" : event.event_type === "resumed" ? "إعادة تفعيل" : event.event_type === "revoked" ? "إلغاء الرابط" : "تعديل الإعدادات"}</span><time className="text-muted-foreground">{new Date(event.created_at).toLocaleString("ar-EG")}</time></div>)}</div>}</section>
     <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent dir="rtl" className="max-w-5xl overflow-hidden p-0"><DialogHeader className="border-b border-foreground/10 p-5 pb-3"><DialogTitle>معاينة ما سيراه العميل</DialogTitle><DialogDescription>هذه معاينة حقيقية لصفحة الحساب المشتركة.</DialogDescription></DialogHeader>{shareUrl ? <iframe title="معاينة حساب الدفتر الورقي" src={shareUrl} className="h-[70vh] w-full border-0 bg-background" /> : <p className="p-6 text-center text-muted-foreground">لا يوجد رابط فعال للمعاينة.</p>}</DialogContent></Dialog>
     <Dialog open={pendingAction !== null} onOpenChange={(open) => !open && busyAction === null && setPendingAction(null)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>{pendingAction === "revoke" ? "إلغاء رابط المشاركة؟" : "إنشاء رابط جديد؟"}</DialogTitle><DialogDescription>{pendingAction === "revoke" ? "سيتم إلغاء الرابط الحالي وكل الجلسات المرتبطة به، ولن يستطيع العميل فتحه بعد ذلك." : "سيتم إلغاء الرابط الحالي وإنشاء رابط جديد بالإعدادات الحالية."}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setPendingAction(null)} disabled={busyAction !== null}>إلغاء</Button><Button variant={pendingAction === "revoke" ? "destructive" : "default"} onClick={confirmAction} disabled={busyAction !== null}>{busyAction ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : null}{busyAction ? "جاري التنفيذ..." : pendingAction === "revoke" ? "إلغاء الرابط" : "إنشاء رابط جديد"}</Button></DialogFooter></DialogContent></Dialog>
     {linkActive && <div className="fixed inset-x-4 bottom-4 z-30 sm:hidden"><Button className="w-full shadow-xl" onClick={shareLink}><Share2 className="me-2 h-4 w-4" />مشاركة الرابط</Button></div>}
