@@ -877,6 +877,30 @@ export const db = {
     return data;
   },
 
+  async getPaperLedgerShareTokenV4(customerId: string): Promise<any | null> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_token_v4", {
+      p_customer_id: customerId,
+    });
+    if (error) throw error;
+    return data ?? null;
+  },
+
+  async createPaperLedgerShareTokenV4(input: { customerId: string; expiresAt?: string | null; maxViews?: number | null; pin?: string | null }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token_v4", {
+      p_customer_id: input.customerId,
+      p_expires_at: input.expiresAt ?? null,
+      p_max_views: input.maxViews ?? null,
+      p_pin: input.pin ?? null,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async revokePaperLedgerShareTokenV4(token: string): Promise<void> {
+    const { error } = await (supabase.rpc as any)("revoke_paper_ledger_share_token_v4", { p_token: token });
+    if (error) throw error;
+  },
+
   invalidate: fetchAll,
   async addCustomer(c: Partial<Omit<Customer, "id" | "createdAt">> & { name: string }): Promise<Customer | undefined> {
     const user_id = await uid();

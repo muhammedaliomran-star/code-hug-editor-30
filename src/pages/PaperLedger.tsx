@@ -14,7 +14,7 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Pencil, Plus, Search, Trash2, UserRound, WalletCards } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, Clipboard, FileDown, FileSpreadsheet, Link2, Pencil, Plus, Search, Share2, Trash2, UserRound, WalletCards, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toPng } from "html-to-image";
@@ -83,10 +83,96 @@ export default function PaperLedgerPage() {
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
   const [customFrom, setCustomFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [customTo, setCustomTo] = useState(today);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareExpiry, setShareExpiry] = useState<"quarter-hour" | "hour" | "day" | "two-days" | "month" | "six-months" | "year" | "never">("day");
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [shareExpiresAt, setShareExpiresAt] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
     ?? customerResults.find((customer) => customer.id === selectedCustomerId)
     ?? null;
+
+  const shareUrl = shareToken && typeof window !== "undefined"
+    ? `${window.location.origin}/paper-ledger-share?token=${shareToken}`
+    : "";
+
+  const shareExpiryDate = (preset: typeof shareExpiry) => {
+    if (preset === "never") return null;
+    const minutes: Record<Exclude<typeof shareExpiry, "never">, number> = {
+      "quarter-hour": 15,
+      hour: 60,
+      day: 24 * 60,
+      "two-days": 2 * 24 * 60,
+      month: 30 * 24 * 60,
+      "six-months": 180 * 24 * 60,
+      year: 365 * 24 * 60,
+    };
+    return new Date(Date.now() + minutes[preset] * 60_000).toISOString();
+  };
+
+  const openShareDialog = async () => {
+    if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    setShareOpen(true);
+    setShareCopied(false);
+    try {
+      const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
+      setShareToken(current?.token ?? null);
+      setShareExpiresAt(current?.expires_at ?? null);
+    } catch (error) {
+      console.error("[paper-ledger-share] load active token failed", error);
+    }
+  };
+
+  const generateShareLink = async () => {
+    if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    try {
+      setShareBusy(true);
+      const result = await db.createPaperLedgerShareTokenV4({
+        customerId: selectedCustomer.id,
+        expiresAt: shareExpiryDate(shareExpiry),
+        maxViews: null,
+        pin: null,
+      });
+      setShareToken(result?.token ?? null);
+      setShareExpiresAt(result?.expires_at ?? null);
+      setShareCopied(false);
+      toast.success("تم إنشاء رابط مشاركة الحساب");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المشاركة");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const revokeShareLink = async () => {
+    if (!shareToken) return;
+    try {
+      setShareBusy(true);
+      await db.revokePaperLedgerShareTokenV4(shareToken);
+      setShareToken(null);
+      setShareExpiresAt(null);
+      setShareCopied(false);
+      toast.success("تم إيقاف صلاحية الرابط");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إيقاف الرابط");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const copyShareLink = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      toast.success("تم نسخ الرابط");
+      window.setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      toast.error("تعذر نسخ الرابط تلقائيًا");
+    }
+  };
 
   useEffect(() => {
     if (!selectedCustomerId) persistCustomerInUrl(null);
@@ -466,7 +552,7 @@ export default function PaperLedgerPage() {
   if (data.loading) return <AppShell><PageLoadingSkeleton /></AppShell>;
 
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
-    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />تصدير</Button></DropdownMenuTrigger><DropdownMenuContent align="end" dir="rtl" className="w-44 rounded-2xl p-2"><DropdownMenuItem onClick={() => printReport(true)} className="gap-2 rounded-xl"><FileDown className="h-4 w-4" />تصدير PDF</DropdownMenuItem><DropdownMenuItem onClick={exportExcel} className="gap-2 rounded-xl"><FileSpreadsheet className="h-4 w-4" />تصدير Excel</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>} />
+    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={openShareDialog} disabled={!selectedCustomer}><Share2 className="me-2 h-4 w-4" />مشاركة الحساب</Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />تصدير</Button></DropdownMenuTrigger><DropdownMenuContent align="end" dir="rtl" className="w-44 rounded-2xl p-2"><DropdownMenuItem onClick={() => printReport(true)} className="gap-2 rounded-xl"><FileDown className="h-4 w-4" />تصدير PDF</DropdownMenuItem><DropdownMenuItem onClick={exportExcel} className="gap-2 rounded-xl"><FileSpreadsheet className="h-4 w-4" />تصدير Excel</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>} />
 
     <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div id="paper-ledger-entry" className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
@@ -517,6 +603,46 @@ export default function PaperLedgerPage() {
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setRestoreDialogRecord(null)} disabled={Boolean(voidingId)}>إلغاء</Button>
           <Button type="button" onClick={confirmRestoreRecord} disabled={Boolean(voidingId)}>{voidingId ? "جاري الاسترجاع..." : "تأكيد الاسترجاع"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={shareOpen} onOpenChange={(open) => { if (!shareBusy) setShareOpen(open); }}>
+      <DialogContent dir="rtl" className="max-w-lg border-primary/20 bg-card/95">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/12 text-primary"><Share2 className="h-4 w-4" /></span>مشاركة حساب الدفتر الورقي</DialogTitle>
+          <DialogDescription>أنشئ رابطًا مؤقتًا يتيح للعميل رؤية السدادات والمنتجات والتواريخ فقط، بدون أسعار الشراء أو البيع أو الأرباح.</DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-2xl border border-primary/15 bg-primary/[0.04] p-4">
+          <div className="text-xs text-muted-foreground">العميل</div>
+          <div className="mt-1 font-black">{selectedCustomer?.name ?? "—"}</div>
+          <div className="mt-1 text-xs text-muted-foreground">كود {selectedCustomer ? getCustomerCode(selectedCustomer) : "—"}</div>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="paper-share-expiry" className="text-sm font-bold">مدة صلاحية الرابط</label>
+          <select id="paper-share-expiry" value={shareExpiry} onChange={(event) => setShareExpiry(event.target.value as typeof shareExpiry)} disabled={shareBusy} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
+            <option value="quarter-hour">ربع ساعة</option>
+            <option value="hour">ساعة</option>
+            <option value="day">يوم</option>
+            <option value="two-days">يومان</option>
+            <option value="month">شهر</option>
+            <option value="six-months">6 أشهر</option>
+            <option value="year">سنة</option>
+            <option value="never">بدون انتهاء</option>
+          </select>
+        </div>
+
+        {shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
+          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><Link2 className="h-5 w-5 text-success" /></div>
+          <div className="flex gap-2"><Input readOnly value={shareUrl} dir="ltr" className="min-w-0 text-xs" /><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ"}</Button></div>
+          <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
+        </div> : <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-sm text-muted-foreground">لا يوجد رابط فعال لهذا العميل حاليًا.</div>}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setShareOpen(false)} disabled={shareBusy}>إغلاق</Button>
+          <Button type="button" onClick={generateShareLink} disabled={shareBusy || !selectedCustomer}>{shareBusy ? "جاري الإنشاء..." : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
