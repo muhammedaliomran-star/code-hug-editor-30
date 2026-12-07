@@ -709,6 +709,7 @@ export const db = {
         items: (row.items ?? []).map((item: any) => ({
           id: item.id,
           productName: item.product_name ?? "",
+          acquiredDate: item.acquired_date ?? null,
           quantity: Number(item.quantity ?? 0),
           purchaseUnitAmount: Number(item.purchase_unit_amount_cents ?? 0) / 100,
           saleUnitAmount: Number(item.sale_unit_amount_cents ?? 0) / 100,
@@ -738,6 +739,29 @@ export const db = {
     } as Customer));
   },
 
+  async getCustomerPaperLedgerTimeline(customerId: string): Promise<any[]> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger_timeline", { p_customer_id: customerId });
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((event) => ({
+      id: event.id,
+      eventType: event.event_type,
+      eventDate: event.event_date,
+      createdAt: event.created_at,
+      amount: Number(event.amount_cents ?? 0) / 100,
+      notes: event.notes ?? null,
+      voided: Boolean(event.voided),
+      voidedAt: event.voided_at ?? null,
+      voidReason: event.void_reason ?? null,
+      productName: event.product_name ?? null,
+      quantity: Number(event.quantity ?? 0),
+      purchaseTotal: Number(event.purchase_total_cents ?? 0) / 100,
+      saleTotal: Number(event.sale_total_cents ?? 0) / 100,
+      profitAmount: Number(event.profit_amount_cents ?? 0) / 100,
+      profitPercentage: Number(event.profit_percentage ?? 0),
+      paymentId: event.payment_id ?? null,
+    }));
+  },
+
   async ensureCustomerLegacyInstallmentSchedule(customerId: string, monthlyInstallment: number): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("ensure_customer_legacy_installment_schedule", {
       p_customer_id: customerId,
@@ -763,8 +787,8 @@ export const db = {
     return data;
   },
 
-  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null, items: Array<{ productName: string; quantity: number; purchaseUnitAmount: number; saleUnitAmount: number }> = []): Promise<any> {
-    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment", {
+  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null, items: Array<{ productName: string; acquiredDate?: string; quantity: number; purchaseUnitAmount: number; saleUnitAmount: number }> = []): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment_with_products", {
       p_customer_id: customerId,
       p_paid_date: paidDate,
       p_amount: amount,
@@ -775,6 +799,7 @@ export const db = {
         quantity: item.quantity,
         purchase_unit_amount: item.purchaseUnitAmount,
         sale_unit_amount: item.saleUnitAmount,
+        acquired_date: (item as any).acquiredDate ?? paidDate,
       })),
     });
     if (error) throw error;
