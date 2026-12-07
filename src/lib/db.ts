@@ -976,7 +976,20 @@ export const db = {
       p_max_views: input.maxViews,
       p_pin: input.pin?.trim() || null,
     });
-    if (legacy.error) throw legacy.error;
+    if (legacy.error) {
+      const { data: v2Data, error: v2Error } = await (supabase.rpc as any)("create_paper_ledger_share_token_v2", {
+        p_customer_id: input.customerId,
+        p_expires_at: input.expiresAt,
+        p_max_views: input.maxViews,
+        p_pin: input.pin?.trim() || null,
+        p_label: input.label?.trim() || "رابط الدفتر الورقي",
+        p_show_payments: input.showPayments,
+        p_show_products: input.showProducts,
+        p_is_default: input.isDefault,
+      });
+      if (v2Error) throw v2Error;
+      return v2Data;
+    }
 
     const token = String(legacy.data);
     const fallback = {
