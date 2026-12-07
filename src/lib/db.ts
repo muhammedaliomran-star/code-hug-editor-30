@@ -906,6 +906,9 @@ export const db = {
 
   async getPaperLedgerShareLinksV3(customerId: string): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_links_v3", { p_customer_id: customerId });
+    if (error && (error.code === "PGRST202" || /get_paper_ledger_share_links_v3/i.test(String(error.message ?? "")))) {
+      return this.getPaperLedgerShareTokens(customerId);
+    }
     if (error) throw error;
     return Array.isArray(data) ? data : [];
   },
@@ -921,11 +924,23 @@ export const db = {
       p_show_products: input.showProducts,
       p_is_default: input.isDefault ?? true,
     });
+    if (error && (error.code === "PGRST202" || /create_paper_ledger_share_v3/i.test(String(error.message ?? "")))) {
+      return this.createPaperLedgerShareTokenV2({
+        customerId: input.customerId,
+        expiresAt: input.expiresAt,
+        maxViews: input.maxViews,
+        pin: input.pin,
+        label: input.label,
+        showPayments: input.showPayments,
+        showProducts: input.showProducts,
+        isDefault: input.isDefault ?? true,
+      });
+    }
     if (error) throw error;
     return data;
   },
 
-  async updatePaperLedgerShareV3(input: { token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
+  async updatePaperLedgerShareV3(input: { customerId?: string; token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_v3", {
       p_token: input.token,
       p_expires_at: input.expiresAt,
@@ -937,12 +952,18 @@ export const db = {
       p_show_payments: input.showPayments,
       p_show_products: input.showProducts,
     });
+    if (error && input.customerId && (error.code === "PGRST202" || /update_paper_ledger_share_v3/i.test(String(error.message ?? "")))) {
+      return this.updatePaperLedgerShareTokenV2(input as { customerId: string; token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean });
+    }
     if (error) throw error;
     return data;
   },
 
   async revokePaperLedgerShareV3(token: string): Promise<void> {
     const { error } = await (supabase.rpc as any)("revoke_paper_ledger_share_v3", { p_token: token });
+    if (error && (error.code === "PGRST202" || /revoke_paper_ledger_share_v3/i.test(String(error.message ?? "")))) {
+      return this.revokePaperLedgerShareToken(token);
+    }
     if (error) throw error;
   },
 

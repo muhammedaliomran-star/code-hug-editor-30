@@ -104,6 +104,7 @@ export default function PaperLedgerShareV3Page() {
     setSaving(true);
     try {
       const updated = await db.updatePaperLedgerShareV3({
+        customerId: customer.id,
         token: link.token,
         expiresAt: endOfDay(expiresDate),
         maxViews: maxViews === "unlimited" ? null : Number(maxViews),
