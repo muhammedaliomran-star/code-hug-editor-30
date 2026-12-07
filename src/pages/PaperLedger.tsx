@@ -11,7 +11,7 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Plus, Printer, Search, Trash2, UserRound, WalletCards } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Pencil, Plus, Printer, Search, Trash2, UserRound, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toPng } from "html-to-image";
@@ -70,6 +70,7 @@ export default function PaperLedgerPage() {
   const [submitting, setSubmitting] = useState(false);
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
+  const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [formStep, setFormStep] = useState<1 | 2 | 3 | 4>(1);
   const [period, setPeriod] = useState<LedgerPeriod>("12");
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
@@ -149,12 +150,14 @@ export default function PaperLedgerPage() {
   };
 
   const voidRecord = async (record: any) => {
+    const paymentId = record.eventType === "product" ? record.paymentId : record.id;
+    if (!paymentId) return toast.error("تعذر تحديد العملية المرتبطة");
     const reason = window.prompt("اكتب سبب إلغاء سداد الدفتر الورقي:", "تم تسجيل السداد بالخطأ");
     if (reason === null) return;
     if (!reason.trim()) return toast.error("سبب الإلغاء مطلوب");
     try {
-      setVoidingId(record.id);
-      await db.voidCustomerLegacyPaperPayment(record.id, reason.trim());
+      setVoidingId(paymentId);
+      await db.voidCustomerLegacyPaperPayment(paymentId, reason.trim());
       toast.success("تم إلغاء السداد مع الاحتفاظ بسجله");
       await loadRecords(selectedCustomer);
     } catch (error) {
@@ -177,6 +180,24 @@ export default function PaperLedgerPage() {
       setVoidingId(null);
     }
   };
+
+  const editRecord = (event: any) => {
+    const paymentId = event.eventType === "product" ? event.paymentId : event.id;
+    const record = records.find((item) => item.id === paymentId);
+    if (!record || record.voided) return toast.error("لا يمكن تعديل سجل ملغى");
+    setEditingPaymentId(paymentId);
+    setPaidDate(record.paidDate);
+    setAmount(record.amount > 0 ? String(record.amount) : "");
+    setNotes(record.notes ?? "");
+    setProductRows((record.items ?? []).map((item: any) => ({
+      id: item.id ?? crypto.randomUUID(), productName: item.productName ?? "", acquiredDate: item.acquiredDate ?? record.paidDate,
+      quantity: String(item.quantity ?? ""), purchaseUnitAmount: String(item.purchaseUnitAmount ?? ""), saleUnitAmount: String(item.saleUnitAmount ?? ""),
+    })));
+    setFormStep(1);
+    window.setTimeout(() => document.getElementById("paper-ledger-entry")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
+
+  const cancelEdit = () => { setEditingPaymentId(null); setAmount(""); setNotes(""); setProductRows([]); setFormStep(1); };
 
   const selectCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
@@ -261,6 +282,11 @@ export default function PaperLedgerPage() {
       upcoming,
       upcomingAmount: upcomingInstallments.reduce((sum, row) => sum + Number(row.remainingAmount ?? 0), 0),
       installmentScheduleCount: legacyInstallments.length,
+      paperSalesTotal: ledgerSummary?.saleTotal ?? 0,
+      paperProfitTotal: ledgerSummary?.profitTotal ?? 0,
+      paperProfitPercentage: (ledgerSummary?.saleTotal ?? 0) > 0 ? ((ledgerSummary?.profitTotal ?? 0) / (ledgerSummary?.saleTotal ?? 1)) * 100 : 0,
+      averageMonthlyPayment: (ledgerSummary?.totalAmount ?? activeScopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0)) / Math.max(ledgerSummary?.totalMonths ?? paperTotalMonths, 1),
+      commitmentLabel: (ledgerSummary?.missedMonths ?? paperMissedMonths) === 0 ? "ملتزم" : "متأخر",
       periodLabel,
       activeScopedCount: ledgerSummary?.paymentCount ?? activeScopedRecords.length,
       paperTotalMonths: ledgerSummary?.totalMonths ?? paperTotalMonths,
@@ -376,20 +402,27 @@ export default function PaperLedgerPage() {
       setSubmitting(true);
       const currentOperationId = operationId ?? crypto.randomUUID();
       setOperationId(currentOperationId);
-      await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null, currentOperationId, productRows.map((row) => ({
+      const items = productRows.map((row) => ({
         productName: row.productName.trim(),
         acquiredDate: row.acquiredDate,
         quantity: Number(row.quantity),
         purchaseUnitAmount: Number(row.purchaseUnitAmount),
         saleUnitAmount: Number(row.saleUnitAmount),
-      })));
-      toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
+      }));
+      if (editingPaymentId) {
+        await db.updateCustomerLegacyPaperPayment(editingPaymentId, paidDate, numericAmount, notes.trim() || null, items);
+        toast.success("تم تعديل تعامل الدفتر الورقي");
+      } else {
+        await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null, currentOperationId, items);
+        toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
+      }
       setPaidDate(lastOperationDate);
       window.localStorage.setItem(LAST_PAPER_LEDGER_OPERATION_DATE_KEY, lastOperationDate);
       setAmount("");
       setNotes("");
       setProductRows([]);
       setOperationId(null);
+      setEditingPaymentId(null);
       await loadRecords(selectedCustomer);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ السداد");
@@ -411,8 +444,8 @@ export default function PaperLedgerPage() {
     <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={exportExcel} disabled={!selectedCustomer}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button><Button variant="outline" onClick={() => printReport(true)} disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />PDF</Button><Button variant="outline" onClick={() => printReport(false)} disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة</Button></div>} />
 
     <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-      <div className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
-        <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/25"><WalletCards className="h-5 w-5" /></span><div><h2 className="text-lg font-black">تسجيل تعامل ورقي</h2><p className="mt-1 text-sm text-muted-foreground">سجّل السداد والمنتجات القديمة كمرجع تاريخي فقط.</p></div></div>
+      <div id="paper-ledger-entry" className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3"><div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/25"><WalletCards className="h-5 w-5" /></span><div><h2 className="text-lg font-black">{editingPaymentId ? "تعديل تعامل ورقي" : "تسجيل تعامل ورقي"}</h2><p className="mt-1 text-sm text-muted-foreground">سجّل السداد والمنتجات القديمة كمرجع تاريخي فقط.</p></div></div>{editingPaymentId && <Button type="button" size="sm" variant="ghost" onClick={cancelEdit} disabled={submitting}>إلغاء التعديل</Button>}</div>
         <div className="grid grid-cols-4 gap-1 rounded-2xl bg-foreground/[0.04] p-1" role="tablist" aria-label="خطوات تسجيل التعامل الورقي">{[[1, "العميل"], [2, "المنتجات"], [3, "السداد"], [4, "المراجعة"]].map(([step, label]) => <button key={step} type="button" role="tab" aria-selected={formStep === step} onClick={() => setFormStep(step as 1 | 2 | 3 | 4)} className={`rounded-xl px-2 py-2 text-xs font-bold transition ${formStep === step ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"}`}>{label}</button>)}</div>
         {formStep === 1 && <div className="space-y-3"><div className="space-y-2"><label className="text-sm font-bold">العميل</label><div className="relative"><Search className="absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => { setQuery(event.target.value); if (selectedCustomerId && event.target.value !== selectedCustomer?.name) setSelectedCustomerId(null); }} placeholder="ابحث بالاسم أو كود العميل أو الهاتف..." className="pe-10" /></div>{!selectedCustomer && <div className="max-h-56 overflow-y-auto border-b border-foreground/10 pb-2">{filteredCustomers.map((customer) => <button key={customer.id} type="button" onClick={() => selectCustomer(customer)} className="flex w-full items-center justify-between px-2 py-3 text-right transition hover:bg-primary/10"><span className="flex items-center gap-2"><UserRound className="h-4 w-4 text-primary" /><span><b>{customer.name}</b><span className="block text-xs text-muted-foreground">كود {getCustomerCode(customer)}{customer.phone ? ` · ${customer.phone}` : ""}</span></span></span><span className="text-xs text-muted-foreground">اختيار</span></button>)}{filteredCustomers.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">لا يوجد عميل مطابق.</p>}</div>}{selectedCustomer && <div className="flex items-center justify-between border-b border-primary/20 pb-3"><span><b>{selectedCustomer.name}</b><span className="ms-2 text-xs text-muted-foreground">كود {getCustomerCode(selectedCustomer)}</span></span><Button type="button" size="sm" variant="ghost" onClick={() => { setSelectedCustomerId(null); setQuery(""); }}>تغيير</Button></div>}</div><p className="text-xs text-muted-foreground">بعد اختيار العميل يمكنك الانتقال للمنتجات أو السداد، أو تخطي أي قسم غير مطلوب.</p></div>}
         {formStep === 2 && <div className="space-y-4"><div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-black">المنتجات القديمة</h3><p className="mt-1 text-xs text-muted-foreground">بيانات تاريخية فقط ولا تؤثر على المخزون أو أرباح البرنامج.</p></div><Button type="button" size="sm" variant="outline" onClick={() => setProductRows((rows) => [...rows, { id: crypto.randomUUID(), productName: "", acquiredDate: paidDate, quantity: "1", purchaseUnitAmount: "", saleUnitAmount: "" }])} disabled={submitting}><Plus className="me-1 h-4 w-4" />إضافة منتج</Button></div>{productRows.length === 0 ? <div className="border-b border-dashed border-foreground/20 px-2 py-6 text-center text-xs text-muted-foreground">يمكنك تخطي هذه الخطوة إذا كنت تسجل سدادًا فقط.</div> : <div className="space-y-4">{productRows.map((row, index) => { const quantity = Number(row.quantity) || 0; const purchaseTotal = quantity * (Number(row.purchaseUnitAmount) || 0); const saleTotal = quantity * (Number(row.saleUnitAmount) || 0); const profit = saleTotal - purchaseTotal; const percentage = saleTotal > 0 ? (profit / saleTotal) * 100 : 0; const update = (field: keyof PaperProductDraft, value: string) => { setProductRows((rows) => rows.map((item) => item.id === row.id ? { ...item, [field]: value } : item)); setOperationId(null); }; return <div key={row.id} className="space-y-3 border-b border-foreground/10 pb-4"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-muted-foreground">منتج {index + 1}</span><Button type="button" size="icon" variant="ghost" onClick={() => { setProductRows((rows) => rows.filter((item) => item.id !== row.id)); setOperationId(null); }} disabled={submitting} aria-label="حذف المنتج"><Trash2 className="h-4 w-4 text-danger" /></Button></div><label className="block space-y-1 text-xs font-bold"><span>اسم المنتج</span><Input value={row.productName} onChange={(event) => update("productName", event.target.value)} placeholder="اكتب اسم المنتج" disabled={submitting} /></label><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs font-bold"><span>تاريخ أخذ المنتج</span><DatePickerField value={row.acquiredDate} onChange={(value) => update("acquiredDate", value)} placeholder="تاريخ أخذ المنتج" disabled={submitting} /></label><label className="space-y-1 text-xs font-bold"><span>الكمية</span><Input type="number" min="0.001" step="0.001" value={row.quantity} onChange={(event) => update("quantity", event.target.value)} placeholder="مثال: 1" disabled={submitting} /></label></div><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs font-bold"><span>سعر الشراء للوحدة</span><Input type="number" min="0" step="0.01" value={row.purchaseUnitAmount} onChange={(event) => update("purchaseUnitAmount", event.target.value)} placeholder="مثال: 690" disabled={submitting} /></label><label className="space-y-1 text-xs font-bold"><span>سعر البيع للوحدة</span><Input type="number" min="0" step="0.01" value={row.saleUnitAmount} onChange={(event) => update("saleUnitAmount", event.target.value)} placeholder="مثال: 1100" disabled={submitting} /></label></div><div className="flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>الشراء: <b>{fmt(purchaseTotal)} ج.م</b></span><span>البيع: <b>{fmt(saleTotal)} ج.م</b></span><span className={profit >= 0 ? "text-success" : "text-danger"}>الربح: <b>{fmt(profit)} ج.م ({percentage.toFixed(2)}%)</b></span></div></div>; })}</div>} {productRows.length > 0 && <div className="flex flex-wrap justify-between gap-2 border-t border-foreground/10 pt-3 text-xs"><span>إجمالي الشراء: <b>{fmt(productSummary.purchaseTotal)} ج.م</b></span><span>إجمالي البيع: <b>{fmt(productSummary.saleTotal)} ج.م</b></span><span className={productProfit >= 0 ? "text-success" : "text-danger"}>إجمالي الربح: <b>{fmt(productProfit)} ج.م · {productProfitPercentage.toFixed(2)}%</b></span></div>}</div>}
@@ -421,13 +454,13 @@ export default function PaperLedgerPage() {
         <div className="flex gap-2 border-t border-foreground/10 pt-4">{formStep > 1 && <Button type="button" variant="outline" className="flex-1" onClick={() => setFormStep((step) => Math.max(step - 1, 1) as 1 | 2 | 3 | 4)} disabled={submitting}>السابق</Button>}{formStep < 4 ? <Button type="button" className="flex-1" onClick={nextFormStep} disabled={submitting}>التالي</Button> : <Button className="flex-1" onClick={save} disabled={submitting || !selectedCustomer}>{submitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}<Check className="me-2 h-4 w-4" /></Button>}</div>
       </div></div>
 
-      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">سجل تعاملات الدفتر الورقي</h2><p className="mt-1 text-sm text-muted-foreground">السدادات والمنتجات المسجلة للعميل، مع الاحتفاظ بالسجلات الملغاة للمراجعة.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل تعاملاته الورقية المسجلة.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد تعاملات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد أو منتج تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <><PaperLedgerTimeline events={timeline} onVoid={voidRecord} onRestore={restoreRecord} voidingId={voidingId} /><div className="mt-4 flex justify-center">{timelineHasMore && <Button type="button" variant="outline" onClick={loadMoreTimeline} disabled={loadingMoreTimeline}>{loadingMoreTimeline ? "جاري تحميل المزيد..." : "تحميل المزيد"}</Button>}</div></>}
+      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">سجل تعاملات الدفتر الورقي</h2><p className="mt-1 text-sm text-muted-foreground">السدادات والمنتجات المسجلة للعميل، مع الاحتفاظ بالسجلات الملغاة للمراجعة.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل تعاملاته الورقية المسجلة.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد تعاملات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد أو منتج تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <><PaperLedgerTimeline events={timeline} onEdit={editRecord} onVoid={voidRecord} onRestore={restoreRecord} voidingId={voidingId} /><div className="mt-4 flex justify-center">{timelineHasMore && <Button type="button" variant="outline" onClick={loadMoreTimeline} disabled={loadingMoreTimeline}>{loadingMoreTimeline ? "جاري تحميل المزيد..." : "تحميل المزيد"}</Button>}</div></>}
       </div></div>
     </section>
 
     {selectedCustomer && <section className="space-y-4">
       <div className="flex flex-col gap-4 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarDays className="h-4 w-4" /></span><div><h2 className="font-black">إحصائيات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">اختر نطاق العرض لمراجعة السدادات بدون التأثير على أرقام البرنامج.</p></div></div></div><div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end"><span className="text-[11px] font-bold text-muted-foreground">نطاق الفترة</span><div className="flex flex-wrap items-center gap-2"><div className="inline-flex rounded-2xl border border-foreground/10 bg-background/50 p-1" role="group" aria-label="اختيار فترة الإحصائيات">{([['6', '6 أشهر'], ['12', '12 شهرًا'], ['year', 'سنة محددة'], ['all', 'كل السجل']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setPeriod(value)} className={`rounded-xl px-3 py-2 text-xs font-bold transition ${period === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"}`}>{label}</button>)}</div>{period === "year" && <label className="flex items-center gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-3 py-1.5 text-xs font-bold text-primary"><span>السنة</span><select className="h-8 rounded-lg border-0 bg-transparent px-1 text-sm font-black text-foreground outline-none" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)} aria-label="السنة المحددة">{availableYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>}</div></div></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"><SummaryMetric label="شهور مسددة ورقيًا" value={`${chartData.paidMonths} شهر`} tone="text-primary" /><SummaryMetric label="إجمالي السداد الورقي" value={`${fmt(chartData.total)} ج.م`} tone="text-success" /><SummaryMetric label="شهور غير مسددة ورقيًا" value={`${chartData.paperMissedMonths} شهر`} tone="text-warning" /><SummaryMetric label="الأقساط القادمة" value={`${chartData.upcoming} شهر`} tone="text-info" /><SummaryMetric label="آخر سداد ورقي" value={chartData.latestAmount ? `${fmt(chartData.latestAmount)} ج.م` : "لا يوجد"} tone="text-success" /><SummaryMetric label="تاريخ آخر سداد" value={chartData.latestDate ? isoToDDMMYYYY(chartData.latestDate) : "لا يوجد"} tone="text-foreground" /></div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><SummaryMetric label="إجمالي البيع الورقي" value={`${fmt(chartData.paperSalesTotal)} ج.م`} detail="قيمة المنتجات القديمة التي أدخلتها" tone="text-danger" /><SummaryMetric label="إجمالي الربح الورقي" value={`${fmt(chartData.paperProfitTotal)} ج.م`} detail="البيع ناقص الشراء" tone={chartData.paperProfitTotal >= 0 ? "text-success" : "text-danger"} /><SummaryMetric label="نسبة الربح الورقي" value={`${chartData.paperProfitPercentage.toFixed(1)}%`} detail="من قيمة البيع الورقي" tone={chartData.paperProfitPercentage >= 0 ? "text-primary" : "text-danger"} /><SummaryMetric label="التزام العميل" value={chartData.commitmentLabel} detail={`دفع ${chartData.paidMonths} شهر · فاته ${chartData.paperMissedMonths} · متوسط ${fmt(chartData.averageMonthlyPayment)} ج.م/شهر`} tone={chartData.paperMissedMonths === 0 ? "text-success" : "text-warning"} /></div>
       <div className="flex items-center justify-between rounded-2xl border border-primary/15 bg-primary/[0.035] px-4 py-3 text-sm"><span className="font-bold">الفترة المحسوبة</span><span className="text-muted-foreground">{chartData.periodLabel}</span></div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-info/15 bg-info/[0.035] px-4 py-3 text-sm"><span className="font-bold">القسط القادم</span><span className="text-info">{chartData.installmentScheduleCount === 0 ? "لم يتم إنشاء جدول أقساط لهذا العميل" : chartData.nextInstallment ? `${fmt(chartData.nextInstallment.remainingAmount)} ج.م · ${isoToDDMMYYYY(chartData.nextInstallment.dueDate)}` : "لا يوجد قسط مستحق قادم"}{chartData.installmentScheduleCount > 0 && ` · إجمالي المتبقي القادم ${fmt(chartData.upcomingAmount)} ج.م`}</span></div>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">حالة سداد الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">السدادات الورقية فقط · لا تشمل جدول الأقساط</p></div><span className="text-xs text-muted-foreground">{chartData.paperTotalMonths} شهرًا في الفترة</span></div><div className="relative mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData.donut} dataKey="value" nameKey="name" innerRadius={66} outerRadius={92} paddingAngle={3} stroke="none">{chartData.donut.map((entry) => <Cell key={entry.name} fill={entry.color} />)}</Pie><Tooltip formatter={(value: any, name: any) => [`${Number(value)} شهر`, name]} /></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-black tabular-nums">{chartData.paidMonths} <span className="text-base font-bold">من {chartData.paperTotalMonths}</span></span><span className="text-xs text-muted-foreground">شهور مسددة ورقيًا</span></div></div><div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{chartData.donut.map((entry) => <span key={entry.name} className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color }} />{entry.name}</span>)}</div></div></div><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">دفعات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">السدادات الورقية فقط · {chartData.periodLabel}</p></div>{chartData.activeScopedCount === 1 && <Badge variant="outline" className="border-primary/30 text-primary">سداد واحد في الفترة</Badge>}</div>{chartData.activeScopedCount === 0 ? <div className="grid h-64 place-items-center text-center text-sm text-muted-foreground">لا توجد سدادات ورقية في الفترة المحددة</div> : <div className="mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData.monthly} margin={{ top: 12, right: 4, left: -18, bottom: 0 }}><CartesianGrid vertical={false} stroke="hsl(var(--border) / 0.35)" /><XAxis dataKey="label" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip content={<PaperMonthlyTooltip />} cursor={{ fill: "hsl(var(--foreground) / 0.04)" }} /><Bar dataKey="amount" fill="#6675ee" radius={[4, 4, 0, 0]} maxBarSize={18} /></BarChart></ResponsiveContainer></div>}<div className="mt-2 text-center text-xs text-muted-foreground">إجمالي السداد الورقي في الفترة: <b className="text-foreground">{fmt(chartData.total)} ج.م</b></div></div></div></div>
@@ -435,8 +468,8 @@ export default function PaperLedgerPage() {
   </main></PageTransition></AppShell>;
 }
 
-function SummaryMetric({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4"><div className="text-xs text-muted-foreground">{label}</div><div className={`mt-2 text-lg font-black ${tone}`}>{value}</div></div>;
+function SummaryMetric({ label, value, detail, tone }: { label: string; value: string; detail?: string; tone: string }) {
+  return <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4"><div className="text-xs text-muted-foreground">{label}</div><div className={`mt-2 text-xl font-black tabular-nums ${tone}`}>{value}</div>{detail && <div className="mt-1 text-[11px] leading-5 text-muted-foreground">{detail}</div>}</div>;
 }
 
 function PaperMonthlyTooltip({ active, payload, label }: any) {
@@ -445,7 +478,7 @@ function PaperMonthlyTooltip({ active, payload, label }: any) {
   return <div className="rounded-xl border border-foreground/10 bg-background/95 px-3 py-2 text-xs shadow-xl"><div className="font-bold">{label}</div><div className="mt-1 text-success">السداد: {fmt(Number(point.amount ?? 0))} ج.م</div><div className="text-muted-foreground">عدد السدادات: {point.count ?? 0}</div></div>;
 }
 
-function PaperLedgerTimeline({ events, onVoid, onRestore, voidingId }: { events: any[]; onVoid: (event: any) => void; onRestore: (event: any) => void; voidingId: string | null }) {
+function PaperLedgerTimeline({ events, onEdit, onVoid, onRestore, voidingId }: { events: any[]; onEdit: (event: any) => void; onVoid: (event: any) => void; onRestore: (event: any) => void; voidingId: string | null }) {
   return <div className="space-y-3">{events.map((event) => {
     const isProduct = event.eventType === "product";
     return <div key={`${event.eventType}-${event.id}`} className={`flex items-start justify-between gap-4 rounded-2xl border p-4 ${isProduct ? "border-danger/25 bg-danger/[0.045]" : "border-primary/15 bg-primary/[0.035]"}`}>
@@ -454,7 +487,7 @@ function PaperLedgerTimeline({ events, onVoid, onRestore, voidingId }: { events:
         <div className="mt-1 text-xs text-muted-foreground">{isoToDDMMYYYY(event.eventDate)}{event.voidedAt ? ` · أُلغي في ${isoToDDMMYYYY(event.voidedAt)}` : ""}{event.notes ? ` · ${event.notes}` : ""}</div>
         {isProduct ? <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>الكمية: <b>{event.quantity}</b></span><span>البيع: <b className="text-danger">{fmt(event.saleTotal)} ج.م</b></span><span className={event.profitAmount >= 0 ? "text-success" : "text-danger"}>الربح: <b>{fmt(event.profitAmount)} ج.م · {event.profitPercentage.toFixed(2)}%</b></span>{event.voidReason && <span className="text-danger">سبب الإلغاء: <b>{event.voidReason}</b></span>}</div> : <div className="mt-2">{event.voided ? <Badge variant="outline" className="border-danger/30 text-danger">ملغى</Badge> : <Badge variant="outline" className="border-success/30 text-success">فعال</Badge>}{event.voidReason && <span className="ms-2 text-xs text-danger">سبب الإلغاء: {event.voidReason}</span>}</div>}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-2">{isProduct ? <strong className="whitespace-nowrap text-danger">منتج ورقي</strong> : <><strong className={`whitespace-nowrap text-lg ${event.voided ? "text-muted-foreground line-through" : "text-success"}`}>{fmt(event.amount)} ج.م</strong>{!event.voided ? <Button type="button" size="sm" variant="outline" disabled={voidingId === event.id} onClick={() => onVoid(event)}>{voidingId === event.id ? "جاري الإلغاء..." : "إلغاء السداد"}</Button> : <Button type="button" size="sm" variant="outline" disabled={voidingId === event.id} onClick={() => onRestore(event)}>{voidingId === event.id ? "جاري الاسترجاع..." : "استرجاع السداد"}</Button>}</>}</div>
+      <div className="flex shrink-0 flex-col items-end gap-2">{isProduct ? <strong className="whitespace-nowrap text-danger">منتج ورقي</strong> : <strong className={`whitespace-nowrap text-lg ${event.voided ? "text-muted-foreground line-through" : "text-success"}`}>{fmt(event.amount)} ج.م</strong>}{!event.voided && <div className="flex items-center gap-1"><Button type="button" size="icon" variant="ghost" title="تعديل التعامل" aria-label="تعديل التعامل" disabled={voidingId === event.id} onClick={() => onEdit(event)}><Pencil className="h-4 w-4" /></Button><Button type="button" size="icon" variant="ghost" title="إلغاء السداد" aria-label="إلغاء السداد" disabled={voidingId === event.id} onClick={() => onVoid(event)}><Trash2 className="h-4 w-4 text-danger" /></Button></div>}{event.voided && <Button type="button" size="icon" variant="ghost" title="استرجاع السداد" aria-label="استرجاع السداد" disabled={voidingId === event.id} onClick={() => onRestore(event)}><Check className="h-4 w-4 text-success" /></Button>}</div>
     </div>;
   })}</div>;
 }

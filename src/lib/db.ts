@@ -855,6 +855,15 @@ export const db = {
     return data;
   },
 
+  async updateCustomerLegacyPaperPayment(paymentId: string, paidDate: string, amount: number, notes: string | null, items: Array<{ productName: string; acquiredDate: string; quantity: number; purchaseUnitAmount: number; saleUnitAmount: number }>): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("update_customer_legacy_paper_payment", {
+      p_payment_id: paymentId, p_paid_date: paidDate, p_amount: amount, p_notes: notes,
+      p_items: items.map((item) => ({ product_name: item.productName, acquired_date: item.acquiredDate, quantity: item.quantity, purchase_unit_amount: item.purchaseUnitAmount, sale_unit_amount: item.saleUnitAmount })),
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async restoreCustomerLegacyPaperPayment(paymentId: string): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("restore_customer_legacy_paper_payment", {
       p_payment_id: paymentId,
