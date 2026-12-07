@@ -4,6 +4,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { DatePickerField } from "@/components/DatePickerField";
 import { useDB, db, fmt, type Customer } from "@/lib/store";
@@ -69,6 +71,8 @@ export default function PaperLedgerPage() {
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [voidingId, setVoidingId] = useState<string | null>(null);
+  const [voidDialogRecord, setVoidDialogRecord] = useState<any | null>(null);
+  const [voidReason, setVoidReason] = useState("تم تسجيل السداد بالخطأ");
   const [operationId, setOperationId] = useState<string | null>(null);
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [formStep, setFormStep] = useState<1 | 2 | 3 | 4>(1);
@@ -152,13 +156,17 @@ export default function PaperLedgerPage() {
   const voidRecord = async (record: any) => {
     const paymentId = record.eventType === "product" ? record.paymentId : record.id;
     if (!paymentId) return toast.error("تعذر تحديد العملية المرتبطة");
-    const reason = window.prompt("اكتب سبب إلغاء سداد الدفتر الورقي:", "تم تسجيل السداد بالخطأ");
-    if (reason === null) return;
-    if (!reason.trim()) return toast.error("سبب الإلغاء مطلوب");
+    setVoidReason("تم تسجيل السداد بالخطأ");
+    setVoidDialogRecord({ ...record, paymentId });
+  };
+
+  const confirmVoidRecord = async () => {
+    if (!voidDialogRecord || !voidReason.trim()) return toast.error("سبب الإلغاء مطلوب");
     try {
-      setVoidingId(paymentId);
-      await db.voidCustomerLegacyPaperPayment(paymentId, reason.trim());
+      setVoidingId(voidDialogRecord.paymentId);
+      await db.voidCustomerLegacyPaperPayment(voidDialogRecord.paymentId, voidReason.trim());
       toast.success("تم إلغاء السداد مع الاحتفاظ بسجله");
+      setVoidDialogRecord(null);
       await loadRecords(selectedCustomer);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر إلغاء السداد");
@@ -465,6 +473,23 @@ export default function PaperLedgerPage() {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-info/15 bg-info/[0.035] px-4 py-3 text-sm"><span className="font-bold">القسط القادم</span><span className="text-info">{chartData.installmentScheduleCount === 0 ? "لم يتم إنشاء جدول أقساط لهذا العميل" : chartData.nextInstallment ? `${fmt(chartData.nextInstallment.remainingAmount)} ج.م · ${isoToDDMMYYYY(chartData.nextInstallment.dueDate)}` : "لا يوجد قسط مستحق قادم"}{chartData.installmentScheduleCount > 0 && ` · إجمالي المتبقي القادم ${fmt(chartData.upcomingAmount)} ج.م`}</span></div>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">حالة سداد الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">السدادات الورقية فقط · لا تشمل جدول الأقساط</p></div><span className="text-xs text-muted-foreground">{chartData.paperTotalMonths} شهرًا في الفترة</span></div><div className="relative mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData.donut} dataKey="value" nameKey="name" innerRadius={66} outerRadius={92} paddingAngle={3} stroke="none">{chartData.donut.map((entry) => <Cell key={entry.name} fill={entry.color} />)}</Pie><Tooltip formatter={(value: any, name: any) => [`${Number(value)} شهر`, name]} /></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-black tabular-nums">{chartData.paidMonths} <span className="text-base font-bold">من {chartData.paperTotalMonths}</span></span><span className="text-xs text-muted-foreground">شهور مسددة ورقيًا</span></div></div><div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{chartData.donut.map((entry) => <span key={entry.name} className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color }} />{entry.name}</span>)}</div></div></div><div className="bezel-shell"><div className="bezel-core p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black">دفعات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">السدادات الورقية فقط · {chartData.periodLabel}</p></div>{chartData.activeScopedCount === 1 && <Badge variant="outline" className="border-primary/30 text-primary">سداد واحد في الفترة</Badge>}</div>{chartData.activeScopedCount === 0 ? <div className="grid h-64 place-items-center text-center text-sm text-muted-foreground">لا توجد سدادات ورقية في الفترة المحددة</div> : <div className="mt-2 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData.monthly} margin={{ top: 12, right: 4, left: -18, bottom: 0 }}><CartesianGrid vertical={false} stroke="hsl(var(--border) / 0.35)" /><XAxis dataKey="label" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip content={<PaperMonthlyTooltip />} cursor={{ fill: "hsl(var(--foreground) / 0.04)" }} /><Bar dataKey="amount" fill="#6675ee" radius={[4, 4, 0, 0]} maxBarSize={18} /></BarChart></ResponsiveContainer></div>}<div className="mt-2 text-center text-xs text-muted-foreground">إجمالي السداد الورقي في الفترة: <b className="text-foreground">{fmt(chartData.total)} ج.م</b></div></div></div></div>
     </section>}
+
+    <Dialog open={Boolean(voidDialogRecord)} onOpenChange={(open) => { if (!open && !voidingId) setVoidDialogRecord(null); }}>
+      <DialogContent dir="rtl" className="max-w-md border-danger/20 bg-card/95">
+        <DialogHeader>
+          <DialogTitle>إلغاء تعامل الدفتر الورقي</DialogTitle>
+          <DialogDescription>سيظل السجل محفوظًا للمراجعة، ولن يؤثر الإلغاء على الفواتير أو الخزينة أو المخزون.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <label htmlFor="paper-void-reason" className="text-sm font-bold">سبب الإلغاء</label>
+          <Textarea id="paper-void-reason" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} placeholder="اكتب سبب الإلغاء" disabled={Boolean(voidingId)} autoFocus />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setVoidDialogRecord(null)} disabled={Boolean(voidingId)}>إلغاء</Button>
+          <Button type="button" variant="destructive" onClick={confirmVoidRecord} disabled={Boolean(voidingId) || !voidReason.trim()}>{voidingId ? "جاري الإلغاء..." : "تأكيد الإلغاء"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </main></PageTransition></AppShell>;
 }
 
