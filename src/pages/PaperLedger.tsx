@@ -655,7 +655,7 @@ export default function PaperLedgerPage() {
     </Dialog>
 
     <Dialog open={shareOpen} onOpenChange={(open) => { if (!shareBusy) setShareOpen(open); }}>
-      <DialogContent dir="rtl" className="max-w-lg border-primary/20 bg-card/95">
+      <DialogContent dir="rtl" className="max-h-[calc(100dvh-1.5rem)] max-w-lg overflow-y-auto overscroll-contain border-primary/20 bg-card/95 sm:max-h-[calc(100dvh-3rem)]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/12 text-primary"><Share2 className="h-4 w-4" /></span>مشاركة حساب الدفتر الورقي</DialogTitle>
           <DialogDescription>أنشئ رابطًا مؤقتًا يتيح للعميل رؤية السدادات والمنتجات والتواريخ فقط، بدون أسعار الشراء أو البيع أو الأرباح.</DialogDescription>
