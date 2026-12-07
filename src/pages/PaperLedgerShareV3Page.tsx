@@ -9,6 +9,8 @@ import { useDB, db, fmt } from "@/lib/store";
 import { useNavigate } from "@/lib/router-compat";
 import { isoToDDMMYYYY } from "@/lib/date-utils";
 import { toast } from "sonner";
+import { useServerFn } from "@tanstack/react-start";
+import { createPaperLedgerShareDirect } from "@/lib/paper-ledger-share-admin.functions";
 
 const daysFromNow = (days: number) => {
   const date = new Date();
@@ -54,6 +56,7 @@ export default function PaperLedgerShareV3Page() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const createDirect = useServerFn(createPaperLedgerShareDirect);
 
   const shareUrl = link?.token && typeof window !== "undefined"
     ? `${window.location.origin}/paper-ledger-share?token=${encodeURIComponent(link.token)}`
@@ -108,7 +111,7 @@ export default function PaperLedgerShareV3Page() {
         const next = links.find((item: any) => item.is_default && usable(item)) ?? links.find(usable);
         if (next) applyLink(next);
         else {
-          const created = await db.createPaperLedgerShareV3({ customerId, expiresAt: endOfDay(expiresDate), maxViews: null, label, showPayments: true, showProducts: true });
+          const created = await createDirect({ data: { customerId, expiresAt: endOfDay(expiresDate), maxViews: null, pin: null, label, showPayments: true, showProducts: true } });
           applyLink(created);
           setLinkError(null);
           toast.success("تم إنشاء رابط مشاركة جديد");
@@ -160,7 +163,7 @@ export default function PaperLedgerShareV3Page() {
     if (!customerId) return;
     setBusy(true);
     try {
-      const created = await db.createPaperLedgerShareV3({ customerId, expiresAt: endOfDay(daysFromNow(30)), maxViews: null, label: "رابط الدفتر الورقي", showPayments: true, showProducts: true });
+      const created = await createDirect({ data: { customerId, expiresAt: endOfDay(daysFromNow(30)), maxViews: null, pin: null, label: "رابط الدفتر الورقي", showPayments: true, showProducts: true } });
       applyLink(created);
       toast.success("تم إنشاء رابط جديد");
     } catch (error) {
