@@ -17,6 +17,14 @@ const daysFromNow = (days: number) => {
 };
 
 const endOfDay = (date: string) => `${date}T23:59:59.000Z`;
+const errorText = (error: unknown, fallback: string) => {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = String((error as { message?: unknown }).message ?? "");
+    if (message) return message;
+  }
+  return fallback;
+};
 
 const usable = (link: any) => Boolean(
   link?.token &&
@@ -82,7 +90,7 @@ export default function PaperLedgerShareV3Page() {
         const details = await db.getCustomerPaperLedger(customerId);
         setLedger(details);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "تعذر تحميل بيانات الدفتر الورقي");
+        toast.error(errorText(error, "تعذر تحميل بيانات الدفتر الورقي"));
         setLoading(false);
         return;
       }
@@ -92,7 +100,7 @@ export default function PaperLedgerShareV3Page() {
         links = await db.getPaperLedgerShareLinksV3(customerId);
       } catch (error) {
         // القائمة اختيارية؛ لا تمنع إنشاء أول رابط صالح.
-        const message = error instanceof Error ? error.message : "تعذر تحميل روابط المشاركة";
+        const message = errorText(error, "تعذر تحميل روابط المشاركة");
         setLinkError(message);
       }
 
@@ -106,7 +114,7 @@ export default function PaperLedgerShareV3Page() {
           toast.success("تم إنشاء رابط مشاركة جديد");
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : "تعذر إنشاء رابط مشاركة جديد";
+        const message = errorText(error, "تعذر إنشاء رابط مشاركة جديد");
         setLinkError(message);
         toast.error(message);
       } finally {
@@ -142,7 +150,7 @@ export default function PaperLedgerShareV3Page() {
       applyLink(updated);
       toast.success("تم حفظ إعدادات الرابط");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر حفظ إعدادات الرابط");
+      toast.error(errorText(error, "تعذر حفظ إعدادات الرابط"));
     } finally {
       setSaving(false);
     }
@@ -156,7 +164,7 @@ export default function PaperLedgerShareV3Page() {
       applyLink(created);
       toast.success("تم إنشاء رابط جديد");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر إنشاء الرابط");
+      toast.error(errorText(error, "تعذر إنشاء الرابط"));
     } finally {
       setBusy(false);
     }
