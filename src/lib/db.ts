@@ -860,7 +860,12 @@ export const db = {
       p_payment_id: paymentId, p_paid_date: paidDate, p_amount: amount, p_notes: notes,
       p_items: items.map((item) => ({ product_name: item.productName, acquired_date: item.acquiredDate, quantity: item.quantity, purchase_unit_amount: item.purchaseUnitAmount, sale_unit_amount: item.saleUnitAmount })),
     });
-    if (error) throw error;
+    if (error) {
+      if (error.code === "PGRST202" || /update_customer_legacy_paper_payment/i.test(String(error.message ?? ""))) {
+        throw new Error("ميزة تعديل الدفتر الورقي غير مفعلة على قاعدة البيانات. شغّل Migration الخاصة بتعديل السداد أولًا.");
+      }
+      throw error;
+    }
     return data;
   },
 
