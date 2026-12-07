@@ -11,12 +11,13 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Printer, Search, UserRound, WalletCards } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Plus, Printer, Search, Trash2, UserRound, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const today = cairoToday;
 type LedgerPeriod = "6" | "12" | "year" | "all";
+type PaperProductDraft = { id: string; productName: string; quantity: string; purchaseUnitAmount: string; saleUnitAmount: string };
 
 function persistCustomerInUrl(customerId: string | null) {
   if (typeof window === "undefined") return;
@@ -39,6 +40,7 @@ export default function PaperLedgerPage() {
   const [paidDate, setPaidDate] = useState(today());
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
+  const [productRows, setProductRows] = useState<PaperProductDraft[]>([]);
   const [records, setRecords] = useState<any[]>([]);
   const [legacyInstallments, setLegacyInstallments] = useState<any[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(false);
@@ -73,6 +75,17 @@ export default function PaperLedgerPage() {
   }, [query]);
 
   const filteredCustomers = customerResults;
+
+  const productSummary = useMemo(() => productRows.reduce((summary, row) => {
+    const quantity = Number(row.quantity) || 0;
+    const purchaseTotal = quantity * (Number(row.purchaseUnitAmount) || 0);
+    const saleTotal = quantity * (Number(row.saleUnitAmount) || 0);
+    summary.purchaseTotal += purchaseTotal;
+    summary.saleTotal += saleTotal;
+    return summary;
+  }, { purchaseTotal: 0, saleTotal: 0 }), [productRows]);
+  const productProfit = productSummary.saleTotal - productSummary.purchaseTotal;
+  const productProfitPercentage = productSummary.saleTotal > 0 ? (productProfit / productSummary.saleTotal) * 100 : 0;
 
   const loadRecords = async (customer: Customer | null) => {
     if (!customer) { setRecords([]); setLegacyInstallments([]); return; }
@@ -111,6 +124,7 @@ export default function PaperLedgerPage() {
     persistCustomerInUrl(customer.id);
     setQuery(customer.name);
     setAmount("");
+    setProductRows([]);
   };
 
   const availableYears = useMemo(() => {
@@ -237,14 +251,23 @@ export default function PaperLedgerPage() {
     const numericAmount = Number(amount);
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     if (!paidDate || !Number.isFinite(numericAmount) || numericAmount <= 0) return toast.error("حدد تاريخ السداد وأدخل مبلغًا صحيحًا");
+    if (productRows.some((row) => !row.productName.trim() || !row.quantity.trim() || !row.purchaseUnitAmount.trim() || !row.saleUnitAmount.trim() || Number(row.quantity) <= 0 || Number(row.purchaseUnitAmount) < 0 || Number(row.saleUnitAmount) < 0)) {
+      return toast.error("أكمل بيانات كل منتج أو احذفه قبل الحفظ");
+    }
     try {
       setSubmitting(true);
       const currentOperationId = operationId ?? crypto.randomUUID();
       setOperationId(currentOperationId);
-      await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null, currentOperationId);
+      await db.recordCustomerLegacyPaperPayment(selectedCustomer.id, paidDate, numericAmount, notes.trim() || null, currentOperationId, productRows.map((row) => ({
+        productName: row.productName.trim(),
+        quantity: Number(row.quantity),
+        purchaseUnitAmount: Number(row.purchaseUnitAmount),
+        saleUnitAmount: Number(row.saleUnitAmount),
+      })));
       toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
       setAmount("");
       setNotes("");
+      setProductRows([]);
       setOperationId(null);
       await loadRecords(selectedCustomer);
     } catch (error) {
@@ -263,6 +286,7 @@ export default function PaperLedgerPage() {
       <div className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
         <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/25"><WalletCards className="h-5 w-5" /></span><div><h2 className="text-lg font-black">تسجيل سداد قديم</h2><p className="mt-1 text-sm text-muted-foreground">اختر العميل ثم سجّل تاريخ اليوم الذي تم فيه السداد فعلًا.</p></div></div>
         <div className="space-y-2"><label className="text-sm font-bold">العميل</label><div className="relative"><Search className="absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => { setQuery(event.target.value); if (selectedCustomerId && event.target.value !== selectedCustomer?.name) setSelectedCustomerId(null); }} placeholder="ابحث بالاسم أو كود العميل أو الهاتف..." className="pe-10" /></div>{!selectedCustomer && <div className="max-h-56 overflow-y-auto rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-1">{filteredCustomers.map((customer) => <button key={customer.id} type="button" onClick={() => selectCustomer(customer)} className="flex w-full items-center justify-between rounded-xl px-3 py-3 text-right transition hover:bg-primary/10"><span className="flex items-center gap-2"><UserRound className="h-4 w-4 text-primary" /><span><b>{customer.name}</b><span className="block text-xs text-muted-foreground">كود {getCustomerCode(customer)}{customer.phone ? ` · ${customer.phone}` : ""}</span></span></span><span className="text-xs text-muted-foreground">اختيار</span></button>)}{filteredCustomers.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">لا يوجد عميل مطابق.</p>}</div>}{selectedCustomer && <div className="flex items-center justify-between rounded-2xl border border-primary/25 bg-primary/8 px-4 py-3"><span><b>{selectedCustomer.name}</b><span className="ms-2 text-xs text-muted-foreground">كود {getCustomerCode(selectedCustomer)}</span></span><Button type="button" size="sm" variant="ghost" onClick={() => { setSelectedCustomerId(null); setQuery(""); }}>تغيير</Button></div>}</div>
+        <div className="space-y-3 rounded-2xl border border-foreground/10 bg-foreground/[0.02] p-3"><div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-black">منتجات السداد الورقي</h3><p className="mt-1 text-xs text-muted-foreground">بيانات تاريخية فقط لا تؤثر على المخزون أو أرباح البرنامج.</p></div><Button type="button" size="sm" variant="outline" onClick={() => setProductRows((rows) => [...rows, { id: crypto.randomUUID(), productName: "", quantity: "1", purchaseUnitAmount: "", saleUnitAmount: "" }])} disabled={submitting}><Plus className="me-1 h-4 w-4" />إضافة منتج</Button></div>{productRows.length === 0 ? <div className="rounded-xl border border-dashed border-foreground/15 px-3 py-4 text-center text-xs text-muted-foreground">يمكنك إضافة منتج واحد أو أكثر لهذا السداد.</div> : <div className="space-y-3">{productRows.map((row, index) => { const quantity = Number(row.quantity) || 0; const purchaseTotal = quantity * (Number(row.purchaseUnitAmount) || 0); const saleTotal = quantity * (Number(row.saleUnitAmount) || 0); const profit = saleTotal - purchaseTotal; const percentage = saleTotal > 0 ? (profit / saleTotal) * 100 : 0; const update = (field: keyof PaperProductDraft, value: string) => { setProductRows((rows) => rows.map((item) => item.id === row.id ? { ...item, [field]: value } : item)); setOperationId(null); }; return <div key={row.id} className="space-y-2 rounded-xl border border-foreground/10 p-3"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-muted-foreground">منتج {index + 1}</span><Button type="button" size="icon" variant="ghost" onClick={() => { setProductRows((rows) => rows.filter((item) => item.id !== row.id)); setOperationId(null); }} disabled={submitting} aria-label="حذف المنتج"><Trash2 className="h-4 w-4 text-danger" /></Button></div><Input value={row.productName} onChange={(event) => update("productName", event.target.value)} placeholder="اسم المنتج" disabled={submitting} /><div className="grid gap-2 sm:grid-cols-3"><Input type="number" min="0.001" step="0.001" value={row.quantity} onChange={(event) => update("quantity", event.target.value)} placeholder="الكمية" disabled={submitting} /><Input type="number" min="0" step="0.01" value={row.purchaseUnitAmount} onChange={(event) => update("purchaseUnitAmount", event.target.value)} placeholder="شراء للوحدة" disabled={submitting} /><Input type="number" min="0" step="0.01" value={row.saleUnitAmount} onChange={(event) => update("saleUnitAmount", event.target.value)} placeholder="بيع للوحدة" disabled={submitting} /></div><div className="flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>الشراء: <b>{fmt(purchaseTotal)} ج.م</b></span><span>البيع: <b>{fmt(saleTotal)} ج.م</b></span><span className={profit >= 0 ? "text-success" : "text-danger"}>الربح: <b>{fmt(profit)} ج.م ({percentage.toFixed(2)}%)</b></span></div></div>; })}</div>} {productRows.length > 0 && <div className="flex flex-wrap justify-between gap-2 border-t border-foreground/10 pt-3 text-xs"><span>إجمالي الشراء: <b>{fmt(productSummary.purchaseTotal)} ج.م</b></span><span>إجمالي البيع: <b>{fmt(productSummary.saleTotal)} ج.م</b></span><span className={productProfit >= 0 ? "text-success" : "text-danger"}>إجمالي الربح: <b>{fmt(productProfit)} ج.م · {productProfitPercentage.toFixed(2)}%</b></span></div>}</div>
         <div className="grid gap-4 sm:grid-cols-2"><label className="space-y-2 text-sm font-bold">تاريخ السداد<DatePickerField value={paidDate} onChange={(value) => { setPaidDate(value); setOperationId(null); }} placeholder="اختر تاريخ السداد" disabled={submitting} /></label><label className="space-y-2 text-sm font-bold">المبلغ<Input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setOperationId(null); }} placeholder="مثال: 500" disabled={submitting} /></label></div>
         <label className="block space-y-2 text-sm font-bold">ملاحظات اختيارية<Input value={notes} onChange={(event) => { setNotes(event.target.value); setOperationId(null); }} placeholder="مثال: مثبت في الدفتر الورقي" disabled={submitting} /></label>
         <div className="rounded-2xl border border-warning/25 bg-warning/8 p-4 text-sm leading-7 text-muted-foreground"><b className="text-warning">مرجعية فقط:</b> هذا السداد لا يغيّر المديونية الحالية، ولا يظهر في تحصيلات اليوم أو الشهر، ولا ينشئ حركة خزينة.</div>

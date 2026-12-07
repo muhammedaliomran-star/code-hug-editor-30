@@ -706,6 +706,17 @@ export const db = {
         id: row.id, paperMonth: row.paper_month, paidDate: row.paid_date,
         amount: Number(row.amount_cents ?? 0) / 100, notes: row.notes ?? null,
         operationId: row.operation_id ?? null, voided: Boolean(row.voided), voidedAt: row.voided_at ?? null, voidReason: row.void_reason ?? null,
+        items: (row.items ?? []).map((item: any) => ({
+          id: item.id,
+          productName: item.product_name ?? "",
+          quantity: Number(item.quantity ?? 0),
+          purchaseUnitAmount: Number(item.purchase_unit_amount_cents ?? 0) / 100,
+          saleUnitAmount: Number(item.sale_unit_amount_cents ?? 0) / 100,
+          purchaseTotal: Number(item.purchase_total_cents ?? 0) / 100,
+          saleTotal: Number(item.sale_total_cents ?? 0) / 100,
+          profitAmount: Number(item.profit_amount_cents ?? 0) / 100,
+          profitPercentage: Number(item.profit_percentage ?? 0),
+        })),
       })),
     };
   },
@@ -752,13 +763,19 @@ export const db = {
     return data;
   },
 
-  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null): Promise<any> {
+  async recordCustomerLegacyPaperPayment(customerId: string, paidDate: string, amount: number, notes?: string | null, operationId?: string | null, items: Array<{ productName: string; quantity: number; purchaseUnitAmount: number; saleUnitAmount: number }> = []): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("record_customer_legacy_paper_payment", {
       p_customer_id: customerId,
       p_paid_date: paidDate,
       p_amount: amount,
       p_notes: notes ?? null,
       p_operation_id: operationId ?? null,
+      p_items: items.map((item) => ({
+        product_name: item.productName,
+        quantity: item.quantity,
+        purchase_unit_amount: item.purchaseUnitAmount,
+        sale_unit_amount: item.saleUnitAmount,
+      })),
     });
     if (error) throw error;
     return data;
