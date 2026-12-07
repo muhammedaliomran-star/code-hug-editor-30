@@ -16,8 +16,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const today = cairoToday;
+const LAST_PAPER_LEDGER_OPERATION_DATE_KEY = "paper-ledger:last-operation-date";
 type LedgerPeriod = "6" | "12" | "year" | "all";
 type PaperProductDraft = { id: string; productName: string; acquiredDate: string; quantity: string; purchaseUnitAmount: string; saleUnitAmount: string };
+
+function getLastPaperLedgerOperationDate() {
+  if (typeof window === "undefined") return today();
+  return window.localStorage.getItem(LAST_PAPER_LEDGER_OPERATION_DATE_KEY) || today();
+}
 
 function persistCustomerInUrl(customerId: string | null) {
   if (typeof window === "undefined") return;
@@ -37,7 +43,7 @@ export default function PaperLedgerPage() {
     if (typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("customerId");
   });
-  const [paidDate, setPaidDate] = useState(today());
+  const [paidDate, setPaidDate] = useState(getLastPaperLedgerOperationDate);
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [productRows, setProductRows] = useState<PaperProductDraft[]>([]);
@@ -262,6 +268,11 @@ export default function PaperLedgerPage() {
     if (productRows.some((row) => !row.productName.trim() || !row.quantity.trim() || !row.purchaseUnitAmount.trim() || !row.saleUnitAmount.trim() || Number(row.quantity) <= 0 || Number(row.purchaseUnitAmount) < 0 || Number(row.saleUnitAmount) < 0)) {
       return toast.error("أكمل بيانات كل منتج أو احذفه قبل الحفظ");
     }
+    const operationDates = [
+      ...(hasPaymentAmount ? [paidDate] : []),
+      ...productRows.map((row) => row.acquiredDate).filter(Boolean),
+    ].sort();
+    const lastOperationDate = operationDates.at(-1) || paidDate;
     try {
       setSubmitting(true);
       const currentOperationId = operationId ?? crypto.randomUUID();
@@ -274,6 +285,8 @@ export default function PaperLedgerPage() {
         saleUnitAmount: Number(row.saleUnitAmount),
       })));
       toast.success("تم حفظ السداد في سجل الدفتر الورقي فقط");
+      setPaidDate(lastOperationDate);
+      window.localStorage.setItem(LAST_PAPER_LEDGER_OPERATION_DATE_KEY, lastOperationDate);
       setAmount("");
       setNotes("");
       setProductRows([]);
