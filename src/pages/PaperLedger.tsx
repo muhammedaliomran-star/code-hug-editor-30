@@ -14,7 +14,7 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, CalendarDays, Check, Clipboard, FileDown, FileSpreadsheet, Link2, Pencil, Plus, Search, Share2, Trash2, UserRound, WalletCards, XCircle } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, Clipboard, Eye, FileDown, FileSpreadsheet, Link2, LockKeyhole, Pencil, Plus, Search, Share2, Trash2, UserRound, WalletCards, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toPng } from "html-to-image";
@@ -87,6 +87,10 @@ export default function PaperLedgerPage() {
   const [shareExpiry, setShareExpiry] = useState<"quarter-hour" | "hour" | "day" | "two-days" | "month" | "six-months" | "year" | "never">("day");
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [shareExpiresAt, setShareExpiresAt] = useState<string | null>(null);
+  const [shareMaxViews, setShareMaxViews] = useState<"unlimited" | "1" | "5" | "10">("unlimited");
+  const [sharePin, setSharePin] = useState("");
+  const [shareHasPin, setShareHasPin] = useState(false);
+  const [shareViewCount, setShareViewCount] = useState(0);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
@@ -120,6 +124,9 @@ export default function PaperLedgerPage() {
       const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
       setShareToken(current?.token ?? null);
       setShareExpiresAt(current?.expires_at ?? null);
+      setShareMaxViews(current?.max_views ? String(current.max_views) as typeof shareMaxViews : "unlimited");
+      setShareHasPin(Boolean(current?.has_pin));
+      setShareViewCount(Number(current?.view_count ?? 0));
     } catch (error) {
       console.error("[paper-ledger-share] load active token failed", error);
     }
@@ -132,11 +139,14 @@ export default function PaperLedgerPage() {
       const result = await db.createPaperLedgerShareTokenV4({
         customerId: selectedCustomer.id,
         expiresAt: shareExpiryDate(shareExpiry),
-        maxViews: null,
-        pin: null,
+        maxViews: shareMaxViews === "unlimited" ? null : Number(shareMaxViews),
+        pin: sharePin.trim() || null,
       });
       setShareToken(result?.token ?? null);
       setShareExpiresAt(result?.expires_at ?? null);
+      setShareHasPin(Boolean(sharePin.trim()));
+      setShareViewCount(Number(result?.view_count ?? 0));
+      setSharePin("");
       setShareCopied(false);
       toast.success("تم إنشاء رابط مشاركة الحساب");
     } catch (error) {
@@ -153,6 +163,8 @@ export default function PaperLedgerPage() {
       await db.revokePaperLedgerShareTokenV4(shareToken);
       setShareToken(null);
       setShareExpiresAt(null);
+      setShareHasPin(false);
+      setShareViewCount(0);
       setShareCopied(false);
       toast.success("تم إيقاف صلاحية الرابط");
     } catch (error) {
@@ -634,8 +646,26 @@ export default function PaperLedgerPage() {
           </select>
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label htmlFor="paper-share-max-views" className="text-sm font-bold">الحد الأقصى لمرات الفتح</label>
+            <select id="paper-share-max-views" value={shareMaxViews} onChange={(event) => setShareMaxViews(event.target.value as typeof shareMaxViews)} disabled={shareBusy} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
+              <option value="unlimited">بدون حد</option>
+              <option value="1">مرة واحدة</option>
+              <option value="5">5 مرات</option>
+              <option value="10">10 مرات</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="paper-share-pin" className="text-sm font-bold">رمز PIN اختياري</label>
+            <Input id="paper-share-pin" inputMode="numeric" maxLength={12} value={sharePin} onChange={(event) => setSharePin(event.target.value.replace(/\D/g, ""))} placeholder={shareHasPin ? "محمي برمز محفوظ" : "4 أرقام على الأقل"} disabled={shareBusy || Boolean(shareToken)} />
+          </div>
+        </div>
+        <p className="text-xs leading-6 text-muted-foreground">حد مرات الفتح يحسب مرات فتح الرابط، وليس عدد أشخاص فريدين. إنشاء رابط جديد يستبدل الإعدادات السابقة لهذا الرابط الجديد.</p>
+
         {shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
           <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><Link2 className="h-5 w-5 text-success" /></div>
+          <div className="flex flex-wrap gap-2 text-xs"><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1"><Eye className="h-3.5 w-3.5" />تم فتحه {shareViewCount} مرة</span><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1">{shareMaxViews === "unlimited" ? "بدون حد للفتح" : `الحد الأقصى ${shareMaxViews} مرات`}</span>{shareHasPin && <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-2.5 py-1 text-primary"><LockKeyhole className="h-3.5 w-3.5" />محمي بـ PIN</span>}</div>
           <div className="flex gap-2"><Input readOnly value={shareUrl} dir="ltr" className="min-w-0 text-xs" /><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ"}</Button></div>
           <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
         </div> : <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-sm text-muted-foreground">لا يوجد رابط فعال لهذا العميل حاليًا.</div>}
