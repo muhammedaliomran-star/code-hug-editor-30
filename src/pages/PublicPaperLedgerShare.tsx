@@ -15,7 +15,7 @@ export default function PublicPaperLedgerShare() {
   const [checkingPin, setCheckingPin] = useState(false);
 
   const load = async (nextPin?: string) => {
-    const result = await fetchLedger({ data: { token, pin: nextPin } });
+    const result = await fetchLedger({ data: { token, pin: nextPin, userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined } });
     if (result?.requires_pin) { setRequiresPin(true); setLedger(null); return; }
     setRequiresPin(false); setLedger(result);
   };
