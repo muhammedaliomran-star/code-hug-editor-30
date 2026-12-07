@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { DatePickerField } from "@/components/DatePickerField";
 import { useDB, db, fmt, type Customer } from "@/lib/store";
@@ -475,7 +476,7 @@ export default function PaperLedgerPage() {
   if (data.loading) return <AppShell><PageLoadingSkeleton /></AppShell>;
 
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
-    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={sharePaperLedger} disabled={!selectedCustomer}><Share2 className="me-2 h-4 w-4" />مشاركة الحساب</Button><Button variant="outline" onClick={exportExcel} disabled={!selectedCustomer}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button><Button variant="outline" onClick={() => printReport(true)} disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />PDF</Button><Button variant="outline" onClick={() => printReport(false)} disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة</Button></div>} />
+    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={sharePaperLedger} disabled={!selectedCustomer}><Share2 className="me-2 h-4 w-4" />مشاركة الحساب</Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة / تصدير</Button></DropdownMenuTrigger><DropdownMenuContent align="end" dir="rtl" className="w-44 rounded-2xl p-2"><DropdownMenuItem onClick={() => printReport(true)} className="gap-2 rounded-xl"><FileDown className="h-4 w-4" />تصدير PDF</DropdownMenuItem><DropdownMenuItem onClick={exportExcel} className="gap-2 rounded-xl"><FileSpreadsheet className="h-4 w-4" />تصدير Excel</DropdownMenuItem><DropdownMenuItem onClick={() => printReport(false)} className="gap-2 rounded-xl"><Printer className="h-4 w-4" />طباعة مباشرة</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>} />
 
     <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div id="paper-ledger-entry" className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
