@@ -221,10 +221,7 @@ export default function PaperLedgerPage() {
   const sharePaperLedger = async () => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     try {
-      const token = await db.createPaperLedgerShareToken(selectedCustomer.id);
-      const url = `${window.location.origin}/paper-ledger-share/${token}`;
-      if (navigator.share) await navigator.share({ title: `سجل الدفتر الورقي - ${selectedCustomer.name}`, url });
-      else { await navigator.clipboard.writeText(url); toast.success("تم نسخ رابط سجل الدفتر الورقي"); }
+      navigate(`/paper-ledger-share?customerId=${encodeURIComponent(selectedCustomer.id)}`);
     } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المشاركة"); }
   };
 
