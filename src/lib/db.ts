@@ -869,10 +869,30 @@ export const db = {
     return data;
   },
 
-  async createPaperLedgerShareToken(customerId: string): Promise<string> {
-    const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token", { p_customer_id: customerId });
+  async createPaperLedgerShareToken(customerId: string, expiresAt?: string | null, maxViews?: number | null): Promise<string> {
+    const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token", {
+      p_customer_id: customerId,
+      p_expires_at: expiresAt ?? undefined,
+      p_max_views: maxViews ?? undefined,
+    });
     if (error) throw error;
     return String(data);
+  },
+
+  async getPaperLedgerShareSettings(customerId: string): Promise<any | null> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_settings", { p_customer_id: customerId });
+    if (error) throw error;
+    return data ?? null;
+  },
+
+  async updatePaperLedgerShareSettings(customerId: string, expiresAt: string, maxViews: number | null): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_settings", {
+      p_customer_id: customerId,
+      p_expires_at: expiresAt,
+      p_max_views: maxViews,
+    });
+    if (error) throw error;
+    return data;
   },
 
   async revokePaperLedgerShareTokens(customerId: string): Promise<void> {
