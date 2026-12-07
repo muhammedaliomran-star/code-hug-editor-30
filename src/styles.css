@@ -658,3 +658,28 @@ gpt-eng-badge {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* Keep the selected customer name readable on narrow paper-ledger screens. */
+@media (max-width: 640px) {
+  [dir="rtl"] .bezel-core:has(input[placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."]) [class~="bg-primary/8"] {
+    align-items: flex-start;
+  }
+
+  [dir="rtl"] .bezel-core:has(input[placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."]) [class~="bg-primary/8"] > span:first-child {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+  }
+
+  [dir="rtl"] .bezel-core:has(input[placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."]) [class~="bg-primary/8"] > span:first-child > b {
+    display: block;
+    line-height: 1.6;
+    white-space: normal;
+  }
+
+  [dir="rtl"] .bezel-core:has(input[placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."]) [class~="bg-primary/8"] > span:first-child > span {
+    display: block;
+    margin-inline-start: 0;
+    margin-top: 0.15rem;
+  }
+}
