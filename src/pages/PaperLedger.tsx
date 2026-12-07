@@ -93,6 +93,7 @@ export default function PaperLedgerPage() {
   const [shareViewCount, setShareViewCount] = useState(0);
   const [shareAccessLog, setShareAccessLog] = useState<any[]>([]);
   const [shareBusy, setShareBusy] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
@@ -121,19 +122,32 @@ export default function PaperLedgerPage() {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     setShareOpen(true);
     setShareCopied(false);
+    setShareLoading(true);
+    setShareToken(null);
+    setShareExpiresAt(null);
+    setShareHasPin(false);
+    setShareViewCount(0);
+    setShareAccessLog([]);
     try {
-      const [current, accessLog] = await Promise.all([
-        db.getPaperLedgerShareTokenV4(selectedCustomer.id),
-        db.getPaperLedgerShareAccessLogV4(selectedCustomer.id),
-      ]);
+      const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
       setShareToken(current?.token ?? null);
       setShareExpiresAt(current?.expires_at ?? null);
       setShareMaxViews(current?.max_views ? String(current.max_views) as typeof shareMaxViews : "unlimited");
       setShareHasPin(Boolean(current?.has_pin));
       setShareViewCount(Number(current?.view_count ?? 0));
-      setShareAccessLog(accessLog);
     } catch (error) {
       console.error("[paper-ledger-share] load active token failed", error);
+      toast.error(error instanceof Error ? error.message : "تعذر تحميل حالة رابط المشاركة");
+    } finally {
+      setShareLoading(false);
+    }
+    try {
+      const accessLog = await db.getPaperLedgerShareAccessLogV4(selectedCustomer.id);
+      setShareAccessLog(accessLog);
+    } catch (error) {
+      // The access log is optional for displaying the active link. Keep the link usable
+      // when the access-log migration has not been applied yet.
+      console.warn("[paper-ledger-share] access log unavailable", error);
     }
   };
 
@@ -174,7 +188,7 @@ export default function PaperLedgerPage() {
       setShareCopied(false);
       toast.success("تم إيقاف صلاحية الرابط");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر إيقاف الرابط");
+      toast.error(error instanceof Error ? `تعذر إيقاف رابط المشاركة: ${error.message}` : "تعذر إيقاف رابط المشاركة");
     } finally {
       setShareBusy(false);
     }
@@ -640,7 +654,7 @@ export default function PaperLedgerPage() {
 
         <div className="space-y-2">
           <label htmlFor="paper-share-expiry" className="text-sm font-bold">مدة صلاحية الرابط</label>
-          <select id="paper-share-expiry" value={shareExpiry} onChange={(event) => setShareExpiry(event.target.value as typeof shareExpiry)} disabled={shareBusy} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
+          <select id="paper-share-expiry" value={shareExpiry} onChange={(event) => setShareExpiry(event.target.value as typeof shareExpiry)} disabled={shareBusy || shareLoading} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
             <option value="quarter-hour">ربع ساعة</option>
             <option value="hour">ساعة</option>
             <option value="day">يوم</option>
@@ -655,7 +669,7 @@ export default function PaperLedgerPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <label htmlFor="paper-share-max-views" className="text-sm font-bold">الحد الأقصى لمرات الفتح</label>
-            <select id="paper-share-max-views" value={shareMaxViews} onChange={(event) => setShareMaxViews(event.target.value as typeof shareMaxViews)} disabled={shareBusy} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
+            <select id="paper-share-max-views" value={shareMaxViews} onChange={(event) => setShareMaxViews(event.target.value as typeof shareMaxViews)} disabled={shareBusy || shareLoading} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
               <option value="unlimited">بدون حد</option>
               <option value="1">مرة واحدة</option>
               <option value="5">5 مرات</option>
@@ -664,16 +678,16 @@ export default function PaperLedgerPage() {
           </div>
           <div className="space-y-2">
             <label htmlFor="paper-share-pin" className="text-sm font-bold">رمز PIN اختياري</label>
-            <Input id="paper-share-pin" inputMode="numeric" maxLength={12} value={sharePin} onChange={(event) => setSharePin(event.target.value.replace(/\D/g, ""))} placeholder={shareHasPin ? "محمي برمز محفوظ" : "4 أرقام على الأقل"} disabled={shareBusy || Boolean(shareToken)} />
+            <Input id="paper-share-pin" inputMode="numeric" maxLength={12} value={sharePin} onChange={(event) => setSharePin(event.target.value.replace(/\D/g, ""))} placeholder={shareHasPin ? "محمي برمز محفوظ" : "4 أرقام على الأقل"} disabled={shareBusy || shareLoading || Boolean(shareToken)} />
           </div>
         </div>
         <p className="text-xs leading-6 text-muted-foreground">حد مرات الفتح يحسب مرات فتح الرابط، وليس عدد أشخاص فريدين. إنشاء رابط جديد يستبدل الإعدادات السابقة لهذا الرابط الجديد.</p>
 
-        {shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
+        {shareLoading ? <div className="rounded-2xl border border-dashed border-foreground/15 p-5 text-center text-sm text-muted-foreground">جاري تحميل حالة الرابط...</div> : shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
           <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><Link2 className="h-5 w-5 text-success" /></div>
           <div className="flex flex-wrap gap-2 text-xs"><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1"><Eye className="h-3.5 w-3.5" />تم فتحه {shareViewCount} مرة</span><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1">{shareMaxViews === "unlimited" ? "بدون حد للفتح" : `الحد الأقصى ${shareMaxViews} مرات`}</span>{shareHasPin && <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-2.5 py-1 text-primary"><LockKeyhole className="h-3.5 w-3.5" />محمي بـ PIN</span>}</div>
           <div className="flex gap-2"><Input readOnly value={shareUrl} dir="ltr" className="min-w-0 text-xs" /><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ"}</Button></div>
-          <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
+          <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy || shareLoading}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
         </div> : <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-sm text-muted-foreground">لا يوجد رابط فعال لهذا العميل حاليًا.</div>}
 
         {shareToken && <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4">
@@ -683,7 +697,7 @@ export default function PaperLedgerPage() {
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setShareOpen(false)} disabled={shareBusy}>إغلاق</Button>
-          <Button type="button" onClick={generateShareLink} disabled={shareBusy || !selectedCustomer}>{shareBusy ? "جاري الإنشاء..." : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
+          <Button type="button" onClick={generateShareLink} disabled={shareBusy || shareLoading || !selectedCustomer}>{shareBusy ? "جاري الإنشاء..." : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
