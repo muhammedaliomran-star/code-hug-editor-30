@@ -87,17 +87,26 @@ export default function PaperLedgerShareV3Page() {
         return;
       }
 
+      let links: any[] = [];
       try {
-        const links = await db.getPaperLedgerShareLinksV3(customerId);
+        links = await db.getPaperLedgerShareLinksV3(customerId);
+      } catch (error) {
+        // القائمة اختيارية؛ لا تمنع إنشاء أول رابط صالح.
+        const message = error instanceof Error ? error.message : "تعذر تحميل روابط المشاركة";
+        setLinkError(message);
+      }
+
+      try {
         const next = links.find((item: any) => item.is_default && usable(item)) ?? links.find(usable);
         if (next) applyLink(next);
         else {
           const created = await db.createPaperLedgerShareV3({ customerId, expiresAt: endOfDay(expiresDate), maxViews: null, label, showPayments: true, showProducts: true });
           applyLink(created);
+          setLinkError(null);
           toast.success("تم إنشاء رابط مشاركة جديد");
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : "تعذر تحميل روابط المشاركة";
+        const message = error instanceof Error ? error.message : "تعذر إنشاء رابط مشاركة جديد";
         setLinkError(message);
         toast.error(message);
       } finally {
