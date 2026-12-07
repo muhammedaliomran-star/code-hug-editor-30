@@ -13,7 +13,7 @@ import { getCustomerCode } from "@/lib/customer-utils";
 import { cairoToday, isoToDDMMYYYY } from "@/lib/date-utils";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Pencil, Plus, Printer, Search, Trash2, UserRound, WalletCards } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Pencil, Plus, Printer, Search, Share2, Trash2, UserRound, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toPng } from "html-to-image";
@@ -216,6 +216,16 @@ export default function PaperLedgerPage() {
   };
 
   const cancelEdit = () => { setEditingPaymentId(null); setAmount(""); setNotes(""); setProductRows([]); setFormStep(1); };
+
+  const sharePaperLedger = async () => {
+    if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    try {
+      const token = await db.createPaperLedgerShareToken(selectedCustomer.id);
+      const url = `${window.location.origin}/paper-ledger-share/${token}`;
+      if (navigator.share) await navigator.share({ title: `سجل الدفتر الورقي - ${selectedCustomer.name}`, url });
+      else { await navigator.clipboard.writeText(url); toast.success("تم نسخ رابط سجل الدفتر الورقي"); }
+    } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المشاركة"); }
+  };
 
   const selectCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
@@ -465,7 +475,7 @@ export default function PaperLedgerPage() {
   if (data.loading) return <AppShell><PageLoadingSkeleton /></AppShell>;
 
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
-    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={exportExcel} disabled={!selectedCustomer}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button><Button variant="outline" onClick={() => printReport(true)} disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />PDF</Button><Button variant="outline" onClick={() => printReport(false)} disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة</Button></div>} />
+    <PageHeader title="سداد الدفتر الورقي" subtitle="أدخل السدادات القديمة كمرجع تاريخي فقط — بدون إضافة إلى خزينة البرنامج أو تحصيلاته." icon={<BookOpen className="h-6 w-6" />} action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button><Button variant="outline" onClick={sharePaperLedger} disabled={!selectedCustomer}><Share2 className="me-2 h-4 w-4" />مشاركة الحساب</Button><Button variant="outline" onClick={exportExcel} disabled={!selectedCustomer}><FileSpreadsheet className="me-2 h-4 w-4" />Excel</Button><Button variant="outline" onClick={() => printReport(true)} disabled={!selectedCustomer}><FileDown className="me-2 h-4 w-4" />PDF</Button><Button variant="outline" onClick={() => printReport(false)} disabled={!selectedCustomer}><Printer className="me-2 h-4 w-4" />طباعة</Button></div>} />
 
     <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div id="paper-ledger-entry" className="bezel-shell"><div className="bezel-core space-y-5 p-5 sm:p-6">
