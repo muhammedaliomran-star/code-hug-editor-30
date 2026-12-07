@@ -19,7 +19,6 @@ import { Route as BranchesRouteImport } from './routes/branches'
 import { Route as CashboxRouteImport } from './routes/cashbox'
 import { Route as CourierRouteImport } from './routes/courier'
 import { Route as CustomersRouteImport } from './routes/customers'
-import { Route as CustomersCustomerIdRouteImport } from './routes/customers.$customerId'
 import { Route as DailyRouteImport } from './routes/daily'
 import { Route as DeliveryRouteImport } from './routes/delivery'
 import { Route as DiscountsRouteImport } from './routes/discounts'
@@ -41,6 +40,7 @@ import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WarehouseRouteImport } from './routes/warehouse'
+import { Route as CustomersCustomerIdRouteImport } from './routes/customers.$customerId'
 import { Route as InventoryIndexRouteImport } from './routes/inventory.index'
 import { Route as InventoryNewRouteImport } from './routes/inventory.new'
 import { Route as InvoicesIndexRouteImport } from './routes/invoices.index'
@@ -101,11 +101,6 @@ const CourierRoute = CourierRouteImport.update({
 const CustomersRoute = CustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CustomersCustomerIdRoute = CustomersCustomerIdRouteImport.update({
-  id: '/customers/$customerId',
-  path: '/customers/$customerId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DailyRoute = DailyRouteImport.update({
@@ -213,6 +208,11 @@ const WarehouseRoute = WarehouseRouteImport.update({
   path: '/warehouse',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CustomersCustomerIdRoute = CustomersCustomerIdRouteImport.update({
+  id: '/$customerId',
+  path: '/$customerId',
+  getParentRoute: () => CustomersRoute,
+} as any)
 const InventoryIndexRoute = InventoryIndexRouteImport.update({
   id: '/inventory/',
   path: '/inventory/',
@@ -279,8 +279,7 @@ export interface FileRoutesByFullPath {
   '/branches': typeof BranchesRoute
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
-  '/customers': typeof CustomersRoute
-  '/customers/$customerId': typeof CustomersCustomerIdRoute
+  '/customers': typeof CustomersRouteWithChildren
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -302,9 +301,10 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/warehouse': typeof WarehouseRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/inventory/new': typeof InventoryNewRoute
-  '/invoices/new': typeof InvoicesNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
+  '/invoices/new': typeof InvoicesNewRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -324,8 +324,7 @@ export interface FileRoutesByTo {
   '/branches': typeof BranchesRoute
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
-  '/customers': typeof CustomersRoute
-  '/customers/$customerId': typeof CustomersCustomerIdRoute
+  '/customers': typeof CustomersRouteWithChildren
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -347,9 +346,10 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/warehouse': typeof WarehouseRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/inventory/new': typeof InventoryNewRoute
-  '/invoices/new': typeof InvoicesNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
+  '/invoices/new': typeof InvoicesNewRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -370,8 +370,7 @@ export interface FileRoutesById {
   '/branches': typeof BranchesRoute
   '/cashbox': typeof CashboxRoute
   '/courier': typeof CourierRoute
-  '/customers': typeof CustomersRoute
-  '/customers/$customerId': typeof CustomersCustomerIdRoute
+  '/customers': typeof CustomersRouteWithChildren
   '/daily': typeof DailyRoute
   '/delivery': typeof DeliveryRoute
   '/discounts': typeof DiscountsRoute
@@ -393,9 +392,10 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/warehouse': typeof WarehouseRoute
+  '/customers/$customerId': typeof CustomersCustomerIdRoute
   '/inventory/new': typeof InventoryNewRoute
-  '/invoices/new': typeof InvoicesNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
+  '/invoices/new': typeof InvoicesNewRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -418,7 +418,6 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
-    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
@@ -440,7 +439,9 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/warehouse'
+    | '/customers/$customerId'
     | '/inventory/new'
+    | '/invoices/drafts'
     | '/invoices/new'
     | '/purchases/new'
     | '/receipt/$token'
@@ -462,13 +463,13 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
-    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
     | '/expenses'
     | '/landing'
     | '/owner'
+    | '/paper-ledger'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -483,7 +484,9 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/warehouse'
+    | '/customers/$customerId'
     | '/inventory/new'
+    | '/invoices/drafts'
     | '/invoices/new'
     | '/purchases/new'
     | '/receipt/$token'
@@ -505,13 +508,13 @@ export interface FileRouteTypes {
     | '/cashbox'
     | '/courier'
     | '/customers'
-    | '/customers/$customerId'
     | '/daily'
     | '/delivery'
     | '/discounts'
     | '/expenses'
     | '/landing'
     | '/owner'
+    | '/paper-ledger'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -526,7 +529,9 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/warehouse'
+    | '/customers/$customerId'
     | '/inventory/new'
+    | '/invoices/drafts'
     | '/invoices/new'
     | '/purchases/new'
     | '/receipt/$token'
@@ -548,8 +553,7 @@ export interface RootRouteChildren {
   BranchesRoute: typeof BranchesRoute
   CashboxRoute: typeof CashboxRoute
   CourierRoute: typeof CourierRoute
-  CustomersRoute: typeof CustomersRoute
-  CustomersCustomerIdRoute: typeof CustomersCustomerIdRoute
+  CustomersRoute: typeof CustomersRouteWithChildren
   DailyRoute: typeof DailyRoute
   DeliveryRoute: typeof DeliveryRoute
   DiscountsRoute: typeof DiscountsRoute
@@ -572,8 +576,8 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   WarehouseRoute: typeof WarehouseRoute
   InventoryNewRoute: typeof InventoryNewRoute
-  InvoicesNewRoute: typeof InvoicesNewRoute
   InvoicesDraftsRoute: typeof InvoicesDraftsRoute
+  InvoicesNewRoute: typeof InvoicesNewRoute
   PurchasesNewRoute: typeof PurchasesNewRoute
   ReceiptTokenRoute: typeof ReceiptTokenRoute
   ShippingDayRoute: typeof ShippingDayRoute
@@ -654,13 +658,6 @@ declare module '@tanstack/react-router' {
       path: '/customers'
       fullPath: '/customers'
       preLoaderRoute: typeof CustomersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/customers/$customerId': {
-      id: '/customers/$customerId'
-      path: '/customers/$customerId'
-      fullPath: '/customers/$customerId'
-      preLoaderRoute: typeof CustomersCustomerIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/daily': {
@@ -810,6 +807,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WarehouseRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/customers/$customerId': {
+      id: '/customers/$customerId'
+      path: '/$customerId'
+      fullPath: '/customers/$customerId'
+      preLoaderRoute: typeof CustomersCustomerIdRouteImport
+      parentRoute: typeof CustomersRoute
+    }
     '/inventory/': {
       id: '/inventory/'
       path: '/inventory'
@@ -831,18 +835,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InvoicesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/invoices/new': {
-      id: '/invoices/new'
-      path: '/invoices/new'
-      fullPath: '/invoices/new'
-      preLoaderRoute: typeof InvoicesNewRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/invoices/drafts': {
       id: '/invoices/drafts'
       path: '/invoices/drafts'
       fullPath: '/invoices/drafts'
       preLoaderRoute: typeof InvoicesDraftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invoices/new': {
+      id: '/invoices/new'
+      path: '/invoices/new'
+      fullPath: '/invoices/new'
+      preLoaderRoute: typeof InvoicesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/purchases/': {
@@ -890,6 +894,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface CustomersRouteChildren {
+  CustomersCustomerIdRoute: typeof CustomersCustomerIdRoute
+}
+
+const CustomersRouteChildren: CustomersRouteChildren = {
+  CustomersCustomerIdRoute: CustomersCustomerIdRoute,
+}
+
+const CustomersRouteWithChildren = CustomersRoute._addFileChildren(
+  CustomersRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
@@ -900,8 +916,7 @@ const rootRouteChildren: RootRouteChildren = {
   BranchesRoute: BranchesRoute,
   CashboxRoute: CashboxRoute,
   CourierRoute: CourierRoute,
-  CustomersRoute: CustomersRoute,
-  CustomersCustomerIdRoute: CustomersCustomerIdRoute,
+  CustomersRoute: CustomersRouteWithChildren,
   DailyRoute: DailyRoute,
   DeliveryRoute: DeliveryRoute,
   DiscountsRoute: DiscountsRoute,
@@ -924,8 +939,8 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   WarehouseRoute: WarehouseRoute,
   InventoryNewRoute: InventoryNewRoute,
-  InvoicesNewRoute: InvoicesNewRoute,
   InvoicesDraftsRoute: InvoicesDraftsRoute,
+  InvoicesNewRoute: InvoicesNewRoute,
   PurchasesNewRoute: PurchasesNewRoute,
   ReceiptTokenRoute: ReceiptTokenRoute,
   ShippingDayRoute: ShippingDayRoute,
