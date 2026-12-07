@@ -24,6 +24,13 @@ const readableError = (error: unknown, fallback: string) => {
   }
   return fallback;
 };
+const isUsableShareToken = (item: any) => Boolean(
+  item?.token &&
+  !item.revoked_at &&
+  !item.is_paused &&
+  (!item.expires_at || new Date(item.expires_at).getTime() > Date.now()) &&
+  (!item.max_views || Number(item.view_count ?? 0) < Number(item.max_views)),
+);
 
 export default function PaperLedgerSharePage() {
   const data = useDB();
@@ -56,6 +63,7 @@ export default function PaperLedgerSharePage() {
   const [busyAction, setBusyAction] = useState<"new" | "revoke" | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [copied, setCopied] = useState(false);
+  const [shareLoadError, setShareLoadError] = useState<string | null>(null);
   const shareUrl = token && typeof window !== "undefined" ? `${window.location.origin}/paper-ledger-share?token=${encodeURIComponent(token)}` : "";
   const customer = data.customers.find((item) => item.id === customerId);
 
@@ -99,13 +107,13 @@ export default function PaperLedgerSharePage() {
     }
     setShareTokens(tokens);
     setTokenEvents(events);
-    const selected = tokens.find((item: any) => item.token === preferredToken)
-      ?? tokens.find((item: any) => item.is_default && !item.revoked_at)
-      ?? tokens.find((item: any) => !item.revoked_at);
+    const selected = tokens.find((item: any) => item.token === preferredToken && isUsableShareToken(item))
+      ?? tokens.find((item: any) => item.is_default && isUsableShareToken(item))
+      ?? tokens.find(isUsableShareToken);
     if (selected) applyTokenSettings(selected);
   };
 
-  const issueToken = async (date = expiryDate, limit = maxViewsValue === "unlimited" ? null : Number(maxViewsValue)) => {
+  const issueToken = async (date = expiryDate, limit = maxViewsValue === "unlimited" ? null : Number(maxViewsValue), makeDefault = true) => {
     if (!customerId) return;
     const created = await db.createPaperLedgerShareTokenV2({
       customerId,
@@ -115,15 +123,19 @@ export default function PaperLedgerSharePage() {
       label: linkLabel,
       showPayments,
       showProducts,
-      isDefault,
+      isDefault: makeDefault,
     });
+    if (created?.token) {
+      applyTokenSettings({ ...created, token: created.token });
+      setShareLoadError(null);
+    }
     await refreshShareManagement(created?.token ?? null);
   };
 
   useEffect(() => {
     if (!customerId) { setLoading(false); return; }
-    void Promise.all([db.getCustomerPaperLedger(customerId), db.getPaperLedgerShareSettings(customerId)])
-      .then(async ([details, settings]) => {
+    void Promise.all([db.getCustomerPaperLedger(customerId)])
+      .then(async ([details]) => {
         setLedger(details);
         let tokens: any[] = [];
         let events: any[] = [];
@@ -140,13 +152,18 @@ export default function PaperLedgerSharePage() {
           // سجل الوصول إضافة اختيارية؛ لا يمنع فتح صفحة المشاركة قبل تطبيق migration الخاصة به.
           setAccessLog([]);
         }
-        const selected = tokens.find((item: any) => item.is_default && !item.revoked_at)
-          ?? tokens.find((item: any) => !item.revoked_at);
+        const selected = tokens.find((item: any) => item.is_default && isUsableShareToken(item))
+          ?? tokens.find(isUsableShareToken);
         if (selected) applyTokenSettings(selected);
-        else if (settings) applySettings(settings);
-        else await issueToken();
+        else {
+          // لا نعيد استخدام Token منتهي أو ملغى؛ لأن ذلك ينتج رابطًا يُنسخ بنجاح ثم يرفضه الرابط العام.
+          await issueToken(expiryDate, maxViewsValue === "unlimited" ? null : Number(maxViewsValue), true);
+        }
       })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "تعذر تجهيز صفحة المشاركة"))
+      .catch((error) => {
+        setShareLoadError(readableError(error, "تعذر إنشاء رابط مشاركة صالح"));
+        toast.error(readableError(error, "تعذر تجهيز صفحة المشاركة"));
+      })
       .finally(() => setLoading(false));
   }, [customerId]);
 
@@ -160,8 +177,8 @@ export default function PaperLedgerSharePage() {
     const qr = qrcode(0, "M"); qr.addData(shareUrl); qr.make(); return qr.createDataURL(5, 0);
   }, [shareUrl]);
 
-  const copyLink = async () => { if (!shareUrl) return; await navigator.clipboard.writeText(shareUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1800); toast.success("تم نسخ رابط مشاركة الدفتر الورقي"); };
-  const shareLink = async () => { if (!shareUrl) return; if (navigator.share) await navigator.share({ title: `سجل الدفتر الورقي - ${customer?.name ?? "العميل"}`, url: shareUrl }); else await copyLink(); };
+  const copyLink = async () => { if (!linkActive) { toast.error("الرابط الحالي غير صالح. أنشئ رابطًا جديدًا أولًا."); return; } await navigator.clipboard.writeText(shareUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1800); toast.success("تم نسخ رابط مشاركة الدفتر الورقي"); };
+  const shareLink = async () => { if (!linkActive) { toast.error("الرابط الحالي غير صالح. أنشئ رابطًا جديدًا أولًا."); return; } if (navigator.share) await navigator.share({ title: `سجل الدفتر الورقي - ${customer?.name ?? "العميل"}`, url: shareUrl }); else await copyLink(); };
   const downloadQr = () => { if (!qrDataUrl) return; const link = document.createElement("a"); link.href = qrDataUrl; link.download = `paper-ledger-${customer?.name ?? "share"}.png`; link.click(); };
   const shareQr = async () => { if (!qrDataUrl) return; try { const blob = await (await fetch(qrDataUrl)).blob(); const file = new File([blob], "paper-ledger-qr.png", { type: "image/png" }); if (navigator.canShare?.({ files: [file] }) && navigator.share) await navigator.share({ title: "QR الدفتر الورقي", files: [file] }); else await copyLink(); } catch { await copyLink(); } };
 
@@ -212,7 +229,7 @@ export default function PaperLedgerSharePage() {
   };
 
   const shareWhatsApp = () => {
-    if (!shareUrl) return;
+    if (!linkActive) { toast.error("الرابط الحالي غير صالح. أنشئ رابطًا جديدًا أولًا."); return; }
     const message = `حساب الدفتر الورقي للعميل ${customer?.name ?? ""}: ${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
@@ -252,7 +269,7 @@ export default function PaperLedgerSharePage() {
     <section className="bezel-shell"><div className="share-management-core bezel-core flex flex-col gap-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><BookOpen className="h-6 w-6" /></span><div><h2 className="text-lg font-black">معاينة المشاركة</h2><p className="text-sm text-muted-foreground">العميل: {customer.name}</p></div></div>{linkActive ? <div className="text-end"><span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-3 py-1 text-xs font-bold text-success"><ShieldCheck className="h-4 w-4" />الرابط فعال</span>{expiryLabel && <p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground"><CalendarClock className="h-3.5 w-3.5" />صالح حتى {expiryLabel}</p>}</div> : <div className="text-end"><span className="inline-flex items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3 py-1 text-xs font-bold text-destructive"><XCircle className="h-4 w-4" />{token ? inactiveReason : "الرابط ملغى"}</span>{expiryLabel && <p className="mt-1 text-xs text-muted-foreground">يمكن إعادة تفعيله بتعديل الإعدادات أو إنشاء رابط جديد</p>}</div>}</div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي المنتجات</span><strong className="mt-2 block text-xl">{fmt(totals.sales)} ج.م</strong><p className="mt-1 text-[11px] text-muted-foreground">القيمة الظاهرة للعميل</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">إجمالي السداد</span><strong className="mt-2 block text-xl text-success">{fmt(totals.paid)} ج.م</strong><p className="mt-1 text-[11px] text-muted-foreground">السدادات الفعالة فقط</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">مرات فتح الرابط</span><strong className="mt-2 flex items-center gap-2 text-xl"><Eye className="h-5 w-5 text-primary" />{usageLabel}</strong><p className="mt-1 text-[11px] text-muted-foreground">ليست عدد أشخاص فريدين</p></div><div className="rounded-2xl border border-foreground/10 p-4"><span className="text-xs text-muted-foreground">حالة الرابط</span><strong className={`mt-2 block text-xl ${linkActive ? "text-success" : "text-destructive"}`}>{linkActive ? "فعال" : "غير فعال"}</strong><p className="mt-1 text-[11px] text-muted-foreground">{expiryLabel ? `ينتهي ${expiryLabel}` : "راجع إعدادات الوصول"}</p></div></div>
-      <div className="grid gap-5 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 md:grid-cols-[1fr_auto] md:items-center"><div><label className="text-xs font-bold text-muted-foreground">رابط العميل</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><div title={shareUrl} dir="ltr" className="min-w-0 flex-1 truncate rounded-xl border border-foreground/10 bg-background/70 px-3 py-2 text-xs text-muted-foreground">{shareUrl ? `${shareUrl.slice(0, 30)}…${shareUrl.slice(-12)}` : "لا يوجد رابط فعال"}</div><Button onClick={copyLink} disabled={!token}>{copied ? <Check className="me-2 h-4 w-4" /> : <Copy className="me-2 h-4 w-4" />}{copied ? "تم النسخ" : "نسخ الرابط"}</Button></div><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground"><span>تاريخ الإنشاء: {createdAt ? isoToDDMMYYYY(createdAt.slice(0, 10)) : "—"}</span><span>الانتهاء: {expiryLabel ?? "—"}</span></div><p className="mt-2 text-xs text-muted-foreground">الرابط لا يعرض سعر الشراء أو الربح أو بيانات التطبيق.</p></div>{qrDataUrl && <div className="rounded-2xl border border-foreground/10 bg-background/40 p-3 text-center"><img src={qrDataUrl} alt="رمز QR لمشاركة الدفتر الورقي" className="mx-auto h-28 w-28" /><p className="mt-2 text-[11px] font-bold text-muted-foreground">مسح QR</p><div className="mt-2 flex justify-center gap-1"><Button size="sm" variant="outline" onClick={downloadQr} title="تحميل QR"><Download className="h-4 w-4" /></Button><Button size="sm" variant="outline" onClick={shareQr} title="مشاركة QR"><Share2 className="h-4 w-4" /></Button></div></div>}</div>
+      <div className="grid gap-5 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 md:grid-cols-[1fr_auto] md:items-center"><div><label className="text-xs font-bold text-muted-foreground">رابط العميل</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><div title={shareUrl} dir="ltr" className="min-w-0 flex-1 truncate rounded-xl border border-foreground/10 bg-background/70 px-3 py-2 text-xs text-muted-foreground">{shareUrl ? `${shareUrl.slice(0, 30)}…${shareUrl.slice(-12)}` : "لا يوجد رابط فعال"}</div><Button onClick={copyLink} disabled={!linkActive}>{copied ? <Check className="me-2 h-4 w-4" /> : <Copy className="me-2 h-4 w-4" />}{copied ? "تم النسخ" : "نسخ الرابط"}</Button></div><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground"><span>تاريخ الإنشاء: {createdAt ? isoToDDMMYYYY(createdAt.slice(0, 10)) : "—"}</span><span>الانتهاء: {expiryLabel ?? "—"}</span></div><p className="mt-2 text-xs text-muted-foreground">الرابط لا يعرض سعر الشراء أو الربح أو بيانات التطبيق.</p>{shareLoadError && <p className="mt-2 text-xs font-bold text-destructive">{shareLoadError}</p>}</div>{qrDataUrl && <div className="rounded-2xl border border-foreground/10 bg-background/40 p-3 text-center"><img src={qrDataUrl} alt="رمز QR لمشاركة الدفتر الورقي" className="mx-auto h-28 w-28" /><p className="mt-2 text-[11px] font-bold text-muted-foreground">مسح QR</p><div className="mt-2 flex justify-center gap-1"><Button size="sm" variant="outline" onClick={downloadQr} title="تحميل QR"><Download className="h-4 w-4" /></Button><Button size="sm" variant="outline" onClick={shareQr} title="مشاركة QR"><Share2 className="h-4 w-4" /></Button></div></div>}</div>
       <section className="rounded-2xl border border-foreground/10 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h3 className="font-black">روابط المشاركة</h3><p className="mt-1 text-xs text-muted-foreground">يمكنك إنشاء أكثر من رابط للعميل وتحديد الرابط الافتراضي.</p></div>
