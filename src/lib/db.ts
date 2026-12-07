@@ -875,6 +875,11 @@ export const db = {
     return String(data);
   },
 
+  async revokePaperLedgerShareTokens(customerId: string): Promise<void> {
+    const { error } = await (supabase.rpc as any)("revoke_paper_ledger_share_tokens", { p_customer_id: customerId });
+    if (error) throw error;
+  },
+
   async restoreCustomerLegacyPaperPayment(paymentId: string): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("restore_customer_legacy_paper_payment", {
       p_payment_id: paymentId,

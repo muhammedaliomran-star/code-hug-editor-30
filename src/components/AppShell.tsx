@@ -175,7 +175,7 @@ function dueOrOverdueCount(
   return invoices.filter((inv) => isDueSoonOrOverdue(inv, daysBefore)).length;
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, hideMobileNavigation = false }: { children: ReactNode; hideMobileNavigation?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { invoices, stockItems, fetchErrors } = useDB();
@@ -380,12 +380,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Mobile bottom nav: 5 core tabs + More sheet */}
-      <MobileBottomBar items={visibleNav} groups={mobileSheetGroups} pathname={location.pathname} overdueCount={overdueCount} />
+      {!hideMobileNavigation && <MobileBottomBar items={visibleNav} groups={mobileSheetGroups} pathname={location.pathname} overdueCount={overdueCount} />}
 
       {/* علامة القمر — ظاهرة دايماً على الموبايل */}
-      <div className="fixed left-3 top-3 z-40 md:hidden">
+      {!hideMobileNavigation && <div className="fixed left-3 top-3 z-40 md:hidden">
         <ThemeToggle className="h-10 w-10 backdrop-blur-xl" />
-      </div>
+      </div>}
 
       <main className="min-w-0 flex-1 px-4 pb-32 pt-10 text-right md:px-12 md:pb-16 md:pt-16">
         {serverLinked === false && (
