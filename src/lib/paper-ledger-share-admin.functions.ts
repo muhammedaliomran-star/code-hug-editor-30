@@ -25,7 +25,7 @@ export const createPaperLedgerShareDirect = createServerFn({ method: "POST" })
     if (customerError) throw new Error(customerError.message);
     if (!customer) throw new Error("العميل غير موجود أو غير تابع للمستخدم الحالي");
 
-    const { randomUUID, createHash } = await import("node:crypto");
+    const { randomUUID } = await import("node:crypto");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const token = randomUUID();
 
@@ -38,7 +38,6 @@ export const createPaperLedgerShareDirect = createServerFn({ method: "POST" })
         expires_at: data.expiresAt,
         max_views: data.maxViews,
         view_count: 0,
-        pin_hash: data.pin ? createHash("sha256").update(data.pin).digest("hex") : null,
       })
       .select("token,created_at,expires_at,max_views,view_count")
       .single();
