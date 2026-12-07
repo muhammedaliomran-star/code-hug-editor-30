@@ -150,7 +150,13 @@ export default function PaperLedgerSharePage() {
   if (loading) return <AppShell hideMobileNavigation><main className="grid min-h-[70vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></main></AppShell>;
   if (!customer || !ledger) return <AppShell hideMobileNavigation><PageTransition><main className="mx-auto max-w-2xl p-8 text-center" dir="rtl"><BookOpen className="mx-auto h-10 w-10 text-muted-foreground" /><h1 className="mt-4 text-xl font-black">تعذر تجهيز مشاركة الدفتر</h1><Button className="mt-5" onClick={() => navigate("/paper-ledger")}>العودة للدفتر الورقي</Button></main></PageTransition></AppShell>;
 
-  const expiryLabel = expiresAt && expiresAt.slice(0, 10) >= "2999-01-01" ? "بدون انتهاء" : expiresAt ? isoToDDMMYYYY(expiresAt.slice(0, 10)) : null;
+  const expiryLabel = expiresAt && expiresAt.slice(0, 10) >= "2999-01-01"
+    ? "بدون انتهاء"
+    : expiresAt && new Date(expiresAt).getTime() - Date.now() <= 24 * 60 * 60 * 1000
+      ? new Intl.DateTimeFormat("ar-EG", { dateStyle: "short", timeStyle: "short" }).format(new Date(expiresAt))
+      : expiresAt
+        ? isoToDDMMYYYY(expiresAt.slice(0, 10))
+        : null;
   const usageLabel = maxViews ? `${viewCount} من ${maxViews} فتحة` : `${viewCount} فتحة`;
   const linkActive = Boolean(token && (!maxViews || viewCount < maxViews) && (!expiresAt || new Date(expiresAt).getTime() > Date.now()));
   const inactiveReason = maxViews && viewCount >= maxViews ? "اكتمل الحد الأقصى للفتح" : "انتهت صلاحية الرابط";
