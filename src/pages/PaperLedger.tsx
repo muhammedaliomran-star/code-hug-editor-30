@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { ArrowRight, BookOpen, CalendarDays, Check, FileDown, FileSpreadsheet, Plus, Printer, Search, Trash2, UserRound, WalletCards } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { toPng } from "html-to-image";
+import { jsPDF } from "jspdf";
 
 const today = cairoToday;
 const LAST_PAPER_LEDGER_OPERATION_DATE_KEY = "paper-ledger:last-operation-date";
@@ -315,7 +317,7 @@ export default function PaperLedgerPage() {
     XLSX.writeFile(workbook, `سجل_دفتر_ورقي_${getCustomerCode(selectedCustomer)}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
-  const printReport = (asPdf = false) => {
+  const printReport = async (asPdf = false) => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     const esc = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] ?? char));
     const scopedKeys = new Set(chartData.monthly.map((month) => month.key));
@@ -326,7 +328,29 @@ export default function PaperLedgerPage() {
     ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const rows = reportRows.map((row, index) => `<tr><td>${index + 1}</td><td>${esc(row.type)}</td><td>${esc(row.product)}</td><td>${esc(row.date)}</td><td>${esc(row.quantity)}</td><td>${esc(row.sale)}</td><td>${esc(row.profit)}</td><td>${esc(row.status)}</td><td>${esc(row.notes)}</td></tr>`).join("");
     const title = asPdf ? "كشف سداد الدفتر الورقي — حفظ PDF" : "كشف سداد الدفتر الورقي";
-    const report = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Tahoma,"Segoe UI",sans-serif;color:#17202a;background:#fff;margin:0;padding:28px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding-bottom:14px}.muted{color:#64748b;font-size:12px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:19px;font-weight:800;margin-top:5px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:11px}th,td{border:1px solid #dbe4e8;padding:7px;text-align:right}th{background:#ecfdf5;color:#065f46}@media print{body{padding:0}button{display:none}}</style></head><body><div class="head"><div><h1>كشف سجل تعاملات الدفتر الورقي</h1><div class="muted">العميل: ${esc(selectedCustomer.name)} · كود: ${esc(getCustomerCode(selectedCustomer))}</div></div><div class="muted">تاريخ الإصدار: ${esc(new Date().toLocaleDateString("ar-EG"))}</div></div><div class="summary"><div class="box"><div class="label">عدد الشهور المسددة</div><div class="value">${esc(chartData.paidMonths)} شهر</div></div><div class="box"><div class="label">إجمالي السداد</div><div class="value">${esc(fmt(chartData.total))} ج.م</div></div><div class="box"><div class="label">عدد التعاملات في الفترة</div><div class="value">${esc(reportRows.length)}</div></div></div><table><thead><tr><th>م</th><th>نوع العملية</th><th>المنتج</th><th>التاريخ</th><th>الكمية</th><th>البيع</th><th>الربح</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>${rows || `<tr><td colspan="9">لا توجد تعاملات في الفترة المحددة</td></tr>`}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    const report = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Tahoma,"Segoe UI",sans-serif;color:#17202a;background:#fff;margin:0;padding:28px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding-bottom:14px}.muted{color:#64748b;font-size:12px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.box{border:1px solid #dbe4e8;border-radius:10px;padding:12px}.label{font-size:11px;color:#64748b}.value{font-size:19px;font-weight:800;margin-top:5px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:11px}th,td{border:1px solid #dbe4e8;padding:7px;text-align:right}th{background:#ecfdf5;color:#065f46}@media print{body{padding:0}button{display:none}}</style></head><body><div class="head"><div><h1>كشف سجل تعاملات الدفتر الورقي</h1><div class="muted">العميل: ${esc(selectedCustomer.name)} · كود: ${esc(getCustomerCode(selectedCustomer))}</div></div><div class="muted">تاريخ الإصدار: ${esc(new Date().toLocaleDateString("ar-EG"))}</div></div><div class="summary"><div class="box"><div class="label">عدد الشهور المسددة</div><div class="value">${esc(chartData.paidMonths)} شهر</div></div><div class="box"><div class="label">إجمالي السداد</div><div class="value">${esc(fmt(chartData.total))} ج.م</div></div><div class="box"><div class="label">عدد التعاملات في الفترة</div><div class="value">${esc(reportRows.length)}</div></div></div><table><thead><tr><th>م</th><th>نوع العملية</th><th>المنتج</th><th>التاريخ</th><th>الكمية</th><th>البيع</th><th>الربح</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>${rows || `<tr><td colspan="9">لا توجد تعاملات في الفترة المحددة</td></tr>`}</tbody></table></body></html>`;
+    if (asPdf) {
+      const bodyMarkup = report.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? "";
+      const styleMarkup = report.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:-100000px;top:0;width:794px;background:#fff;z-index:-1";
+      host.innerHTML = `<style>${styleMarkup}.paper-ledger-pdf-page{box-sizing:border-box;width:794px;min-height:1123px;padding:28px;background:#fff;color:#17202a;direction:rtl;overflow:hidden}</style><div class="paper-ledger-pdf-page">${bodyMarkup}</div>`;
+      document.body.appendChild(host);
+      try {
+        if ("fonts" in document) await (document as Document & { fonts: FontFaceSet }).fonts.ready;
+        const page = host.querySelector<HTMLElement>(".paper-ledger-pdf-page");
+        if (!page) throw new Error("تعذر تجهيز ملف PDF");
+        const image = await toPng(page, { width: 794, height: 1123, pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
+        const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+        pdf.addImage(image, "PNG", 0, 0, 210, 297, undefined, "FAST");
+        pdf.save(`سجل_دفتر_ورقي_${getCustomerCode(selectedCustomer)}_${today()}.pdf`);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "تعذر إنشاء ملف PDF");
+      } finally {
+        host.remove();
+      }
+      return;
+    }
     const popup = window.open("", "_blank", "noopener,noreferrer,width=1000,height=760");
     if (!popup) return toast.error("اسمح بفتح النوافذ المنبثقة لإخراج الكشف");
     popup.document.write(report);
