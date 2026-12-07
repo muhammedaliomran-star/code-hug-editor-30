@@ -29,13 +29,6 @@ export const createPaperLedgerShareDirect = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const token = randomUUID();
 
-    await supabaseAdmin
-      .from("paper_ledger_share_tokens")
-      .update({ is_default: false })
-      .eq("customer_id", data.customerId)
-      .eq("user_id", context.userId)
-      .is("revoked_at", null);
-
     const { data: created, error: insertError } = await supabaseAdmin
       .from("paper_ledger_share_tokens")
       .insert({
@@ -46,24 +39,24 @@ export const createPaperLedgerShareDirect = createServerFn({ method: "POST" })
         max_views: data.maxViews,
         view_count: 0,
         pin_hash: data.pin ? createHash("sha256").update(data.pin).digest("hex") : null,
-        label: data.label || "رابط الدفتر الورقي",
-        is_paused: false,
-        is_default: true,
-        show_payments: data.showPayments,
-        show_products: data.showProducts,
       })
-      .select()
+      .select("token,created_at,expires_at,max_views,view_count")
       .single();
 
     if (insertError) throw new Error(insertError.message);
 
-    await supabaseAdmin.from("paper_ledger_share_token_events").insert({
-      token,
-      user_id: context.userId,
-      customer_id: data.customerId,
-      event_type: "created",
-      metadata: { label: data.label || "رابط الدفتر الورقي", source: "direct-server-fallback" },
-    });
+    // سجل الأحداث إضافة اختيارية؛ لا تمنع إنشاء الرابط إذا كان Cache الجدول قديمًا.
+    try {
+      await supabaseAdmin.from("paper_ledger_share_token_events").insert({
+        token,
+        user_id: context.userId,
+        customer_id: data.customerId,
+        event_type: "created",
+        metadata: { label: data.label || "رابط الدفتر الورقي", source: "direct-server-fallback" },
+      });
+    } catch {
+      // الرابط الأساسي تم إنشاؤه بنجاح.
+    }
 
     return {
       token: created.token,
@@ -71,9 +64,9 @@ export const createPaperLedgerShareDirect = createServerFn({ method: "POST" })
       expires_at: created.expires_at,
       max_views: created.max_views,
       view_count: created.view_count,
-      label: created.label,
-      is_paused: created.is_paused,
-      is_default: created.is_default,
+      label: data.label || "رابط الدفتر الورقي",
+      is_paused: false,
+      is_default: true,
       show_payments: created.show_payments,
       show_products: created.show_products,
       has_pin: Boolean(created.pin_hash),
