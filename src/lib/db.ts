@@ -901,6 +901,17 @@ export const db = {
     if (error) throw error;
   },
 
+  async updatePaperLedgerShareTokenV4(input: { token: string; expiresAt?: string | null; maxViews?: number | null; pin?: string | null }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_token_v4", {
+      p_token: input.token,
+      p_expires_at: input.expiresAt ?? null,
+      p_max_views: input.maxViews ?? null,
+      p_pin: input.pin ?? null,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async getPaperLedgerShareAccessLogV4(customerId: string): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_access_log_v4", {
       p_customer_id: customerId,

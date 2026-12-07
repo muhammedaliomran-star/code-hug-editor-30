@@ -108,6 +108,10 @@ export default function PaperLedgerPage() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const [shareAccessExpanded, setShareAccessExpanded] = useState(false);
+  const [sharePinEditing, setSharePinEditing] = useState(false);
+  const [sharePinConfirm, setSharePinConfirm] = useState("");
+  const [shareRevokeConfirm, setShareRevokeConfirm] = useState(false);
 
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
     ?? customerResults.find((customer) => customer.id === selectedCustomerId)
@@ -141,6 +145,10 @@ export default function PaperLedgerPage() {
     setShareHasPin(false);
     setShareViewCount(0);
     setShareAccessLog([]);
+    setShareAccessExpanded(false);
+    setSharePinEditing(false);
+    setSharePin("");
+    setSharePinConfirm("");
     try {
       const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
       setShareToken(current?.token ?? null);
@@ -168,6 +176,8 @@ export default function PaperLedgerPage() {
 
   const generateShareLink = async () => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
+    if (sharePin.trim() !== sharePinConfirm.trim()) return toast.error("رمزا PIN غير متطابقين");
+    if (sharePin.trim() && sharePin.trim().length < 4) return toast.error("رمز PIN يجب أن يكون 4 أرقام على الأقل");
     try {
       setShareBusy(true);
       const result = await db.createPaperLedgerShareTokenV4({
@@ -181,6 +191,7 @@ export default function PaperLedgerPage() {
       setShareHasPin(Boolean(sharePin.trim()));
       setShareViewCount(Number(result?.view_count ?? 0));
       setSharePin("");
+      setSharePinConfirm("");
       setShareCopied(false);
       toast.success("تم إنشاء رابط مشاركة الحساب");
     } catch (error) {
@@ -209,6 +220,30 @@ export default function PaperLedgerPage() {
     }
   };
 
+  const updateSharePin = async () => {
+    if (!shareToken) return;
+    if (sharePin.trim() !== sharePinConfirm.trim()) return toast.error("رمزا PIN غير متطابقين");
+    if (sharePin.trim() && sharePin.trim().length < 4) return toast.error("رمز PIN يجب أن يكون 4 أرقام على الأقل");
+    try {
+      setShareBusy(true);
+      const result = await db.updatePaperLedgerShareTokenV4({
+        token: shareToken,
+        expiresAt: shareExpiresAt,
+        maxViews: shareMaxViews === "unlimited" ? null : Number(shareMaxViews),
+        pin: sharePin.trim() || null,
+      });
+      setShareHasPin(Boolean(result?.has_pin));
+      setSharePin("");
+      setSharePinConfirm("");
+      setSharePinEditing(false);
+      toast.success(result?.has_pin ? "تم تغيير رمز PIN" : "تمت إزالة حماية PIN");
+    } catch (error) {
+      toast.error(readableShareError(error, "تعذر تحديث رمز PIN"));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const copyShareLink = async () => {
     if (!shareUrl) return;
     try {
@@ -219,6 +254,11 @@ export default function PaperLedgerPage() {
     } catch {
       toast.error("تعذر نسخ الرابط تلقائيًا");
     }
+  };
+
+  const openShareLink = () => {
+    if (!shareUrl) return;
+    window.open(shareUrl, "_blank", "noopener,noreferrer");
   };
 
   useEffect(() => {
@@ -692,28 +732,37 @@ export default function PaperLedgerPage() {
             </select>
           </div>
           <div className="space-y-2">
-            <label htmlFor="paper-share-pin" className="text-sm font-bold">رمز PIN اختياري</label>
-            <Input id="paper-share-pin" inputMode="numeric" maxLength={12} value={sharePin} onChange={(event) => setSharePin(event.target.value.replace(/\D/g, ""))} placeholder={shareHasPin ? "محمي برمز محفوظ" : "4 أرقام على الأقل"} disabled={shareBusy || shareLoading || Boolean(shareToken)} />
+            <label htmlFor="paper-share-pin" className="text-sm font-bold">رمز PIN</label>
+            {shareToken && !sharePinEditing ? <div className="flex h-11 items-center justify-between rounded-xl border border-foreground/10 bg-background/50 px-3 text-xs"><span className={shareHasPin ? "text-primary" : "text-muted-foreground"}>{shareHasPin ? "محمي برمز PIN" : "غير محمي"}</span><Button type="button" variant="ghost" size="sm" onClick={() => { setSharePinEditing(true); setSharePin(""); setSharePinConfirm(""); }} disabled={shareBusy}>تغيير PIN</Button></div> : <><Input id="paper-share-pin" inputMode="numeric" maxLength={12} value={sharePin} onChange={(event) => setSharePin(event.target.value.replace(/\D/g, ""))} placeholder="4 أرقام على الأقل — اتركه فارغًا لإزالة PIN" disabled={shareBusy || shareLoading} /><Input inputMode="numeric" maxLength={12} value={sharePinConfirm} onChange={(event) => setSharePinConfirm(event.target.value.replace(/\D/g, ""))} placeholder="تأكيد رمز PIN" disabled={shareBusy || shareLoading} />{shareToken && <Button type="button" variant="outline" size="sm" onClick={updateSharePin} disabled={shareBusy || shareLoading}>حفظ تغيير PIN</Button>}</>}
           </div>
         </div>
         <p className="text-xs leading-6 text-muted-foreground">حد مرات الفتح يحسب مرات فتح الرابط، وليس عدد أشخاص فريدين. إنشاء رابط جديد يستبدل الإعدادات السابقة لهذا الرابط الجديد.</p>
 
         {shareLoading ? <div className="rounded-2xl border border-dashed border-foreground/15 p-5 text-center text-sm text-muted-foreground">جاري تحميل حالة الرابط...</div> : shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
           <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><Link2 className="h-5 w-5 text-success" /></div>
-          <div className="flex flex-wrap gap-2 text-xs"><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1"><Eye className="h-3.5 w-3.5" />تم فتحه {shareViewCount} مرة</span><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1">{shareMaxViews === "unlimited" ? "بدون حد للفتح" : `الحد الأقصى ${shareMaxViews} مرات`}</span>{shareHasPin && <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-2.5 py-1 text-primary"><LockKeyhole className="h-3.5 w-3.5" />محمي بـ PIN</span>}</div>
-          <div className="flex gap-2"><Input readOnly value={shareUrl} dir="ltr" className="min-w-0 text-xs" /><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ"}</Button></div>
-          <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy || shareLoading}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
+          <div className="flex flex-wrap gap-2 text-xs"><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1"><Eye className="h-3.5 w-3.5" />{shareMaxViews === "unlimited" ? `تم فتحه ${shareViewCount} مرة` : `تم فتح الرابط ${shareViewCount} من ${shareMaxViews} مرات`}</span>{shareHasPin && <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-2.5 py-1 text-primary"><LockKeyhole className="h-3.5 w-3.5" />محمي بـ PIN</span>}</div>
+          <div className="flex flex-col gap-2 sm:flex-row"><div className="min-w-0 flex-1 rounded-xl border border-foreground/10 bg-background/50 px-3 py-2 text-left text-xs text-muted-foreground" dir="ltr" title="سيتم نسخ الرابط كاملًا">{shareUrl.split("?")[0]}/…</div><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ الرابط"}</Button><Button type="button" variant="outline" onClick={openShareLink} className="shrink-0">فتح</Button></div>
+          <p className="text-[11px] text-muted-foreground">زر النسخ ينسخ الرابط الكامل، حتى لو كان مختصرًا في العرض.</p>
+          {shareExpiresAt && new Date(shareExpiresAt).getTime() - Date.now() < 86_400_000 && <p className="rounded-xl border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning">تنبيه: الرابط سينتهي خلال أقل من 24 ساعة.</p>}
+          <Button type="button" variant="outline" className="sticky bottom-0 z-10 w-full border-danger/30 bg-card/95 py-2 text-danger hover:bg-danger/10" onClick={() => setShareRevokeConfirm(true)} disabled={shareBusy || shareLoading}><XCircle className="me-2 h-4 w-4" />إيقاف صلاحية الرابط</Button>
         </div> : <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-sm text-muted-foreground">لا يوجد رابط فعال لهذا العميل حاليًا.</div>}
 
         {shareToken && <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4">
-          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold">سجل الوصول</div><div className="mt-1 text-xs text-muted-foreground">عدد مرات فتح الرابط وليس عدد أشخاص فريدين</div></div><Eye className="h-5 w-5 text-primary" /></div>
-          {shareAccessLog.length === 0 ? <p className="mt-3 text-xs text-muted-foreground">لم يتم فتح الرابط حتى الآن.</p> : <div className="mt-3 space-y-2">{shareAccessLog.slice(0, 3).map((entry, index) => <div key={`${entry.accessed_at}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-foreground/10 px-3 py-2 text-xs"><span>{entry.user_agent_label || "جهاز غير معروف"}</span><span className="text-muted-foreground" dir="ltr">{new Date(entry.accessed_at).toLocaleString("ar-EG")}</span></div>)}</div>}
+          <button type="button" className="flex w-full items-center justify-between gap-3 text-right" onClick={() => setShareAccessExpanded((expanded) => !expanded)}><div><div className="text-sm font-bold">سجل الوصول</div><div className="mt-1 text-xs text-muted-foreground">{shareAccessLog.length ? `آخر فتح: ${new Date(shareAccessLog[0].accessed_at).toLocaleString("ar-EG")}` : "لم يتم فتح الرابط حتى الآن"} · {shareAccessExpanded ? "إخفاء السجل" : "عرض كل السجل"}</div></div><Eye className="h-5 w-5 text-primary" /></button>
+          {shareAccessExpanded && <div className="mt-3 space-y-2">{shareAccessLog.length === 0 ? <p className="text-xs text-muted-foreground">لا توجد جلسات مسجلة.</p> : <>{shareAccessLog.map((entry, index) => <div key={`${entry.accessed_at}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-foreground/10 px-3 py-2 text-xs"><span>{entry.user_agent_label || "جهاز غير معروف"}</span><span className="text-muted-foreground" dir="ltr">{new Date(entry.accessed_at).toLocaleString("ar-EG")}</span></div>)}</>}</div>}
         </div>}
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setShareOpen(false)} disabled={shareBusy}>إغلاق</Button>
           <Button type="button" onClick={generateShareLink} disabled={shareBusy || shareLoading || !selectedCustomer}>{shareBusy ? "جاري الإنشاء..." : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={shareRevokeConfirm} onOpenChange={(open) => { if (!shareBusy) setShareRevokeConfirm(open); }}>
+      <DialogContent dir="rtl" className="max-w-md border-danger/20 bg-card/95">
+        <DialogHeader><DialogTitle>إيقاف رابط المشاركة؟</DialogTitle><DialogDescription>لن يتمكن العميل من فتح الرابط بعد الإيقاف، ويمكنك إنشاء رابط جديد لاحقًا.</DialogDescription></DialogHeader>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setShareRevokeConfirm(false)} disabled={shareBusy}>إلغاء</Button><Button type="button" variant="destructive" onClick={async () => { setShareRevokeConfirm(false); await revokeShareLink(); }} disabled={shareBusy}>تأكيد الإيقاف</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </main></PageTransition></AppShell>;
