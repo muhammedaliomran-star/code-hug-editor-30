@@ -5,6 +5,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useLocation,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -181,7 +182,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function FabIfAuthed() {
   const { user } = useAuth();
+  const location = useLocation();
   if (!user) return null;
+  if (location.pathname === "/paper-ledger-share") return null;
   return <QuickActionsFab />;
 }
 
