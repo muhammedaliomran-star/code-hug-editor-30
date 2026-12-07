@@ -924,7 +924,7 @@ export const db = {
       p_show_products: input.showProducts,
       p_is_default: input.isDefault ?? true,
     });
-    if (error && (error.code === "PGRST202" || /create_paper_ledger_share_v3/i.test(String(error.message ?? "")))) {
+    if (error) {
       return this.createPaperLedgerShareTokenV2({
         customerId: input.customerId,
         expiresAt: input.expiresAt,
