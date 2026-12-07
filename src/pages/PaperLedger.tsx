@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { DatePickerField } from "@/components/DatePickerField";
 import { useDB, db, fmt, type Customer } from "@/lib/store";
@@ -112,6 +113,7 @@ export default function PaperLedgerPage() {
   const [sharePinEditing, setSharePinEditing] = useState(false);
   const [sharePinConfirm, setSharePinConfirm] = useState("");
   const [shareRevokeConfirm, setShareRevokeConfirm] = useState(false);
+  const [shareEditingSettings, setShareEditingSettings] = useState(false);
 
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
     ?? customerResults.find((customer) => customer.id === selectedCustomerId)
@@ -135,6 +137,18 @@ export default function PaperLedgerPage() {
     return new Date(Date.now() + minutes[preset] * 60_000).toISOString();
   };
 
+  const shareExpiryPresetFromDate = (expiresAt: string | null): typeof shareExpiry => {
+    if (!expiresAt) return "never";
+    const remainingMinutes = Math.max(1, (new Date(expiresAt).getTime() - Date.now()) / 60_000);
+    if (remainingMinutes <= 30) return "quarter-hour";
+    if (remainingMinutes <= 90) return "hour";
+    if (remainingMinutes <= 36 * 60) return "day";
+    if (remainingMinutes <= 4 * 24 * 60) return "two-days";
+    if (remainingMinutes <= 45 * 24 * 60) return "month";
+    if (remainingMinutes <= 240 * 24 * 60) return "six-months";
+    return "year";
+  };
+
   const openShareDialog = async () => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
     setShareOpen(true);
@@ -149,10 +163,12 @@ export default function PaperLedgerPage() {
     setSharePinEditing(false);
     setSharePin("");
     setSharePinConfirm("");
+    setShareEditingSettings(false);
     try {
       const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
       setShareToken(current?.token ?? null);
       setShareExpiresAt(current?.expires_at ?? null);
+      setShareExpiry(shareExpiryPresetFromDate(current?.expires_at ?? null));
       setShareMaxViews(current?.max_views ? String(current.max_views) as typeof shareMaxViews : "unlimited");
       setShareHasPin(Boolean(current?.has_pin));
       setShareViewCount(Number(current?.view_count ?? 0));
@@ -231,6 +247,7 @@ export default function PaperLedgerPage() {
         expiresAt: shareExpiresAt,
         maxViews: shareMaxViews === "unlimited" ? null : Number(shareMaxViews),
         pin: sharePin.trim() || null,
+        keepPin: false,
       });
       setShareHasPin(Boolean(result?.has_pin));
       setSharePin("");
@@ -239,6 +256,27 @@ export default function PaperLedgerPage() {
       toast.success(result?.has_pin ? "تم تغيير رمز PIN" : "تمت إزالة حماية PIN");
     } catch (error) {
       toast.error(readableShareError(error, "تعذر تحديث رمز PIN"));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const saveShareSettings = async () => {
+    if (!shareToken) return;
+    try {
+      setShareBusy(true);
+      const result = await db.updatePaperLedgerShareTokenV4({
+        token: shareToken,
+        expiresAt: shareExpiryDate(shareExpiry),
+        maxViews: shareMaxViews === "unlimited" ? null : Number(shareMaxViews),
+        keepPin: true,
+      });
+      setShareExpiresAt(result?.expires_at ?? null);
+      setShareViewCount(Number(result?.view_count ?? shareViewCount));
+      setShareEditingSettings(false);
+      toast.success("تم حفظ إعدادات الرابط");
+    } catch (error) {
+      toast.error(readableShareError(error, "تعذر حفظ إعدادات الرابط"));
     } finally {
       setShareBusy(false);
     }
@@ -709,27 +747,13 @@ export default function PaperLedgerPage() {
 
         <div className="space-y-2">
           <label htmlFor="paper-share-expiry" className="text-sm font-bold">مدة صلاحية الرابط</label>
-          <select id="paper-share-expiry" value={shareExpiry} onChange={(event) => setShareExpiry(event.target.value as typeof shareExpiry)} disabled={shareBusy || shareLoading} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
-            <option value="quarter-hour">ربع ساعة</option>
-            <option value="hour">ساعة</option>
-            <option value="day">يوم</option>
-            <option value="two-days">يومان</option>
-            <option value="month">شهر</option>
-            <option value="six-months">6 أشهر</option>
-            <option value="year">سنة</option>
-            <option value="never">بدون انتهاء</option>
-          </select>
+          <Select value={shareExpiry} onValueChange={(value) => setShareExpiry(value as typeof shareExpiry)} disabled={shareBusy || shareLoading || Boolean(shareToken && !shareEditingSettings)}><SelectTrigger className="h-11 rounded-xl border-foreground/10 bg-background/60"><SelectValue placeholder="اختر مدة الرابط" /></SelectTrigger><SelectContent dir="rtl" className="rounded-2xl border-foreground/10 bg-card/95 p-1"><SelectItem value="quarter-hour" className="rounded-xl py-3">ربع ساعة <span className="block text-[11px] text-muted-foreground">ينتهي سريعًا بعد الإنشاء</span></SelectItem><SelectItem value="hour" className="rounded-xl py-3">ساعة <span className="block text-[11px] text-muted-foreground">مناسب للمراجعة السريعة</span></SelectItem><SelectItem value="day" className="rounded-xl py-3">يوم <span className="block text-[11px] text-muted-foreground">متاح حتى نهاية المدة</span></SelectItem><SelectItem value="two-days" className="rounded-xl py-3">يومان</SelectItem><SelectItem value="month" className="rounded-xl py-3">شهر</SelectItem><SelectItem value="six-months" className="rounded-xl py-3">6 أشهر</SelectItem><SelectItem value="year" className="rounded-xl py-3">سنة</SelectItem><SelectItem value="never" className="rounded-xl py-3">بدون انتهاء <span className="block text-[11px] text-muted-foreground">يظل فعالًا حتى إيقافه</span></SelectItem></SelectContent></Select>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <label htmlFor="paper-share-max-views" className="text-sm font-bold">الحد الأقصى لمرات الفتح</label>
-            <select id="paper-share-max-views" value={shareMaxViews} onChange={(event) => setShareMaxViews(event.target.value as typeof shareMaxViews)} disabled={shareBusy || shareLoading} className="h-11 w-full rounded-xl border border-foreground/10 bg-background/60 px-3 text-sm outline-none transition focus:border-primary">
-              <option value="unlimited">بدون حد</option>
-              <option value="1">مرة واحدة</option>
-              <option value="5">5 مرات</option>
-              <option value="10">10 مرات</option>
-            </select>
+            <Select value={shareMaxViews} onValueChange={(value) => setShareMaxViews(value as typeof shareMaxViews)} disabled={shareBusy || shareLoading || Boolean(shareToken && !shareEditingSettings)}><SelectTrigger className="h-11 rounded-xl border-foreground/10 bg-background/60"><SelectValue placeholder="اختر الحد" /></SelectTrigger><SelectContent dir="rtl" className="rounded-2xl border-foreground/10 bg-card/95 p-1"><SelectItem value="unlimited" className="rounded-xl py-3">بدون حد <span className="block text-[11px] text-muted-foreground">يسمح بالفتح بلا عدد محدد</span></SelectItem><SelectItem value="1" className="rounded-xl py-3">مرة واحدة</SelectItem><SelectItem value="5" className="rounded-xl py-3">5 مرات</SelectItem><SelectItem value="10" className="rounded-xl py-3">10 مرات</SelectItem></SelectContent></Select>
           </div>
           <div className="space-y-2">
             <label htmlFor="paper-share-pin" className="text-sm font-bold">رمز PIN</label>
@@ -739,7 +763,7 @@ export default function PaperLedgerPage() {
         <p className="text-xs leading-6 text-muted-foreground">حد مرات الفتح يحسب مرات فتح الرابط، وليس عدد أشخاص فريدين. إنشاء رابط جديد يستبدل الإعدادات السابقة لهذا الرابط الجديد.</p>
 
         {shareLoading ? <div className="rounded-2xl border border-dashed border-foreground/15 p-5 text-center text-sm text-muted-foreground">جاري تحميل حالة الرابط...</div> : shareUrl ? <div className="space-y-3 rounded-2xl border border-success/20 bg-success/[0.04] p-4">
-          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><Link2 className="h-5 w-5 text-success" /></div>
+          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold text-success">الرابط فعال</div><div className="mt-1 text-xs text-muted-foreground">{shareExpiresAt ? `ينتهي في ${new Date(shareExpiresAt).toLocaleString("ar-EG")}` : "بدون انتهاء"}</div></div><div className="flex items-center gap-2"><Button type="button" variant="ghost" size="sm" onClick={() => setShareEditingSettings((editing) => !editing)} disabled={shareBusy}>{shareEditingSettings ? "إلغاء التعديل" : "تعديل الرابط"}</Button><Link2 className="h-5 w-5 text-success" /></div></div>
           <div className="flex flex-wrap gap-2 text-xs"><span className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2.5 py-1"><Eye className="h-3.5 w-3.5" />{shareMaxViews === "unlimited" ? `تم فتحه ${shareViewCount} مرة` : `تم فتح الرابط ${shareViewCount} من ${shareMaxViews} مرات`}</span>{shareHasPin && <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-2.5 py-1 text-primary"><LockKeyhole className="h-3.5 w-3.5" />محمي بـ PIN</span>}</div>
           <div className="flex flex-col gap-2 sm:flex-row"><div className="min-w-0 flex-1 rounded-xl border border-foreground/10 bg-background/50 px-3 py-2 text-left text-xs text-muted-foreground" dir="ltr" title="سيتم نسخ الرابط كاملًا">{shareUrl.split("?")[0]}/…</div><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ الرابط"}</Button><Button type="button" variant="outline" onClick={openShareLink} className="shrink-0">فتح</Button></div>
           <p className="text-[11px] text-muted-foreground">زر النسخ ينسخ الرابط الكامل، حتى لو كان مختصرًا في العرض.</p>
@@ -754,7 +778,7 @@ export default function PaperLedgerPage() {
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setShareOpen(false)} disabled={shareBusy}>إغلاق</Button>
-          <Button type="button" onClick={generateShareLink} disabled={shareBusy || shareLoading || !selectedCustomer}>{shareBusy ? "جاري الإنشاء..." : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
+          <Button type="button" onClick={shareToken && shareEditingSettings ? saveShareSettings : generateShareLink} disabled={shareBusy || shareLoading || !selectedCustomer}>{shareBusy ? "جاري الحفظ..." : shareToken && shareEditingSettings ? "حفظ تعديلات الرابط" : shareUrl ? "إنشاء رابط جديد" : "توليد الرابط"}<Share2 className="me-2 h-4 w-4" /></Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
