@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import PaperLedgerSharePage from "@/pages/PaperLedgerSharePage";
+import PaperLedgerSharePage from "@/pages/PaperLedgerShareV3Page";
 import PublicPaperLedgerShare from "@/pages/PublicPaperLedgerShare";
 
 function PaperLedgerShareEntry() {
