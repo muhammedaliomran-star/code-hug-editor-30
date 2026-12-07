@@ -352,7 +352,7 @@ export default function PaperLedgerPage() {
       return;
     }
     const popup = window.open("", "_blank", "noopener,noreferrer,width=1000,height=760");
-    if (!popup) return toast.error("اسمح بفتح النوافذ المنبثقة لإخراج الكشف");
+    if (!popup) return toast.error("اسمح بفتح النوافذ المنبثقة للطباعة");
     popup.document.write(report);
     popup.document.close();
   };
