@@ -901,6 +901,14 @@ export const db = {
     if (error) throw error;
   },
 
+  async getPaperLedgerShareAccessLogV4(customerId: string): Promise<any[]> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_access_log_v4", {
+      p_customer_id: customerId,
+    });
+    if (error) throw error;
+    return Array.isArray(data) ? data : [];
+  },
+
   invalidate: fetchAll,
   async addCustomer(c: Partial<Omit<Customer, "id" | "createdAt">> & { name: string }): Promise<Customer | undefined> {
     const user_id = await uid();

@@ -91,6 +91,7 @@ export default function PaperLedgerPage() {
   const [sharePin, setSharePin] = useState("");
   const [shareHasPin, setShareHasPin] = useState(false);
   const [shareViewCount, setShareViewCount] = useState(0);
+  const [shareAccessLog, setShareAccessLog] = useState<any[]>([]);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
@@ -121,12 +122,16 @@ export default function PaperLedgerPage() {
     setShareOpen(true);
     setShareCopied(false);
     try {
-      const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
+      const [current, accessLog] = await Promise.all([
+        db.getPaperLedgerShareTokenV4(selectedCustomer.id),
+        db.getPaperLedgerShareAccessLogV4(selectedCustomer.id),
+      ]);
       setShareToken(current?.token ?? null);
       setShareExpiresAt(current?.expires_at ?? null);
       setShareMaxViews(current?.max_views ? String(current.max_views) as typeof shareMaxViews : "unlimited");
       setShareHasPin(Boolean(current?.has_pin));
       setShareViewCount(Number(current?.view_count ?? 0));
+      setShareAccessLog(accessLog);
     } catch (error) {
       console.error("[paper-ledger-share] load active token failed", error);
     }
@@ -165,6 +170,7 @@ export default function PaperLedgerPage() {
       setShareExpiresAt(null);
       setShareHasPin(false);
       setShareViewCount(0);
+      setShareAccessLog([]);
       setShareCopied(false);
       toast.success("تم إيقاف صلاحية الرابط");
     } catch (error) {
@@ -669,6 +675,11 @@ export default function PaperLedgerPage() {
           <div className="flex gap-2"><Input readOnly value={shareUrl} dir="ltr" className="min-w-0 text-xs" /><Button type="button" onClick={copyShareLink} className="shrink-0"><Clipboard className="me-2 h-4 w-4" />{shareCopied ? "تم النسخ" : "نسخ"}</Button></div>
           <Button type="button" variant="outline" className="w-full border-danger/30 text-danger hover:bg-danger/10" onClick={revokeShareLink} disabled={shareBusy}><XCircle className="me-2 h-4 w-4" />{shareBusy ? "جاري الإيقاف..." : "إيقاف صلاحية الرابط"}</Button>
         </div> : <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-sm text-muted-foreground">لا يوجد رابط فعال لهذا العميل حاليًا.</div>}
+
+        {shareToken && <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4">
+          <div className="flex items-center justify-between gap-3"><div><div className="text-sm font-bold">سجل الوصول</div><div className="mt-1 text-xs text-muted-foreground">عدد مرات فتح الرابط وليس عدد أشخاص فريدين</div></div><Eye className="h-5 w-5 text-primary" /></div>
+          {shareAccessLog.length === 0 ? <p className="mt-3 text-xs text-muted-foreground">لم يتم فتح الرابط حتى الآن.</p> : <div className="mt-3 space-y-2">{shareAccessLog.slice(0, 3).map((entry, index) => <div key={`${entry.accessed_at}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-foreground/10 px-3 py-2 text-xs"><span>{entry.user_agent_label || "جهاز غير معروف"}</span><span className="text-muted-foreground" dir="ltr">{new Date(entry.accessed_at).toLocaleString("ar-EG")}</span></div>)}</div>}
+        </div>}
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setShareOpen(false)} disabled={shareBusy}>إغلاق</Button>
