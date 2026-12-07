@@ -137,7 +137,9 @@ export default function PaperLedgerPage() {
       setShareViewCount(Number(current?.view_count ?? 0));
     } catch (error) {
       console.error("[paper-ledger-share] load active token failed", error);
-      toast.error(error instanceof Error ? error.message : "تعذر تحميل حالة رابط المشاركة");
+      const message = error instanceof Error ? error.message : String(error);
+      const readRpcUnavailable = /get_paper_ledger_share_token_v4|PGRST202|schema cache/i.test(message);
+      if (!readRpcUnavailable) toast.error(message || "تعذر تحميل حالة رابط المشاركة");
     } finally {
       setShareLoading(false);
     }
