@@ -533,7 +533,9 @@ function PaperMonthlyTooltip({ active, payload, label }: any) {
 }
 
 function PaperLedgerTimeline({ events, onEdit, onVoid, onRestore, voidingId }: { events: any[]; onEdit: (event: any) => void; onVoid: (event: any) => void; onRestore: (event: any) => void; voidingId: string | null }) {
-  return <div className="space-y-3">{events.map((event) => {
+  const [filter, setFilter] = useState<"active" | "voided" | "all">("active");
+  const visibleEvents = events.filter((event) => filter === "all" || (filter === "voided" ? event.voided : !event.voided));
+  return <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-2"><span className="px-2 text-xs font-bold text-muted-foreground">عرض السجل</span><div className="flex items-center gap-1" role="group" aria-label="فلترة تعاملات الدفتر الورقي">{([['active', 'الفعالة'], ['voided', 'الملغاة'], ['all', 'الكل']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"}`}>{label} <span className="ms-1 opacity-70">{value === "all" ? events.length : events.filter((event) => value === "voided" ? event.voided : !event.voided).length}</span></button>)}</div></div>{visibleEvents.length === 0 ? <div className="rounded-2xl border border-dashed border-foreground/15 p-8 text-center text-sm text-muted-foreground">لا توجد سجلات {filter === "voided" ? "ملغاة" : "فعالة"} لعرضها.</div> : visibleEvents.map((event) => {
     const isProduct = event.eventType === "product";
     return <div key={`${event.eventType}-${event.id}`} className={`flex items-start justify-between gap-4 rounded-2xl border p-4 ${isProduct ? "border-danger/25 bg-danger/[0.045]" : "border-primary/15 bg-primary/[0.035]"}`}>
       <div className="min-w-0">
