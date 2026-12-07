@@ -16,6 +16,14 @@ type PendingAction = "new" | "revoke" | null;
 const daysFromNow = (days: number) => { const date = new Date(); date.setDate(date.getDate() + days); return date.toISOString().slice(0, 10); };
 const endOfDayIso = (date: string) => `${date}T23:59:59.000Z`;
 const hoursFromNowIso = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+const readableError = (error: unknown, fallback: string) => {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = String((error as { message?: unknown }).message ?? "");
+    if (message) return message;
+  }
+  return fallback;
+};
 
 export default function PaperLedgerSharePage() {
   const data = useDB();
@@ -169,7 +177,7 @@ export default function PaperLedgerSharePage() {
       applyTokenSettings(result);
       await refreshShareManagement(token);
       toast.success("تم تحديث صلاحية رابط المشاركة");
-    } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر حفظ إعدادات الرابط"); }
+    } catch (error) { toast.error(readableError(error, "تعذر حفظ إعدادات الرابط")); }
     finally { setSavingSettings(false); }
   };
 
