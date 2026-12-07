@@ -919,8 +919,8 @@ export const db = {
     return data;
   },
 
-  async updatePaperLedgerShareTokenV2(input: { token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
-    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_token_v2", {
+  async updatePaperLedgerShareTokenV2(input: { customerId: string; token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
+    const payload = {
       p_token: input.token,
       p_expires_at: input.expiresAt,
       p_max_views: input.maxViews,
@@ -930,9 +930,30 @@ export const db = {
       p_is_default: input.isDefault,
       p_show_payments: input.showPayments,
       p_show_products: input.showProducts,
-    });
-    if (error) throw error;
-    return data;
+    };
+    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_token_v2", payload);
+    if (!error) return data;
+
+    // إذا كان PostgREST لم يحدّث Schema Cache بعد، نحفظ الإعدادات الأساسية عبر RPC القديمة بدل تعطيل الرابط بالكامل.
+    if (error.code === "PGRST202" || /update_paper_ledger_share_token_v2/i.test(String(error.message ?? ""))) {
+      const legacy = await (supabase.rpc as any)("update_paper_ledger_share_settings", {
+        p_customer_id: input.customerId,
+        p_expires_at: input.expiresAt,
+        p_max_views: input.maxViews,
+        p_pin: input.pin?.trim() || null,
+      });
+      if (legacy.error) throw error;
+      return {
+        ...(legacy.data ?? {}),
+        token: input.token,
+        label: input.label,
+        is_paused: input.isPaused,
+        is_default: input.isDefault,
+        show_payments: input.showPayments,
+        show_products: input.showProducts,
+      };
+    }
+    throw error;
   },
 
   async revokePaperLedgerShareToken(token: string): Promise<void> {

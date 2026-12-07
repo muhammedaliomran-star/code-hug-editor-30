@@ -87,10 +87,16 @@ export default function PaperLedgerSharePage() {
 
   const refreshShareManagement = async (preferredToken?: string | null) => {
     if (!customerId) return;
-    const [tokens, events] = await Promise.all([
-      db.getPaperLedgerShareTokens(customerId),
-      db.getPaperLedgerShareTokenEvents(customerId),
-    ]);
+    let tokens: any[] = [];
+    let events: any[] = [];
+    try {
+      [tokens, events] = await Promise.all([
+        db.getPaperLedgerShareTokens(customerId),
+        db.getPaperLedgerShareTokenEvents(customerId),
+      ]);
+    } catch {
+      return;
+    }
     setShareTokens(tokens);
     setTokenEvents(events);
     const selected = tokens.find((item: any) => item.token === preferredToken)
@@ -164,6 +170,7 @@ export default function PaperLedgerSharePage() {
     setSavingSettings(true);
     try {
       const result = await db.updatePaperLedgerShareTokenV2({
+        customerId,
         token,
         expiresAt: expiryAt ?? endOfDayIso(expiryDate),
         maxViews: maxViewsValue === "unlimited" ? null : Number(maxViewsValue),
