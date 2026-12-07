@@ -905,41 +905,47 @@ export const db = {
   },
 
   async createPaperLedgerShareTokenV2(input: { customerId: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; showPayments: boolean; showProducts: boolean; isDefault: boolean }): Promise<any> {
-    const payload = {
+    // مسار الإنشاء يعتمد على RPC القديمة المستقرة؛ بعض مشاريع Supabase تحتفظ
+    // بـ PostgREST schema cache قديم رغم وجود RPC v2 في قاعدة البيانات.
+    const legacy = await (supabase.rpc as any)("create_paper_ledger_share_token", {
       p_customer_id: input.customerId,
       p_expires_at: input.expiresAt,
       p_max_views: input.maxViews,
       p_pin: input.pin?.trim() || null,
-      p_label: input.label?.trim() || null,
-      p_show_payments: input.showPayments,
-      p_show_products: input.showProducts,
-      p_is_default: input.isDefault,
-    };
-    const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token_v2", payload);
-    if (!error) return data;
+    });
+    if (legacy.error) throw legacy.error;
 
-    // تشغيل آمن على قواعد البيانات التي لم يصلها Migration إدارة الروابط بعد.
-    if (error.code === "PGRST202" || /create_paper_ledger_share_token_v2/i.test(String(error.message ?? ""))) {
-      const legacy = await (supabase.rpc as any)("create_paper_ledger_share_token", {
-        p_customer_id: input.customerId,
+    const token = String(legacy.data);
+    const fallback = {
+      token,
+      expires_at: input.expiresAt,
+      max_views: input.maxViews,
+      view_count: 0,
+      label: input.label,
+      is_default: input.isDefault,
+      is_paused: false,
+      show_payments: input.showPayments,
+      show_products: input.showProducts,
+    };
+
+    // حفظ الإعدادات المتقدمة اختياري؛ فشلها لا يمنع إنشاء الرابط الأساسي.
+    try {
+      const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_token_v2", {
+        p_token: token,
         p_expires_at: input.expiresAt,
         p_max_views: input.maxViews,
         p_pin: input.pin?.trim() || null,
+        p_label: input.label?.trim() || null,
+        p_is_paused: false,
+        p_is_default: input.isDefault,
+        p_show_payments: input.showPayments,
+        p_show_products: input.showProducts,
       });
-      if (legacy.error) throw error;
-      return {
-        token: String(legacy.data),
-        expires_at: input.expiresAt,
-        max_views: input.maxViews,
-        view_count: 0,
-        label: input.label,
-        is_default: input.isDefault,
-        is_paused: false,
-        show_payments: input.showPayments,
-        show_products: input.showProducts,
-      };
+      if (!error && data) return data;
+    } catch {
+      // التوافق مع Schema Cache القديمة.
     }
-    throw error;
+    return fallback;
   },
 
   async updatePaperLedgerShareTokenV2(input: { customerId: string; token: string; expiresAt: string; maxViews: number | null; pin?: string | null; label?: string | null; isPaused: boolean; isDefault: boolean; showPayments: boolean; showProducts: boolean }): Promise<any> {
