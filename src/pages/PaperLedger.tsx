@@ -20,6 +20,17 @@ const LAST_PAPER_LEDGER_OPERATION_DATE_KEY = "paper-ledger:last-operation-date";
 type LedgerPeriod = "6" | "12" | "year" | "all";
 type PaperProductDraft = { id: string; productName: string; acquiredDate: string; quantity: string; purchaseUnitAmount: string; saleUnitAmount: string };
 
+function paperLedgerPeriodRange(period: LedgerPeriod, selectedYear: string): [string | null, string | null] {
+  const end = today();
+  if (period === "all") return [null, end];
+  if (period === "year") return [`${selectedYear}-01-01`, `${selectedYear}-12-31`];
+  const endDate = new Date(`${end}T12:00:00`);
+  endDate.setDate(1);
+  endDate.setMonth(endDate.getMonth() - (Number(period) - 1));
+  const from = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}-01`;
+  return [from, end];
+}
+
 function getLastPaperLedgerOperationDate() {
   if (typeof window === "undefined") return today();
   return window.localStorage.getItem(LAST_PAPER_LEDGER_OPERATION_DATE_KEY) || today();
@@ -49,6 +60,9 @@ export default function PaperLedgerPage() {
   const [productRows, setProductRows] = useState<PaperProductDraft[]>([]);
   const [records, setRecords] = useState<any[]>([]);
   const [timeline, setTimeline] = useState<any[]>([]);
+  const [timelineHasMore, setTimelineHasMore] = useState(false);
+  const [loadingMoreTimeline, setLoadingMoreTimeline] = useState(false);
+  const [ledgerSummary, setLedgerSummary] = useState<any | null>(null);
   const [legacyInstallments, setLegacyInstallments] = useState<any[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -96,15 +110,18 @@ export default function PaperLedgerPage() {
   const productProfitPercentage = productSummary.saleTotal > 0 ? (productProfit / productSummary.saleTotal) * 100 : 0;
 
   const loadRecords = async (customer: Customer | null) => {
-    if (!customer) { setRecords([]); setTimeline([]); setLegacyInstallments([]); return; }
+    if (!customer) { setRecords([]); setTimeline([]); setTimelineHasMore(false); setLedgerSummary(null); setLegacyInstallments([]); return; }
     setLoadingRecords(true);
     try {
-      const [details, timelineRows] = await Promise.all([
+      const [details, timelinePage, summary] = await Promise.all([
         db.getCustomerPaperLedger(customer.id),
-        db.getCustomerPaperLedgerTimeline(customer.id),
+        db.getCustomerPaperLedgerTimelinePage(customer.id, 50, 0),
+        db.getCustomerPaperLedgerSummary(customer.id, ...paperLedgerPeriodRange(period, selectedYear)),
       ]);
       setRecords(details.paperPayments ?? []);
-      setTimeline(timelineRows);
+      setTimeline(timelinePage.items);
+      setTimelineHasMore(timelinePage.hasMore);
+      setLedgerSummary(summary);
       setLegacyInstallments(details.legacyInstallments ?? []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل الدفتر الورقي");
@@ -113,7 +130,21 @@ export default function PaperLedgerPage() {
     }
   };
 
-  useEffect(() => { void loadRecords(selectedCustomer); }, [selectedCustomerId, selectedCustomer?.id]);
+  useEffect(() => { void loadRecords(selectedCustomer); }, [selectedCustomerId, selectedCustomer?.id, period, selectedYear]);
+
+  const loadMoreTimeline = async () => {
+    if (!selectedCustomer || loadingMoreTimeline || !timelineHasMore) return;
+    setLoadingMoreTimeline(true);
+    try {
+      const page = await db.getCustomerPaperLedgerTimelinePage(selectedCustomer.id, 50, timeline.length);
+      setTimeline((current) => [...current, ...page.items]);
+      setTimelineHasMore(page.hasMore);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تحميل المزيد من السجل");
+    } finally {
+      setLoadingMoreTimeline(false);
+    }
+  };
 
   const voidRecord = async (record: any) => {
     const reason = window.prompt("اكتب سبب إلغاء سداد الدفتر الورقي:", "تم تسجيل السداد بالخطأ");
@@ -126,6 +157,20 @@ export default function PaperLedgerPage() {
       await loadRecords(selectedCustomer);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر إلغاء السداد");
+    } finally {
+      setVoidingId(null);
+    }
+  };
+
+  const restoreRecord = async (record: any) => {
+    if (!window.confirm("سيتم استرجاع السداد والمنتجات المرتبطة به إلى حالة فعال. هل تريد المتابعة؟")) return;
+    try {
+      setVoidingId(record.paymentId ?? record.id);
+      await db.restoreCustomerLegacyPaperPayment(record.paymentId ?? record.id);
+      toast.success("تم استرجاع السداد والمنتجات المرتبطة به");
+      await loadRecords(selectedCustomer);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر استرجاع السداد");
     } finally {
       setVoidingId(null);
     }
@@ -146,8 +191,8 @@ export default function PaperLedgerPage() {
   }, [records]);
 
   const chartData = useMemo(() => {
-    const monthKey = (date: Date) => date.toISOString().slice(0, 7);
-    const current = new Date();
+    const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const current = new Date(`${today()}T12:00:00`);
     current.setDate(1);
     const currentMonthKey = monthKey(current);
     const paymentRecords = records.filter((record) => Number(record.amount ?? 0) > 0);
@@ -159,7 +204,7 @@ export default function PaperLedgerPage() {
       const keys = paymentRecords.filter((record) => !record.voided).map((record) => String(record.paperMonth).slice(0, 7)).sort();
       if (keys.length > 0) {
         const start = new Date(`${keys[0]}-01T12:00:00`);
-        const end = new Date(`${keys[keys.length - 1]}-01T12:00:00`);
+        const end = new Date(`${currentMonthKey}-01T12:00:00`);
         for (const date = new Date(start); date <= end; date.setMonth(date.getMonth() + 1)) monthKeys.push(monthKey(date));
       }
     } else {
@@ -205,8 +250,8 @@ export default function PaperLedgerPage() {
       ? `من ${formatMonth(monthKeys[0])} حتى الآن`
       : period === "year" ? `سنة ${selectedYear}` : `آخر ${period} أشهر`;
     return {
-      paidMonths: paidMonths.size,
-      total: activeScopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
+      paidMonths: ledgerSummary?.paidMonths ?? paidMonths.size,
+      total: ledgerSummary?.totalAmount ?? activeScopedRecords.reduce((sum, record) => sum + Number(record.amount ?? 0), 0),
       scopedRecords,
       latestAmount: Number(latestRecord?.amount ?? 0),
       latestDate: latestRecord?.paidDate ?? null,
@@ -215,16 +260,16 @@ export default function PaperLedgerPage() {
       upcomingAmount: upcomingInstallments.reduce((sum, row) => sum + Number(row.remainingAmount ?? 0), 0),
       installmentScheduleCount: legacyInstallments.length,
       periodLabel,
-      activeScopedCount: activeScopedRecords.length,
-      paperTotalMonths,
-      paperMissedMonths,
+      activeScopedCount: ledgerSummary?.paymentCount ?? activeScopedRecords.length,
+      paperTotalMonths: ledgerSummary?.totalMonths ?? paperTotalMonths,
+      paperMissedMonths: ledgerSummary?.missedMonths ?? paperMissedMonths,
       donut: [
         { name: "مسدد ورقيًا", value: paidMonths.size, color: "#54c92d" },
         { name: "غير مسدد", value: paperMissedMonths, color: "#f4b41a" },
       ],
       monthly,
     };
-  }, [legacyInstallments, period, records, selectedYear]);
+  }, [legacyInstallments, ledgerSummary, period, records, selectedYear]);
 
   const exportExcel = async () => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
@@ -352,7 +397,7 @@ export default function PaperLedgerPage() {
         <div className="flex gap-2 border-t border-foreground/10 pt-4">{formStep > 1 && <Button type="button" variant="outline" className="flex-1" onClick={() => setFormStep((step) => Math.max(step - 1, 1) as 1 | 2 | 3 | 4)} disabled={submitting}>السابق</Button>}{formStep < 4 ? <Button type="button" className="flex-1" onClick={nextFormStep} disabled={submitting}>التالي</Button> : <Button className="flex-1" onClick={save} disabled={submitting || !selectedCustomer}>{submitting ? "جاري الحفظ..." : "حفظ في الدفتر الورقي"}<Check className="me-2 h-4 w-4" /></Button>}</div>
       </div></div>
 
-      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">سجل تعاملات الدفتر الورقي</h2><p className="mt-1 text-sm text-muted-foreground">السدادات والمنتجات المسجلة للعميل، مع الاحتفاظ بالسجلات الملغاة للمراجعة.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل تعاملاته الورقية المسجلة.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد تعاملات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد أو منتج تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <PaperLedgerTimeline events={timeline} onVoid={voidRecord} voidingId={voidingId} />}
+      <div className="bezel-shell"><div className="bezel-core min-h-[28rem] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-3"><div><h2 className="text-lg font-black">سجل تعاملات الدفتر الورقي</h2><p className="mt-1 text-sm text-muted-foreground">السدادات والمنتجات المسجلة للعميل، مع الاحتفاظ بالسجلات الملغاة للمراجعة.</p></div>{selectedCustomer && <Badge variant="outline" className="border-primary/30 text-primary">{records.length} سجلات</Badge>}</div>{!selectedCustomer ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-primary/60" /><div className="mt-3 font-bold">اختر عميلًا لعرض دفتره</div><p className="mt-1 max-w-sm text-sm text-muted-foreground">ابحث عن العميل من النموذج وستظهر هنا كل تعاملاته الورقية المسجلة.</p></div> : loadingRecords ? <div className="grid min-h-[20rem] place-items-center text-sm text-muted-foreground">جاري تحميل سجل الدفتر...</div> : records.length === 0 ? <div className="grid min-h-[20rem] place-items-center rounded-2xl border border-dashed border-foreground/15 p-6 text-center"><BookOpen className="h-10 w-10 text-muted-foreground/60" /><div className="mt-3 font-bold">لا توجد تعاملات ورقية بعد</div><p className="mt-1 text-sm text-muted-foreground">أول سداد أو منتج تسجله سيظهر هنا كمرجع تاريخي.</p></div> : <><PaperLedgerTimeline events={timeline} onVoid={voidRecord} onRestore={restoreRecord} voidingId={voidingId} /><div className="mt-4 flex justify-center">{timelineHasMore && <Button type="button" variant="outline" onClick={loadMoreTimeline} disabled={loadingMoreTimeline}>{loadingMoreTimeline ? "جاري تحميل المزيد..." : "تحميل المزيد"}</Button>}</div></>}
       </div></div>
     </section>
 
@@ -376,16 +421,16 @@ function PaperMonthlyTooltip({ active, payload, label }: any) {
   return <div className="rounded-xl border border-foreground/10 bg-background/95 px-3 py-2 text-xs shadow-xl"><div className="font-bold">{label}</div><div className="mt-1 text-success">السداد: {fmt(Number(point.amount ?? 0))} ج.م</div><div className="text-muted-foreground">عدد السدادات: {point.count ?? 0}</div></div>;
 }
 
-function PaperLedgerTimeline({ events, onVoid, voidingId }: { events: any[]; onVoid: (event: any) => void; voidingId: string | null }) {
+function PaperLedgerTimeline({ events, onVoid, onRestore, voidingId }: { events: any[]; onVoid: (event: any) => void; onRestore: (event: any) => void; voidingId: string | null }) {
   return <div className="space-y-3">{events.map((event) => {
     const isProduct = event.eventType === "product";
     return <div key={`${event.eventType}-${event.id}`} className={`flex items-start justify-between gap-4 rounded-2xl border p-4 ${isProduct ? "border-danger/25 bg-danger/[0.045]" : "border-primary/15 bg-primary/[0.035]"}`}>
       <div className="min-w-0">
-        <div className={`font-bold ${isProduct ? "text-danger" : "text-foreground"}`}>{isProduct ? `أخذ منتج: ${event.productName}` : "سداد ورقي"}</div>
-        <div className="mt-1 text-xs text-muted-foreground">{isoToDDMMYYYY(event.eventDate)}{event.notes ? ` · ${event.notes}` : ""}</div>
-        {isProduct ? <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>الكمية: <b>{event.quantity}</b></span><span>البيع: <b className="text-danger">{fmt(event.saleTotal)} ج.م</b></span><span className={event.profitAmount >= 0 ? "text-success" : "text-danger"}>الربح: <b>{fmt(event.profitAmount)} ج.م · {event.profitPercentage.toFixed(2)}%</b></span></div> : <div className="mt-2">{event.voided ? <Badge variant="outline" className="border-danger/30 text-danger">ملغى</Badge> : <Badge variant="outline" className="border-success/30 text-success">فعال</Badge>}{event.voidReason && <span className="ms-2 text-xs text-danger">سبب الإلغاء: {event.voidReason}</span>}</div>}
+        <div className={`font-bold ${isProduct ? "text-danger" : "text-foreground"}`}>{isProduct ? `أخذ منتج: ${event.productName}` : "سداد ورقي"}{event.voided && <Badge variant="outline" className="ms-2 border-danger/30 text-danger">العملية ملغاة</Badge>}</div>
+        <div className="mt-1 text-xs text-muted-foreground">{isoToDDMMYYYY(event.eventDate)}{event.voidedAt ? ` · أُلغي في ${isoToDDMMYYYY(event.voidedAt)}` : ""}{event.notes ? ` · ${event.notes}` : ""}</div>
+        {isProduct ? <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>الكمية: <b>{event.quantity}</b></span><span>البيع: <b className="text-danger">{fmt(event.saleTotal)} ج.م</b></span><span className={event.profitAmount >= 0 ? "text-success" : "text-danger"}>الربح: <b>{fmt(event.profitAmount)} ج.م · {event.profitPercentage.toFixed(2)}%</b></span>{event.voidReason && <span className="text-danger">سبب الإلغاء: <b>{event.voidReason}</b></span>}</div> : <div className="mt-2">{event.voided ? <Badge variant="outline" className="border-danger/30 text-danger">ملغى</Badge> : <Badge variant="outline" className="border-success/30 text-success">فعال</Badge>}{event.voidReason && <span className="ms-2 text-xs text-danger">سبب الإلغاء: {event.voidReason}</span>}</div>}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-2">{isProduct ? <strong className="whitespace-nowrap text-danger">منتج ورقي</strong> : <><strong className={`whitespace-nowrap text-lg ${event.voided ? "text-muted-foreground line-through" : "text-success"}`}>{fmt(event.amount)} ج.م</strong>{!event.voided && <Button type="button" size="sm" variant="outline" disabled={voidingId === event.id} onClick={() => onVoid(event)}>{voidingId === event.id ? "جاري الإلغاء..." : "إلغاء السداد"}</Button>}</>}</div>
+      <div className="flex shrink-0 flex-col items-end gap-2">{isProduct ? <strong className="whitespace-nowrap text-danger">منتج ورقي</strong> : <><strong className={`whitespace-nowrap text-lg ${event.voided ? "text-muted-foreground line-through" : "text-success"}`}>{fmt(event.amount)} ج.م</strong>{!event.voided ? <Button type="button" size="sm" variant="outline" disabled={voidingId === event.id} onClick={() => onVoid(event)}>{voidingId === event.id ? "جاري الإلغاء..." : "إلغاء السداد"}</Button> : <Button type="button" size="sm" variant="outline" disabled={voidingId === event.id} onClick={() => onRestore(event)}>{voidingId === event.id ? "جاري الاسترجاع..." : "استرجاع السداد"}</Button>}</>}</div>
     </div>;
   })}</div>;
 }

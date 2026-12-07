@@ -628,6 +628,27 @@ export function invoiceItemFinancials(item: {
   };
 }
 
+function mapPaperLedgerTimelineEvent(event: any) {
+  return {
+    id: event.id,
+    eventType: event.event_type,
+    eventDate: event.event_date,
+    createdAt: event.created_at,
+    amount: Number(event.amount_cents ?? 0) / 100,
+    notes: event.notes ?? null,
+    voided: Boolean(event.voided),
+    voidedAt: event.voided_at ?? null,
+    voidReason: event.void_reason ?? null,
+    productName: event.product_name ?? null,
+    quantity: Number(event.quantity ?? 0),
+    purchaseTotal: Number(event.purchase_total_cents ?? 0) / 100,
+    saleTotal: Number(event.sale_total_cents ?? 0) / 100,
+    profitAmount: Number(event.profit_amount_cents ?? 0) / 100,
+    profitPercentage: Number(event.profit_percentage ?? 0),
+    paymentId: event.payment_id ?? null,
+  };
+}
+
 // ─── DB object ────────────────────────────────────────────────────────────────
 
 /** True when PostgREST reports a missing column (database not migrated yet). */
@@ -742,24 +763,43 @@ export const db = {
   async getCustomerPaperLedgerTimeline(customerId: string): Promise<any[]> {
     const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger_timeline", { p_customer_id: customerId });
     if (error) throw error;
-    return ((data ?? []) as any[]).filter((event) => event.event_type !== "payment" || Number(event.amount_cents ?? 0) > 0).map((event) => ({
-      id: event.id,
-      eventType: event.event_type,
-      eventDate: event.event_date,
-      createdAt: event.created_at,
-      amount: Number(event.amount_cents ?? 0) / 100,
-      notes: event.notes ?? null,
-      voided: Boolean(event.voided),
-      voidedAt: event.voided_at ?? null,
-      voidReason: event.void_reason ?? null,
-      productName: event.product_name ?? null,
-      quantity: Number(event.quantity ?? 0),
-      purchaseTotal: Number(event.purchase_total_cents ?? 0) / 100,
-      saleTotal: Number(event.sale_total_cents ?? 0) / 100,
-      profitAmount: Number(event.profit_amount_cents ?? 0) / 100,
-      profitPercentage: Number(event.profit_percentage ?? 0),
-      paymentId: event.payment_id ?? null,
-    }));
+    return ((data ?? []) as any[]).filter((event) => event.event_type !== "payment" || Number(event.amount_cents ?? 0) > 0).map(mapPaperLedgerTimelineEvent);
+  },
+
+  async getCustomerPaperLedgerTimelinePage(customerId: string, limit = 50, offset = 0): Promise<{ items: any[]; totalCount: number; hasMore: boolean }> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger_timeline_page", {
+      p_customer_id: customerId,
+      p_limit: limit,
+      p_offset: offset,
+    });
+    if (error) throw error;
+    const payload = (data ?? {}) as any;
+    const items = ((payload.items ?? []) as any[]).filter((event) => event.event_type !== "payment" || Number(event.amount_cents ?? 0) > 0).map(mapPaperLedgerTimelineEvent);
+    return { items, totalCount: Number(payload.total_count ?? 0), hasMore: Boolean(payload.has_more) };
+  },
+
+  async getCustomerPaperLedgerSummary(customerId: string, fromDate?: string | null, toDate?: string | null): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger_summary", {
+      p_customer_id: customerId,
+      p_from_date: fromDate ?? null,
+      p_to_date: toDate ?? null,
+    });
+    if (error) throw error;
+    return {
+      fromDate: data?.from_date ?? null,
+      toDate: data?.to_date ?? null,
+      paymentCount: Number(data?.payment_count ?? 0),
+      productCount: Number(data?.product_count ?? 0),
+      totalAmount: Number(data?.total_amount_cents ?? 0) / 100,
+      purchaseTotal: Number(data?.purchase_total_cents ?? 0) / 100,
+      saleTotal: Number(data?.sale_total_cents ?? 0) / 100,
+      profitTotal: Number(data?.profit_total_cents ?? 0) / 100,
+      paidMonths: Number(data?.paid_months ?? 0),
+      totalMonths: Number(data?.total_months ?? 0),
+      missedMonths: Number(data?.missed_months ?? 0),
+      latestPaymentDate: data?.latest_payment_date ?? null,
+      latestProductDate: data?.latest_product_date ?? null,
+    };
   },
 
   async ensureCustomerLegacyInstallmentSchedule(customerId: string, monthlyInstallment: number): Promise<any[]> {
@@ -810,6 +850,14 @@ export const db = {
     const { data, error } = await (supabase.rpc as any)("void_customer_legacy_paper_payment", {
       p_payment_id: paymentId,
       p_reason: reason ?? null,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async restoreCustomerLegacyPaperPayment(paymentId: string): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("restore_customer_legacy_paper_payment", {
+      p_payment_id: paymentId,
     });
     if (error) throw error;
     return data;
