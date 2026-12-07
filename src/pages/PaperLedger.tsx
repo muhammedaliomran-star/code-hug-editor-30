@@ -25,6 +25,19 @@ const LAST_PAPER_LEDGER_OPERATION_DATE_KEY = "paper-ledger:last-operation-date";
 type LedgerPeriod = "6" | "12" | "year" | "all" | "custom";
 type PaperProductDraft = { id: string; productName: string; acquiredDate: string; quantity: string; purchaseUnitAmount: string; saleUnitAmount: string };
 
+function readableShareError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === "object") {
+    const candidate = error as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown };
+    const message = typeof candidate.message === "string" ? candidate.message : "";
+    const details = typeof candidate.details === "string" ? candidate.details : "";
+    const hint = typeof candidate.hint === "string" ? candidate.hint : "";
+    const code = typeof candidate.code === "string" ? ` (${candidate.code})` : "";
+    return [message, details, hint].filter(Boolean).join(" — ") + code || fallback;
+  }
+  return fallback;
+}
+
 function paperLedgerPeriodRange(period: LedgerPeriod, selectedYear: string, customFrom: string, customTo: string): [string | null, string | null] {
   const end = today();
   if (period === "all") return [null, end];
@@ -137,7 +150,7 @@ export default function PaperLedgerPage() {
       setShareViewCount(Number(current?.view_count ?? 0));
     } catch (error) {
       console.error("[paper-ledger-share] load active token failed", error);
-      const message = error instanceof Error ? error.message : String(error);
+      const message = readableShareError(error, "تعذر تحميل حالة رابط المشاركة");
       const readRpcUnavailable = /get_paper_ledger_share_token_v4|PGRST202|schema cache/i.test(message);
       if (!readRpcUnavailable) toast.error(message || "تعذر تحميل حالة رابط المشاركة");
     } finally {
@@ -171,7 +184,7 @@ export default function PaperLedgerPage() {
       setShareCopied(false);
       toast.success("تم إنشاء رابط مشاركة الحساب");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر إنشاء رابط المشاركة");
+      toast.error(readableShareError(error, "تعذر إنشاء رابط المشاركة"));
     } finally {
       setShareBusy(false);
     }
@@ -190,7 +203,7 @@ export default function PaperLedgerPage() {
       setShareCopied(false);
       toast.success("تم إيقاف صلاحية الرابط");
     } catch (error) {
-      toast.error(error instanceof Error ? `تعذر إيقاف رابط المشاركة: ${error.message}` : "تعذر إيقاف رابط المشاركة");
+      toast.error(`تعذر إيقاف رابط المشاركة: ${readableShareError(error, "خطأ غير معروف")}`);
     } finally {
       setShareBusy(false);
     }
