@@ -21,13 +21,14 @@ import { jsPDF } from "jspdf";
 
 const today = cairoToday;
 const LAST_PAPER_LEDGER_OPERATION_DATE_KEY = "paper-ledger:last-operation-date";
-type LedgerPeriod = "6" | "12" | "year" | "all";
+type LedgerPeriod = "6" | "12" | "year" | "all" | "custom";
 type PaperProductDraft = { id: string; productName: string; acquiredDate: string; quantity: string; purchaseUnitAmount: string; saleUnitAmount: string };
 
-function paperLedgerPeriodRange(period: LedgerPeriod, selectedYear: string): [string | null, string | null] {
+function paperLedgerPeriodRange(period: LedgerPeriod, selectedYear: string, customFrom: string, customTo: string): [string | null, string | null] {
   const end = today();
   if (period === "all") return [null, end];
   if (period === "year") return [`${selectedYear}-01-01`, `${selectedYear}-12-31`];
+  if (period === "custom") return [customFrom || null, customTo || end];
   const endDate = new Date(`${end}T12:00:00`);
   endDate.setDate(1);
   endDate.setMonth(endDate.getMonth() - (Number(period) - 1));
@@ -78,6 +79,8 @@ export default function PaperLedgerPage() {
   const [formStep, setFormStep] = useState<1 | 2 | 3 | 4>(1);
   const [period, setPeriod] = useState<LedgerPeriod>("12");
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
+  const [customFrom, setCustomFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [customTo, setCustomTo] = useState(today);
 
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId)
     ?? customerResults.find((customer) => customer.id === selectedCustomerId)
@@ -123,7 +126,7 @@ export default function PaperLedgerPage() {
       const [details, timelinePage, summary] = await Promise.all([
         db.getCustomerPaperLedger(customer.id),
         db.getCustomerPaperLedgerTimelinePage(customer.id, 50, 0),
-        db.getCustomerPaperLedgerSummary(customer.id, ...paperLedgerPeriodRange(period, selectedYear)),
+        db.getCustomerPaperLedgerSummary(customer.id, ...paperLedgerPeriodRange(period, selectedYear, customFrom, customTo)),
       ]);
       setRecords(details.paperPayments ?? []);
       setTimeline(timelinePage.items);
@@ -137,7 +140,7 @@ export default function PaperLedgerPage() {
     }
   };
 
-  useEffect(() => { void loadRecords(selectedCustomer); }, [selectedCustomerId, selectedCustomer?.id, period, selectedYear]);
+  useEffect(() => { void loadRecords(selectedCustomer); }, [selectedCustomerId, selectedCustomer?.id, period, selectedYear, customFrom, customTo]);
 
   const loadMoreTimeline = async () => {
     if (!selectedCustomer || loadingMoreTimeline || !timelineHasMore) return;
@@ -238,6 +241,10 @@ export default function PaperLedgerPage() {
         const end = new Date(`${currentMonthKey}-01T12:00:00`);
         for (const date = new Date(start); date <= end; date.setMonth(date.getMonth() + 1)) monthKeys.push(monthKey(date));
       }
+    } else if (period === "custom") {
+      const start = new Date(`${customFrom || currentMonthKey}-01T12:00:00`);
+      const end = new Date(`${(customTo || today()).slice(0, 7)}-01T12:00:00`);
+      for (const date = new Date(start); date <= end; date.setMonth(date.getMonth() + 1)) monthKeys.push(monthKey(date));
     } else {
       const count = Number(period);
       monthKeys = Array.from({ length: count }, (_, index) => {
@@ -277,7 +284,9 @@ export default function PaperLedgerPage() {
       return { key, label: new Intl.DateTimeFormat("ar-EG", { month: "short", year: period === "all" ? "2-digit" : undefined }).format(date), amount: recordsByMonth.get(key) ?? 0, count: recordCountByMonth.get(key) ?? 0 };
     });
     const formatMonth = (key: string) => new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric" }).format(new Date(`${key}-01T12:00:00`));
-    const periodLabel = period === "all" && monthKeys.length > 0
+    const periodLabel = period === "custom"
+      ? `من ${isoToDDMMYYYY(customFrom)} إلى ${isoToDDMMYYYY(customTo)}`
+      : period === "all" && monthKeys.length > 0
       ? `من ${formatMonth(monthKeys[0])} حتى الآن`
       : period === "year" ? `سنة ${selectedYear}` : `آخر ${period} أشهر`;
     return {
@@ -305,7 +314,7 @@ export default function PaperLedgerPage() {
       ],
       monthly,
     };
-  }, [legacyInstallments, ledgerSummary, period, records, selectedYear]);
+  }, [customFrom, customTo, legacyInstallments, ledgerSummary, period, records, selectedYear]);
 
   const exportExcel = async () => {
     if (!selectedCustomer) return toast.error("اختر العميل أولًا");
@@ -467,7 +476,7 @@ export default function PaperLedgerPage() {
     </section>
 
     {selectedCustomer && <section className="space-y-4">
-      <div className="flex flex-col gap-4 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarDays className="h-4 w-4" /></span><div><h2 className="font-black">إحصائيات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">اختر نطاق العرض لمراجعة السدادات بدون التأثير على أرقام البرنامج.</p></div></div></div><div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end"><span className="text-[11px] font-bold text-muted-foreground">نطاق الفترة</span><div className="flex flex-wrap items-center gap-2"><div className="inline-flex rounded-2xl border border-foreground/10 bg-background/50 p-1" role="group" aria-label="اختيار فترة الإحصائيات">{([['6', '6 أشهر'], ['12', '12 شهرًا'], ['year', 'سنة محددة'], ['all', 'كل السجل']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setPeriod(value)} className={`rounded-xl px-3 py-2 text-xs font-bold transition ${period === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"}`}>{label}</button>)}</div>{period === "year" && <label className="flex items-center gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-3 py-1.5 text-xs font-bold text-primary"><span>السنة</span><select className="h-8 rounded-lg border-0 bg-transparent px-1 text-sm font-black text-foreground outline-none" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)} aria-label="السنة المحددة">{availableYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>}</div></div></div>
+      <div className="flex flex-col gap-4 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarDays className="h-4 w-4" /></span><div><h2 className="font-black">إحصائيات الدفتر الورقي</h2><p className="mt-1 text-xs text-muted-foreground">اختر نطاق العرض لمراجعة السدادات بدون التأثير على أرقام البرنامج.</p></div></div></div><div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end"><span className="text-[11px] font-bold text-muted-foreground">نطاق الفترة</span><div className="flex flex-wrap items-center gap-2"><div className="inline-flex rounded-2xl border border-foreground/10 bg-background/50 p-1" role="group" aria-label="اختيار فترة الإحصائيات">{([['6', '6 أشهر'], ['12', '12 شهرًا'], ['year', 'سنة محددة'], ['all', 'كل السجل'], ['custom', 'من / إلى']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setPeriod(value)} className={`rounded-xl px-3 py-2 text-xs font-bold transition ${period === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"}`}>{label}</button>)}</div>{period === "year" && <label className="flex items-center gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-3 py-1.5 text-xs font-bold text-primary"><span>السنة</span><select className="h-8 rounded-lg border-0 bg-transparent px-1 text-sm font-black text-foreground outline-none" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)} aria-label="السنة المحددة">{availableYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>}{period === "custom" && <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] p-2"><label className="flex items-center gap-2 text-xs font-bold text-primary"><span>من</span><DatePickerField value={customFrom} onChange={setCustomFrom} placeholder="من تاريخ" /></label><label className="flex items-center gap-2 text-xs font-bold text-primary"><span>إلى</span><DatePickerField value={customTo} onChange={setCustomTo} placeholder="إلى تاريخ" /></label></div>}</div></div></div>
       <div className="space-y-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"><SummaryMetric label="شهور مسددة ورقيًا" value={`${chartData.paidMonths} شهر`} tone="text-primary" /><SummaryMetric label="إجمالي السداد الورقي" value={`${fmt(chartData.total)} ج.م`} tone="text-success" /><SummaryMetric label="شهور غير مسددة ورقيًا" value={`${chartData.paperMissedMonths} شهر`} tone="text-warning" /><SummaryMetric label="الأقساط القادمة" value={`${chartData.upcoming} شهر`} tone="text-info" /><SummaryMetric label="آخر سداد ورقي" value={chartData.latestAmount ? `${fmt(chartData.latestAmount)} ج.م` : "لا يوجد"} tone="text-success" /><SummaryMetric label="تاريخ آخر سداد" value={chartData.latestDate ? isoToDDMMYYYY(chartData.latestDate) : "لا يوجد"} tone="text-foreground" /></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><SummaryMetric label="إجمالي البيع الورقي" value={`${fmt(chartData.paperSalesTotal)} ج.م`} detail="قيمة المنتجات القديمة التي أدخلتها" tone="text-danger" /><SummaryMetric label="إجمالي الربح الورقي" value={`${fmt(chartData.paperProfitTotal)} ج.م`} detail="البيع ناقص الشراء" tone={chartData.paperProfitTotal >= 0 ? "text-success" : "text-danger"} /><SummaryMetric label="نسبة الربح الورقي" value={`${chartData.paperProfitPercentage.toFixed(1)}%`} detail="من قيمة البيع الورقي" tone={chartData.paperProfitPercentage >= 0 ? "text-primary" : "text-danger"} /><SummaryMetric label="التزام العميل" value={chartData.commitmentLabel} detail={`دفع ${chartData.paidMonths} شهر · فاته ${chartData.paperMissedMonths} · متوسط ${fmt(chartData.averageMonthlyPayment)} ج.م/شهر`} tone={chartData.paperMissedMonths === 0 ? "text-success" : "text-warning"} /></div></div>
       <div className="flex items-center justify-between rounded-2xl border border-primary/15 bg-primary/[0.035] px-4 py-3 text-sm"><span className="font-bold">الفترة المحسوبة</span><span className="text-muted-foreground">{chartData.periodLabel}</span></div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-info/15 bg-info/[0.035] px-4 py-3 text-sm"><span className="font-bold">القسط القادم</span><span className="text-info">{chartData.installmentScheduleCount === 0 ? "لم يتم إنشاء جدول أقساط لهذا العميل" : chartData.nextInstallment ? `${fmt(chartData.nextInstallment.remainingAmount)} ج.م · ${isoToDDMMYYYY(chartData.nextInstallment.dueDate)}` : "لا يوجد قسط مستحق قادم"}{chartData.installmentScheduleCount > 0 && ` · إجمالي المتبقي القادم ${fmt(chartData.upcomingAmount)} ج.م`}</span></div>
