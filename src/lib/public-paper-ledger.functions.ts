@@ -5,7 +5,12 @@ export const getPublicPaperLedgerShare = createServerFn({ method: "GET" })
   .inputValidator((input) => z.object({ token: z.string().uuid(), pin: z.string().optional(), userAgent: z.string().optional() }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: ledger, error } = await supabaseAdmin.rpc("get_public_paper_ledger_share", { p_token: data.token, p_pin: data.pin ?? null, p_user_agent: data.userAgent ?? null });
-    if (error) throw error;
+    let response = await supabaseAdmin.rpc("get_public_paper_ledger_share", { p_token: data.token, p_pin: data.pin ?? null, p_user_agent: data.userAgent ?? null });
+    // توافق مؤقت مع قواعد البيانات التي لم تطبق Migration سجل الوصول بعد.
+    if (response.error) {
+      response = await supabaseAdmin.rpc("get_public_paper_ledger_share", { p_token: data.token, p_pin: data.pin ?? null });
+    }
+    if (response.error) throw response.error;
+    const ledger = response.data;
     return ledger as { customer: { name: string; customer_code?: number }; shop: { name: string; logo_url?: string | null; phone?: string | null; currency: string }; payments: Array<{ paid_date: string; amount: number; notes?: string | null }>; products: Array<{ product_name: string; acquired_date: string; quantity: number; sale_total: number }> } | null;
   });

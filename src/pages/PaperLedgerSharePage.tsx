@@ -69,10 +69,15 @@ export default function PaperLedgerSharePage() {
 
   useEffect(() => {
     if (!customerId) { setLoading(false); return; }
-    void Promise.all([db.getCustomerPaperLedger(customerId), db.getPaperLedgerShareSettings(customerId), db.getPaperLedgerShareAccessLog(customerId)])
-      .then(async ([details, settings, logs]) => {
+    void Promise.all([db.getCustomerPaperLedger(customerId), db.getPaperLedgerShareSettings(customerId)])
+      .then(async ([details, settings]) => {
         setLedger(details);
-        setAccessLog(logs);
+        try {
+          setAccessLog(await db.getPaperLedgerShareAccessLog(customerId));
+        } catch {
+          // سجل الوصول إضافة اختيارية؛ لا يمنع فتح صفحة المشاركة قبل تطبيق migration الخاصة به.
+          setAccessLog([]);
+        }
         if (settings) applySettings(settings);
         else await issueToken();
       })
