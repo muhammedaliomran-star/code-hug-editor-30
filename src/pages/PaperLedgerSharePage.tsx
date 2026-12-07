@@ -56,7 +56,7 @@ export default function PaperLedgerSharePage() {
   const [busyAction, setBusyAction] = useState<"new" | "revoke" | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [copied, setCopied] = useState(false);
-  const shareUrl = token && typeof window !== "undefined" ? `${window.location.origin}/paper-ledger-share/${token}` : "";
+  const shareUrl = token && typeof window !== "undefined" ? `${window.location.origin}/paper-ledger-share?token=${encodeURIComponent(token)}` : "";
   const customer = data.customers.find((item) => item.id === customerId);
 
   const applySettings = (settings: any) => {

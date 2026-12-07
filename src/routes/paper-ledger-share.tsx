@@ -1,4 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import PaperLedgerSharePage from "@/pages/PaperLedgerSharePage";
+import PublicPaperLedgerShare from "@/pages/PublicPaperLedgerShare";
 
-export const Route = createFileRoute("/paper-ledger-share")({ component: PaperLedgerSharePage });
+function PaperLedgerShareEntry() {
+  const token = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") : null;
+  return token ? <PublicPaperLedgerShare token={token} /> : <PaperLedgerSharePage />;
+}
+
+export const Route = createFileRoute("/paper-ledger-share")({ component: PaperLedgerShareEntry });

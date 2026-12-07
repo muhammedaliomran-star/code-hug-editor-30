@@ -1,13 +1,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { BookOpen, CalendarDays, Eye, KeyRound, Loader2, LockKeyhole } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
-import { Route } from "@/routes/paper-ledger-share.$token";
 import { getPublicPaperLedgerShare } from "@/lib/public-paper-ledger.functions";
 import { fmt } from "@/lib/store";
 import { isoToDDMMYYYY } from "@/lib/date-utils";
 
-export default function PublicPaperLedgerShare() {
-  const { token } = Route.useParams();
+export default function PublicPaperLedgerShare({ token: providedToken }: { token?: string } = {}) {
+  const pathParts = typeof window !== "undefined" ? window.location.pathname.split("/").filter(Boolean) : [];
+  const token = providedToken ?? (pathParts.length > 0 ? pathParts[pathParts.length - 1] : "");
   const fetchLedger = useServerFn(getPublicPaperLedgerShare);
   const [ledger, setLedger] = useState<any | undefined>();
   const [requiresPin, setRequiresPin] = useState(false);
