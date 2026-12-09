@@ -39,6 +39,10 @@ function readableShareError(error: unknown, fallback: string) {
   return fallback;
 }
 
+function normalizeShareSlug(value: string) {
+  return value.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+}
+
 function paperLedgerPeriodRange(period: LedgerPeriod, selectedYear: string, customFrom: string, customTo: string): [string | null, string | null] {
   const end = today();
   if (period === "all") return [null, end];
@@ -109,6 +113,8 @@ export default function PaperLedgerPage() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const [shareSlug, setShareSlug] = useState("");
+  const [shareSlugDraft, setShareSlugDraft] = useState("");
   const [shareAccessExpanded, setShareAccessExpanded] = useState(false);
   const [sharePinEditing, setSharePinEditing] = useState(false);
   const [sharePinConfirm, setSharePinConfirm] = useState("");
@@ -120,7 +126,7 @@ export default function PaperLedgerPage() {
     ?? null;
 
   const shareUrl = shareToken && typeof window !== "undefined"
-    ? `${window.location.origin}/paper-ledger-share?token=${shareToken}`
+    ? `${window.location.origin}/paper-ledger-share/${encodeURIComponent(shareSlug || shareToken)}`
     : "";
 
   const shareExpiryDate = (preset: typeof shareExpiry) => {
@@ -155,6 +161,8 @@ export default function PaperLedgerPage() {
     setShareCopied(false);
     setShareLoading(true);
     setShareToken(null);
+    setShareSlug("");
+    setShareSlugDraft("");
     setShareExpiresAt(null);
     setShareHasPin(false);
     setShareViewCount(0);
@@ -165,8 +173,10 @@ export default function PaperLedgerPage() {
     setSharePinConfirm("");
     setShareEditingSettings(false);
     try {
-      const current = await db.getPaperLedgerShareTokenV4(selectedCustomer.id);
+      const current = await db.getPaperLedgerShareSettingsV4(selectedCustomer.id);
       setShareToken(current?.token ?? null);
+      setShareSlug(current?.share_slug ?? "");
+      setShareSlugDraft(current?.share_slug ?? "");
       setShareExpiresAt(current?.expires_at ?? null);
       setShareExpiry(shareExpiryPresetFromDate(current?.expires_at ?? null));
       setShareMaxViews(current?.max_views ? String(current.max_views) as typeof shareMaxViews : "unlimited");
@@ -203,6 +213,10 @@ export default function PaperLedgerPage() {
         pin: sharePin.trim() || null,
       });
       setShareToken(result?.token ?? null);
+      const generatedSlug = normalizeShareSlug(shareSlugDraft) || `ledger-${String(result?.token ?? "").replaceAll("-", "").slice(0, 12)}`;
+      const slugResult = result?.token ? await db.updatePaperLedgerShareSlugV4(result.token, generatedSlug) : null;
+      setShareSlug(slugResult?.share_slug ?? generatedSlug);
+      setShareSlugDraft(slugResult?.share_slug ?? generatedSlug);
       setShareExpiresAt(result?.expires_at ?? null);
       setShareHasPin(Boolean(sharePin.trim()));
       setShareViewCount(Number(result?.view_count ?? 0));
@@ -273,6 +287,12 @@ export default function PaperLedgerPage() {
       });
       setShareExpiresAt(result?.expires_at ?? null);
       setShareViewCount(Number(result?.view_count ?? shareViewCount));
+      const normalizedSlug = normalizeShareSlug(shareSlugDraft);
+      if (normalizedSlug && normalizedSlug !== shareSlug) {
+        const slugResult = await db.updatePaperLedgerShareSlugV4(shareToken, normalizedSlug);
+        setShareSlug(slugResult?.share_slug ?? normalizedSlug);
+        setShareSlugDraft(slugResult?.share_slug ?? normalizedSlug);
+      }
       setShareEditingSettings(false);
       toast.success("تم حفظ إعدادات الرابط");
     } catch (error) {
@@ -743,6 +763,12 @@ export default function PaperLedgerPage() {
           <div className="text-xs text-muted-foreground">العميل</div>
           <div className="mt-1 font-black">{selectedCustomer?.name ?? "—"}</div>
           <div className="mt-1 text-xs text-muted-foreground">كود {selectedCustomer ? getCustomerCode(selectedCustomer) : "—"}</div>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="paper-share-slug" className="text-sm font-bold">اسم الرابط المخصص</label>
+          <Input id="paper-share-slug" dir="ltr" value={shareSlugDraft} onChange={(event) => setShareSlugDraft(normalizeShareSlug(event.target.value))} placeholder="مثال: om-marjan" disabled={shareBusy || shareLoading || Boolean(shareToken && !shareEditingSettings)} />
+          <p className="text-[11px] leading-5 text-muted-foreground">سيظهر كرابط مختصر مثل: `paper-ledger-share?share=om-marjan`، بينما يظل رمز الأمان الداخلي مخفيًا.</p>
         </div>
 
         <div className="space-y-2">

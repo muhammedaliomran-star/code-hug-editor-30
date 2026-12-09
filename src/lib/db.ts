@@ -885,6 +885,12 @@ export const db = {
     return data ?? null;
   },
 
+  async getPaperLedgerShareSettingsV4(customerId: string): Promise<any | null> {
+    const { data, error } = await (supabase.rpc as any)("get_paper_ledger_share_settings_v4", { p_customer_id: customerId });
+    if (error) throw error;
+    return data ?? null;
+  },
+
   async createPaperLedgerShareTokenV4(input: { customerId: string; expiresAt?: string | null; maxViews?: number | null; pin?: string | null }): Promise<any> {
     const { data, error } = await (supabase.rpc as any)("create_paper_ledger_share_token_v4", {
       p_customer_id: input.customerId,
@@ -909,6 +915,12 @@ export const db = {
       p_pin: input.pin ?? null,
       p_keep_pin: input.keepPin ?? false,
     });
+    if (error) throw error;
+    return data;
+  },
+
+  async updatePaperLedgerShareSlugV4(token: string, slug: string): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("update_paper_ledger_share_slug_v4", { p_token: token, p_slug: slug });
     if (error) throw error;
     return data;
   },

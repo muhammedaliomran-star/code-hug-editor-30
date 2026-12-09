@@ -13,6 +13,7 @@ const dateTimeLabel = (value?: string | null) => value ? new Date(value).toLocal
 
 export default function PublicPaperLedgerShare() {
   const token = useMemo(() => typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("token"), []);
+  const shareSlug = useMemo(() => typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("share") || window.location.pathname.match(/\/paper-ledger-share\/([^/]+)/)?.[1] || null, []);
   const [payload, setPayload] = useState<SharePayload | null | undefined>();
   const [pin, setPin] = useState("");
   const [pinRequired, setPinRequired] = useState(false);
@@ -21,16 +22,16 @@ export default function PublicPaperLedgerShare() {
   const [period, setPeriod] = useState<"all" | "30" | "90" | "180">("all");
 
   const loadShare = async (enteredPin = "") => {
-    if (!token) { setPayload(null); return; }
+    if (!token && !shareSlug) { setPayload(null); return; }
     setLoading(true);
     try {
-      const { data, error } = await (supabase.rpc as any)("get_public_paper_ledger_share_v4", { p_token: token, p_pin: enteredPin.trim() || null, p_user_agent: typeof navigator === "undefined" ? null : navigator.userAgent });
+      const { data, error } = await (supabase.rpc as any)(shareSlug ? "get_public_paper_ledger_share_by_slug_v4" : "get_public_paper_ledger_share_v4", shareSlug ? { p_slug: shareSlug, p_pin: enteredPin.trim() || null, p_user_agent: typeof navigator === "undefined" ? null : navigator.userAgent } : { p_token: token, p_pin: enteredPin.trim() || null, p_user_agent: typeof navigator === "undefined" ? null : navigator.userAgent });
       if (error) throw error;
       if (data?.requires_pin) { setPinRequired(true); setPayload(undefined); } else { setPinRequired(false); setPayload(data ?? null); }
     } catch { setPayload(null); } finally { setLoading(false); }
   };
 
-  useEffect(() => { void loadShare(); }, [token]);
+  useEffect(() => { void loadShare(); }, [token, shareSlug]);
   const paymentsForTimeline = payload?.payments ?? [];
   const productsForTimeline = payload?.products ?? [];
   const timeline = useMemo<TimelineEvent[]>(() => [...paymentsForTimeline.map((payment) => ({ type: "payment" as const, date: payment.paid_date, name: "سداد ورقي", amount: Number(payment.amount || 0), notes: payment.notes })), ...productsForTimeline.map((product) => ({ type: "product" as const, date: product.acquired_date, name: product.product_name || "منتج ورقي", quantity: Number(product.quantity || 0) }))].sort((a, b) => String(b.date).localeCompare(String(a.date))), [paymentsForTimeline, productsForTimeline]);
