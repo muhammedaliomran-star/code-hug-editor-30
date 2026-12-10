@@ -653,7 +653,10 @@ function CustomersPage() {
             />
           </BezelCard>
         ) : (
-          <ScrollArea className="max-h-[64vh]">
+          <ScrollArea
+            className="h-[60vh] min-h-[18rem] max-h-[44rem] overscroll-contain sm:h-[64vh]"
+            aria-label="قائمة العملاء"
+          >
             <div className="flex flex-col gap-3 pl-1">
               {list.map(({ c, m }, idx) => {
                 const overdue7 = m.worstLate > 7;
