@@ -43,6 +43,7 @@ export default function PaymentsPage() {
   const [dialogPaymentMethod, setDialogPaymentMethod] = useState("cash");
   const [dialogPartyId, setDialogPartyId] = useState("");
   const [dialogInvoiceId, setDialogInvoiceId] = useState("independent");
+  const [dialogLegacyInstallments, setDialogLegacyInstallments] = useState<any[]>([]);
   const [dialogAccountId, setDialogAccountId] = useState("acc-cash-main");
   const [dialogAmount, setDialogAmount] = useState("");
   const [dialogDescription, setDialogDescription] = useState("");
@@ -97,11 +98,23 @@ export default function PaymentsPage() {
   );
 
   useEffect(() => {
+    if (dialogType !== "receipt" || !dialogPartyId || editingVoucher) {
+      setDialogLegacyInstallments([]);
+      return;
+    }
+    let cancelled = false;
+    db.getCustomerAccountDetails(dialogPartyId)
+      .then((details) => { if (!cancelled) setDialogLegacyInstallments(details.legacyInstallments ?? []); })
+      .catch(() => { if (!cancelled) setDialogLegacyInstallments([]); });
+    return () => { cancelled = true; };
+  }, [dialogPartyId, dialogType, editingVoucher]);
+
+  useEffect(() => {
     if (dialogType !== "receipt" || !dialogPartyId || editingVoucher) return;
-    setDialogInvoiceId((current) => current !== "independent" && dialogInvoices.some((invoice) => invoice.id === current)
+    setDialogInvoiceId((current) => (current.startsWith("legacy:") && dialogLegacyInstallments.some((row) => `legacy:${row.id}` === current)) || (current !== "independent" && dialogInvoices.some((invoice) => invoice.id === current))
       ? current
-      : dialogInvoices[0]?.id ?? "independent");
-  }, [dialogInvoices, dialogPartyId, dialogType, editingVoucher]);
+      : dialogInvoices[0]?.id ?? (dialogLegacyInstallments.find((row) => row.remainingAmount > 0)?.id ? `legacy:${dialogLegacyInstallments.find((row) => row.remainingAmount > 0).id}` : "independent"));
+  }, [dialogInvoices, dialogLegacyInstallments, dialogPartyId, dialogType, editingVoucher]);
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
   const openAudit = () => {
@@ -290,6 +303,21 @@ export default function PaymentsPage() {
       if (editingVoucher) {
         await db.updatePaymentVoucher(editingVoucher.id, data);
         toast.success("تم تعديل السند بنجاح");
+      } else if (type === "receipt" && dialogInvoiceId.startsWith("legacy:")) {
+        const installmentId = dialogInvoiceId.slice("legacy:".length);
+        const installment = dialogLegacyInstallments.find((item) => item.id === installmentId);
+        if (!installment) throw new Error("اختر قسطًا صحيحًا من الحساب القديم");
+        if (amount > installment.remainingAmount) throw new Error(`المبلغ أكبر من المتبقي على القسط (${fmt(installment.remainingAmount)} ج.م)`);
+        await db.recordLegacyInstallmentPaymentWithVoucher({
+          installmentId,
+          customerId: partyId,
+          amount,
+          paidDate: voucherDateValue,
+          paymentMethod: dialogPaymentMethod,
+          accountId: dialogAccountId,
+          description: dialogDescription,
+        });
+        toast.success("تم تسجيل السداد وخصمه من الحساب القديم");
       } else if (type === "receipt" && dialogInvoiceId !== "independent") {
         const invoice = dialogInvoices.find((item) => item.id === dialogInvoiceId);
         if (!invoice) throw new Error("اختر فاتورة صحيحة لربط الدفعة بها");
@@ -958,7 +986,7 @@ export default function PaymentsPage() {
                   <Label className="pr-1 text-xs font-bold text-muted-foreground">
                    {dialogType === "payment" ? "جهة الصرف (المورد)" : "جهة القبض (العميل)"}
                   </Label>
-                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={(value) => { setDialogPartyId(value); if (dialogType !== "receipt") setDialogInvoiceId("independent"); }} required>
+                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={(value) => { setDialogPartyId(value); setDialogLegacyInstallments([]); if (dialogType !== "receipt") setDialogInvoiceId("independent"); }} required>
                   <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
                        <SelectValue placeholder={dialogType === "payment" ? "اختر المورد..." : "اختر العميل..."} />
                   </SelectTrigger>
@@ -973,7 +1001,7 @@ export default function PaymentsPage() {
 
                 {dialogType === "receipt" && dialogPartyId && !editingVoucher && (
                   <div className="space-y-2">
-                    <Label className="pr-1 text-xs font-bold text-muted-foreground">ربط السند بفاتورة العميل</Label>
+                    <Label className="pr-1 text-xs font-bold text-muted-foreground">ربط السند بحساب العميل</Label>
                     <Select value={dialogInvoiceId} onValueChange={setDialogInvoiceId}>
                       <SelectTrigger className="h-12 rounded-2xl pr-4 bg-success/[0.04] border-success/20">
                         <SelectValue placeholder="اختر الفاتورة أو اتركه كسند مستقل" />
@@ -985,10 +1013,15 @@ export default function PaymentsPage() {
                             فاتورة #{invoiceNumber(invoices, invoice.id)} — المتبقي {fmt(Math.max(0, invoice.total - invoice.paid))} ج.م
                           </SelectItem>
                         ))}
+                        {dialogLegacyInstallments.filter((row) => row.remainingAmount > 0).map((row) => (
+                          <SelectItem key={`legacy:${row.id}`} value={`legacy:${row.id}`} className="font-bold">
+                            حساب قديم · قسط #{row.installmentNumber} — المتبقي {fmt(row.remainingAmount)} ج.م
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      عند اختيار فاتورة، سيظهر المبلغ في حساب العميل ويُحدَّث المتبقي تلقائيًا.
+                      عند اختيار فاتورة أو قسط من الحساب القديم، سيظهر المبلغ في حساب العميل ويُحدَّث المتبقي تلقائيًا. أما «سند مستقل» فيسجل حركة خزينة فقط.
                     </p>
                   </div>
                 )}

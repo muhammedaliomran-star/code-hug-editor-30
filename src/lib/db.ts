@@ -2155,6 +2155,33 @@ export const db = {
       voucherId: data?.voucher_id ?? rpcArgs.p_voucher_id,
     };
   },
+  async recordLegacyInstallmentPaymentWithVoucher(input: {
+    installmentId: string;
+    customerId: string;
+    amount: number;
+    paidDate: string;
+    paymentMethod?: string;
+    accountId?: string | null;
+    description?: string | null;
+  }): Promise<{ legacyPaymentId: string; voucherId: string }> {
+    const rpcArgs = {
+      p_installment_id: input.installmentId,
+      p_customer_id: input.customerId,
+      p_amount: input.amount,
+      p_paid_date: input.paidDate,
+      p_payment_method: input.paymentMethod ?? "cash",
+      p_account_id: input.accountId ?? null,
+      p_description: input.description ?? null,
+      p_voucher_id: crypto.randomUUID(),
+    };
+    const { data, error } = await (supabase.rpc as any)("record_legacy_installment_payment_with_voucher", rpcArgs);
+    if (error) throw error;
+    await fetchAll();
+    return {
+      legacyPaymentId: data?.legacy_payment_id ?? "",
+      voucherId: data?.voucher_id ?? rpcArgs.p_voucher_id,
+    };
+  },
   async addExpense(exp: Omit<Expense, "id" | "createdAt">): Promise<string | undefined> {
     let user_id: string;
     try {
