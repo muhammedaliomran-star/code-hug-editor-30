@@ -1,7 +1,7 @@
 import logoMark from "@/assets/logo-mark.png";
 import { Link, useNavigate, useLocation } from "@/lib/router-compat";
 import type { ReactNode } from "react";
-import { LogOut, MoreHorizontal, Search, ChevronDown, Crown, AlertTriangle, RefreshCw } from "lucide-react";
+import { LogOut, MoreHorizontal, Search, ChevronDown, Crown, AlertTriangle, RefreshCw, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { useDB, lowStockCount, useShopSettings, isDueSoonOrOverdue } from "@/lib/store";
@@ -210,6 +210,7 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
     [visibleGroups, location.pathname],
   );
   const [openGroup, setOpenGroup] = useState<string | null>(activeGroupKey);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   useEffect(() => {
     if (activeGroupKey) setOpenGroup(activeGroupKey);
   }, [activeGroupKey]);
@@ -235,34 +236,39 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
       {/* Ambient background layer */}
       <div className="fixed inset-0 z-[-1] ambient-mesh opacity-80" />
       {/* Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[17.5rem] shrink-0 flex-col gap-8 p-4 md:flex">
-        <div className="glass flex h-full min-h-0 flex-col gap-4 overflow-hidden rounded-[1.75rem] p-4">
-        <div className="flex items-center gap-3">
+      <aside className={cn("sticky top-0 hidden h-screen shrink-0 flex-col gap-8 p-4 transition-[width] duration-300 md:flex", sidebarCollapsed ? "w-[5rem]" : "w-[17.5rem]")}>
+        <div className={cn("glass flex h-full min-h-0 flex-col gap-4 overflow-hidden rounded-[1.75rem] transition-[padding] duration-300", sidebarCollapsed ? "p-2" : "p-4")}>
+        <div className={cn("flex items-center gap-3", sidebarCollapsed ? "justify-center" : "justify-between")}>
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 ring-1 ring-primary/20">
             <img src={logoMark} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
           </span>
-          <div>
+          {!sidebarCollapsed && <div>
             <div className="text-display text-2xl font-bold leading-none text-foreground">سِجلّي</div>
             <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/85">Segilly</div>
-          </div>
+          </div>}
+          {!sidebarCollapsed && <button type="button" onClick={() => setSidebarCollapsed(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-foreground" title="تصغير القائمة الجانبية" aria-label="تصغير القائمة الجانبية"><PanelRightClose className="h-4 w-4" /></button>}
         </div>
 
+        {sidebarCollapsed && <button type="button" onClick={() => setSidebarCollapsed(false)} className="mx-auto grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-foreground" title="توسيع القائمة الجانبية" aria-label="توسيع القائمة الجانبية"><PanelRightOpen className="h-4 w-4" /></button>}
+
         {/* محدد الفرع العام */}
-        <div className="px-1">
+        {!sidebarCollapsed && <div className="px-1">
           <BranchSwitcher className="w-full justify-between" />
-        </div>
+        </div>}
 
         {/* Pinned Executive Launcher: Owner Companion App — distributed single row */}
         <Link
           to="/owner"
+          title={sidebarCollapsed ? "تطبيق المالك" : undefined}
           className={cn(
             "group flex w-full items-center justify-between gap-2 rounded-full px-3 py-2 text-[13px] transition-[background-color,color,transform] duration-300",
+            sidebarCollapsed && "justify-center px-2",
             location.pathname.startsWith("/owner")
               ? "bg-amber-500/15 font-semibold text-amber-300"
               : "text-foreground hover:bg-card/80"
           )}
         >
-          <span className="flex min-w-0 items-center gap-2">
+            <span className={cn("flex min-w-0 items-center gap-2", sidebarCollapsed && "justify-center")}>
             <span className={cn(
               "grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors",
               location.pathname.startsWith("/owner")
@@ -271,9 +277,9 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
             )}>
               <Crown className="h-3.5 w-3.5" />
             </span>
-            <span className="truncate font-bold">تطبيق المالك</span>
+            {!sidebarCollapsed && <span className="truncate font-bold">تطبيق المالك</span>}
           </span>
-          <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[10px] font-extrabold text-amber-400">Boss</span>
+          {!sidebarCollapsed && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[10px] font-extrabold text-amber-400">Boss</span>}
         </Link>
 
         <nav className="stagger no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1">
@@ -285,15 +291,17 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
             return (
               <Collapsible
                 key={g.key}
-                open={isOpen}
-                onOpenChange={(next) => setOpenGroup(next ? g.key : null)}
+                open={!sidebarCollapsed && isOpen}
+                onOpenChange={(next) => { if (sidebarCollapsed) setSidebarCollapsed(false); else setOpenGroup(next ? g.key : null); }}
               >
                 <CollapsibleTrigger asChild>
                   <button
                     type="button"
                     aria-controls={`nav-group-${g.key}`}
+                    title={sidebarCollapsed ? g.label : undefined}
                     className={cn(
                       "group relative flex w-full items-center justify-between gap-2 rounded-full px-3.5 py-2 text-sm transition-[transform,box-shadow,background-color,color] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]",
+                      sidebarCollapsed && "justify-center px-2",
                       isGroupActive
                         ? "bg-sidebar-accent/70 font-semibold text-sidebar-foreground"
                         : "text-sidebar-foreground/65 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground hover:translate-x-[-3px] hover:shadow-[inset_0_0_0_1px_var(--hairline)]",
@@ -306,24 +314,24 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
                           isGroupActive ? "text-primary" : "text-muted-foreground",
                         )}
                       />
-                      <span className="truncate">{g.label}</span>
-                      {groupBadge > 0 && (
+                      {!sidebarCollapsed && <span className="truncate">{g.label}</span>}
+                      {!sidebarCollapsed && groupBadge > 0 && (
                         <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-danger px-1.5 text-[11px] font-bold leading-none text-danger-foreground">
                           {groupBadge}
                         </span>
                       )}
                     </span>
-                    <ChevronDown
+                    {!sidebarCollapsed && <ChevronDown
                       className={cn(
                         "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300",
                         isOpen && "rotate-180",
                       )}
-                    />
+                    />}
                   </button>
                 </CollapsibleTrigger>
                 <CollapsibleContent
                   id={`nav-group-${g.key}`}
-                  className="overflow-hidden data-[state=open]:animate-accordion-down"
+                  className={cn("overflow-hidden data-[state=open]:animate-accordion-down", sidebarCollapsed && "hidden")}
                 >
                   <div className="mt-1 flex flex-col gap-1 border-s border-[var(--hairline)] ps-2">
                     {g.items.map((n) => {
@@ -361,10 +369,10 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
           })}
         </nav>
         {/* Footer: single compact row — avatar + theme + logout (larger touch targets) */}
-        <div className="mt-0 flex shrink-0 items-center gap-1.5 border-t border-[var(--hairline)] pt-3">
-          <div className="min-w-0 flex-1">
+        <div className={cn("mt-0 flex shrink-0 items-center gap-1.5 border-t border-[var(--hairline)] pt-3", sidebarCollapsed ? "justify-center" : "") }>
+          {!sidebarCollapsed && <div className="min-w-0 flex-1">
             <UserChip avatarSize={30} />
-          </div>
+          </div>}
           <ThemeToggle className="h-9 w-9 shrink-0" />
           <button
             onClick={signOut}
