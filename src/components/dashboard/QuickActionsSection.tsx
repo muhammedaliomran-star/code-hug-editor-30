@@ -1,5 +1,5 @@
 import { Link } from "@/lib/router-compat";
-import { Wallet, Plus, ArrowDownLeft, ArrowUpRight, ChevronLeft } from "lucide-react";
+import { Wallet, Plus, ArrowDownLeft, ChevronLeft, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDashboard } from "./context";
 
@@ -42,16 +42,16 @@ export function QuickActionsSection() {
         </Link>
 
         <Link
-          to="/expenses?create=expense"
-          className="flex items-center justify-between p-3.5 rounded-2xl bg-card border border-border/70 hover:border-rose-500/50 transition-[border-color,box-shadow,background-color] duration-300 group hover:shadow-md"
+          to="/customers"
+          className="flex items-center justify-between p-3.5 rounded-2xl bg-card border border-border/70 hover:border-sky-500/50 transition-[border-color,box-shadow,background-color] duration-300 group hover:shadow-md"
         >
           <div className="flex items-center gap-3">
             <span className="p-2.5 rounded-xl bg-foreground/[0.05] text-muted-foreground group-hover:scale-105 group-hover:bg-primary/10 group-hover:text-primary transition-[transform,background-color,color]">
-              <ArrowUpRight className="h-4 w-4" />
+              <Users className="h-4 w-4" />
             </span>
             <div className="text-right">
-              <div className="text-xs font-bold text-foreground">إذن صرف مصروف</div>
-              <div className="text-[11px] font-medium text-muted-foreground">تشغيلي / إيجار / نثريات</div>
+              <div className="text-xs font-bold text-foreground">العملاء</div>
+              <div className="text-[11px] font-medium text-muted-foreground">إضافة ومتابعة الحسابات</div>
             </div>
           </div>
           <ChevronLeft className="h-4 w-4 text-muted-foreground/50 group-hover:text-primary transition-colors" />
