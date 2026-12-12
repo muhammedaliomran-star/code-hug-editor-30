@@ -983,13 +983,19 @@ export const db = {
     if (patch.creditLimit !== undefined) upd.credit_limit = (patch.creditLimit ?? 0) * 100;
     if (patch.dueDay !== undefined) upd.due_day = patch.dueDay;
     if (patch.openingBalance !== undefined) upd.opening_balance = (patch.openingBalance ?? 0) * 100;
-    const { error } = await supabase.from("customers").update(upd).eq("id", id);
+    const { data: updated, error } = await supabase
+      .from("customers")
+      .update(upd)
+      .eq("id", id)
+      .select("id,name")
+      .single();
     if (error) {
       if (isMissingColumnError(error)) {
         throw new Error("CUSTOMER_PROFILE_MIGRATION_REQUIRED");
       }
       throw error;
     }
+    if (!updated) throw new Error("تعذر العثور على العميل أو لا تملك صلاحية تعديله");
     await fetchAll();
   },
   async removeCustomer(id: string) {

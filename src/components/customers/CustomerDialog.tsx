@@ -220,7 +220,7 @@ export function CustomerDialog({
     if (customerType === "installment" && numericCreditLimit > 0 && numericOpeningBalance > numericCreditLimit) return toast.error("الرصيد الافتتاحي أكبر من سقف المديونية");
     if (customerType === "installment" && numericCreditLimit > 0 && numericDebtAlertThreshold > numericCreditLimit) return toast.error("حد التنبيه أكبر من سقف المديونية");
     const payload = {
-      name,
+      name: name.trim(),
       phone,
       rating: rating as any,
       status,
@@ -264,7 +264,9 @@ export function CustomerDialog({
           description: "طبّق migration الخاصة بالعملاء على Supabase ثم أعد المحاولة.",
         });
       } else {
-        toast.error("تعذر حفظ بيانات العميل. حاول مرة أخرى.");
+        toast.error("تعذر حفظ بيانات العميل", {
+          description: error instanceof Error ? error.message : "حدث خطأ غير معروف أثناء التعديل",
+        });
       }
       return;
     } finally {
