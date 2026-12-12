@@ -560,6 +560,7 @@ export type Database = {
       }
       customer_legacy_paper_payment_items: {
         Row: {
+          acquired_date: string
           created_at: string
           id: string
           payment_id: string
@@ -575,6 +576,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          acquired_date?: string
           created_at?: string
           id?: string
           payment_id: string
@@ -589,6 +591,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          acquired_date?: string
           created_at?: string
           id?: string
           payment_id?: string
@@ -1457,6 +1460,100 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      paper_ledger_share_access_logs: {
+        Row: {
+          accessed_at: string
+          customer_id: string
+          id: string
+          token: string
+          user_agent: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accessed_at?: string
+          customer_id: string
+          id?: string
+          token: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          accessed_at?: string
+          customer_id?: string
+          id?: string
+          token?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paper_ledger_share_access_logs_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paper_ledger_share_access_logs_token_fkey"
+            columns: ["token"]
+            isOneToOne: false
+            referencedRelation: "paper_ledger_share_tokens"
+            referencedColumns: ["token"]
+          },
+        ]
+      }
+      paper_ledger_share_tokens: {
+        Row: {
+          created_at: string
+          customer_id: string
+          expires_at: string
+          last_viewed_at: string | null
+          max_views: number | null
+          pin_hash: string | null
+          revoked_at: string | null
+          share_slug: string | null
+          token: string
+          user_id: string
+          view_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          customer_id: string
+          expires_at?: string
+          last_viewed_at?: string | null
+          max_views?: number | null
+          pin_hash?: string | null
+          revoked_at?: string | null
+          share_slug?: string | null
+          token?: string
+          user_id: string
+          view_count?: number
+        }
+        Update: {
+          created_at?: string
+          customer_id?: string
+          expires_at?: string
+          last_viewed_at?: string | null
+          max_views?: number | null
+          pin_hash?: string | null
+          revoked_at?: string | null
+          share_slug?: string | null
+          token?: string
+          user_id?: string
+          view_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paper_ledger_share_tokens_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       payment_vouchers: {
         Row: {
@@ -3654,6 +3751,23 @@ export type Database = {
         }
         Returns: Json
       }
+      create_paper_ledger_share_token: {
+        Args: {
+          p_customer_id: string
+          p_expires_at?: string
+          p_max_views?: number
+        }
+        Returns: string
+      }
+      create_paper_ledger_share_token_v4: {
+        Args: {
+          p_customer_id: string
+          p_expires_at?: string
+          p_max_views?: number
+          p_pin?: string
+        }
+        Returns: Json
+      }
       create_payment_voucher: {
         Args: {
           p_account_id?: string
@@ -3900,6 +4014,22 @@ export type Database = {
         Args: { p_customer_id: string }
         Returns: Json
       }
+      get_customer_paper_ledger_summary: {
+        Args: {
+          p_customer_id: string
+          p_from_date?: string
+          p_to_date?: string
+        }
+        Returns: Json
+      }
+      get_customer_paper_ledger_timeline: {
+        Args: { p_customer_id: string }
+        Returns: Json
+      }
+      get_customer_paper_ledger_timeline_page: {
+        Args: { p_customer_id: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
       get_daily_sales_summary: {
         Args: {
           p_customer_id?: string
@@ -3912,6 +4042,22 @@ export type Database = {
       get_next_purchase_number: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      get_paper_ledger_share_access_log_v4: {
+        Args: { p_customer_id: string }
+        Returns: Json
+      }
+      get_paper_ledger_share_settings: {
+        Args: { p_customer_id: string }
+        Returns: Json
+      }
+      get_paper_ledger_share_settings_v4: {
+        Args: { p_customer_id: string }
+        Returns: Json
+      }
+      get_paper_ledger_share_token_v4: {
+        Args: { p_customer_id: string }
+        Returns: Json
       }
       get_payment_financial_audit: {
         Args: {
@@ -3944,6 +4090,18 @@ export type Database = {
           p_status?: string
           p_type?: string
         }
+        Returns: Json
+      }
+      get_public_paper_ledger_share: {
+        Args: { p_token: string }
+        Returns: Json
+      }
+      get_public_paper_ledger_share_by_slug_v4: {
+        Args: { p_pin?: string; p_slug: string; p_user_agent?: string }
+        Returns: Json
+      }
+      get_public_paper_ledger_share_v4: {
+        Args: { p_pin?: string; p_token: string; p_user_agent?: string }
         Returns: Json
       }
       get_returns_summary: {
@@ -4038,6 +4196,28 @@ export type Database = {
             }
             Returns: Json
           }
+      record_customer_legacy_paper_payment_with_products: {
+        Args: {
+          p_amount: number
+          p_customer_id: string
+          p_items?: Json
+          p_notes?: string
+          p_operation_id?: string
+          p_paid_date: string
+        }
+        Returns: Json
+      }
+      record_customer_legacy_paper_payment_with_products_v3: {
+        Args: {
+          p_amount?: number
+          p_customer_id: string
+          p_items?: Json
+          p_notes?: string
+          p_operation_id?: string
+          p_paid_date: string
+        }
+        Returns: Json
+      }
       record_invoice_payment: {
         Args: {
           p_account_id?: string
@@ -4047,6 +4227,33 @@ export type Database = {
           p_payment_id?: string
           p_payment_method?: string
           p_reference_number?: string
+        }
+        Returns: Json
+      }
+      record_invoice_payment_with_voucher: {
+        Args: {
+          p_account_id?: string
+          p_amount: number
+          p_customer_id: string
+          p_description?: string
+          p_invoice_id: string
+          p_paid_at?: string
+          p_payment_id?: string
+          p_payment_method?: string
+          p_voucher_id?: string
+        }
+        Returns: Json
+      }
+      record_legacy_installment_payment_with_voucher: {
+        Args: {
+          p_account_id?: string
+          p_amount: number
+          p_customer_id: string
+          p_description?: string
+          p_installment_id: string
+          p_paid_date?: string
+          p_payment_method?: string
+          p_voucher_id?: string
         }
         Returns: Json
       }
@@ -4115,6 +4322,10 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_exported_by?: string; p_tables: Json }
         Returns: Json
       }
+      restore_customer_legacy_paper_payment: {
+        Args: { p_payment_id: string }
+        Returns: Json
+      }
       restore_deleted_sale_invoice: {
         Args: { p_invoice_id: string }
         Returns: undefined
@@ -4141,6 +4352,14 @@ export type Database = {
       revert_sale_invoice_to_draft: {
         Args: { p_draft_id: string; p_invoice_id: string }
         Returns: Json
+      }
+      revoke_paper_ledger_share_token_v4: {
+        Args: { p_token: string }
+        Returns: undefined
+      }
+      revoke_paper_ledger_share_tokens: {
+        Args: { p_customer_id: string }
+        Returns: undefined
       }
       search_customers_for_paper_ledger: {
         Args: { p_limit?: number; p_offset?: number; p_query?: string }
@@ -4220,10 +4439,52 @@ export type Database = {
         Args: { p_purchase_id: string }
         Returns: undefined
       }
+      update_customer_legacy_paper_payment: {
+        Args: {
+          p_amount?: number
+          p_items?: Json
+          p_notes?: string
+          p_paid_date: string
+          p_payment_id: string
+        }
+        Returns: Json
+      }
       update_invoice_payment: {
         Args: { p_amount: number; p_payment_id: string }
         Returns: Json
       }
+      update_paper_ledger_share_settings: {
+        Args: {
+          p_customer_id: string
+          p_expires_at: string
+          p_max_views: number
+        }
+        Returns: Json
+      }
+      update_paper_ledger_share_slug_v4: {
+        Args: { p_slug: string; p_token: string }
+        Returns: Json
+      }
+      update_paper_ledger_share_token_v4:
+        | {
+            Args: {
+              p_expires_at?: string
+              p_max_views?: number
+              p_pin?: string
+              p_token: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_expires_at?: string
+              p_keep_pin?: boolean
+              p_max_views?: number
+              p_pin?: string
+              p_token: string
+            }
+            Returns: Json
+          }
       update_payment_voucher: {
         Args: {
           p_account_id: string
