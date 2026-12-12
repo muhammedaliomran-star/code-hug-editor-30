@@ -42,6 +42,7 @@ export default function PaymentsPage() {
   const [dialogType, setDialogType] = useState<"receipt" | "payment">("receipt");
   const [dialogPaymentMethod, setDialogPaymentMethod] = useState("cash");
   const [dialogPartyId, setDialogPartyId] = useState("");
+  const [dialogInvoiceId, setDialogInvoiceId] = useState("independent");
   const [dialogAccountId, setDialogAccountId] = useState("acc-cash-main");
   const [dialogAmount, setDialogAmount] = useState("");
   const [dialogDescription, setDialogDescription] = useState("");
@@ -87,6 +88,20 @@ export default function PaymentsPage() {
   const [auditActorUserId, setAuditActorUserId] = useState("all");
   const [auditDateFilter, setAuditDateFilter] = useState({ from: dateFilter.from, to: dateFilter.to });
   const [summaryStats, setSummaryStats] = useState<{ receipts: number; payments: number; balance: number; count: number } | null>(null);
+
+  const dialogInvoices = useMemo(
+    () => invoices
+      .filter((invoice) => invoice.customerId === dialogPartyId && invoice.status !== "cancelled" && invoice.paid < invoice.total)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [invoices, dialogPartyId],
+  );
+
+  useEffect(() => {
+    if (dialogType !== "receipt" || !dialogPartyId || editingVoucher) return;
+    setDialogInvoiceId((current) => current !== "independent" && dialogInvoices.some((invoice) => invoice.id === current)
+      ? current
+      : dialogInvoices[0]?.id ?? "independent");
+  }, [dialogInvoices, dialogPartyId, dialogType, editingVoucher]);
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
   const openAudit = () => {
@@ -275,6 +290,21 @@ export default function PaymentsPage() {
       if (editingVoucher) {
         await db.updatePaymentVoucher(editingVoucher.id, data);
         toast.success("تم تعديل السند بنجاح");
+      } else if (type === "receipt" && dialogInvoiceId !== "independent") {
+        const invoice = dialogInvoices.find((item) => item.id === dialogInvoiceId);
+        if (!invoice) throw new Error("اختر فاتورة صحيحة لربط الدفعة بها");
+        const remaining = Math.max(0, invoice.total - invoice.paid);
+        if (amount > remaining) throw new Error(`المبلغ أكبر من المتبقي على الفاتورة (${fmt(remaining)} ج.م)`);
+        await db.recordInvoicePaymentWithVoucher({
+          invoiceId: invoice.id,
+          customerId: partyId,
+          amount,
+          paidAt: `${voucherDateValue}T12:00:00+02:00`,
+          paymentMethod: dialogPaymentMethod,
+          accountId: dialogAccountId,
+          description: dialogDescription,
+        });
+        toast.success("تم تسجيل الدفعة وربطها بحساب العميل والفاتورة");
       } else {
         await addPaymentVoucher(data);
         toast.success("تم تسجيل السند بنجاح");
@@ -292,6 +322,7 @@ export default function PaymentsPage() {
     setEditingVoucher(null);
     setDialogType(initialType);
     setDialogPartyId("");
+    setDialogInvoiceId("independent");
     setDialogAccountId(treasuryAccounts[0]?.id || "acc-cash-main");
     setDialogPaymentMethod("cash");
     setDialogAmount("");
@@ -309,6 +340,7 @@ export default function PaymentsPage() {
     setEditingVoucher(voucher);
     setDialogType(voucher.type);
     setDialogPartyId(voucher.customerId || voucher.supplierId || "");
+    setDialogInvoiceId("independent");
     setDialogAccountId(voucher.accountId || treasuryAccounts[0]?.id || "acc-cash-main");
     setDialogPaymentMethod(canonicalPaymentMethod(voucher.paymentMethod));
     setDialogAmount(String(voucher.amount));
@@ -905,7 +937,7 @@ export default function PaymentsPage() {
                   type="button" 
                   variant="ghost" 
                   className={cn("rounded-xl gap-2 h-11 transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-300", dialogType === "receipt" && "bg-background shadow-sm text-success")}
-                  onClick={() => { setDialogType("receipt"); if (!editingVoucher) setDialogPartyId(""); }}
+                  onClick={() => { setDialogType("receipt"); if (!editingVoucher) { setDialogPartyId(""); setDialogInvoiceId("independent"); } }}
                 >
                   <ArrowDownLeft className="h-4 w-4" />
                   سند قبض
@@ -914,7 +946,7 @@ export default function PaymentsPage() {
                   type="button" 
                   variant="ghost"
                   className={cn("rounded-xl gap-2 h-11 transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-300", dialogType === "payment" && "bg-background shadow-sm text-danger")}
-                  onClick={() => { setDialogType("payment"); if (!editingVoucher) setDialogPartyId(""); }}
+                  onClick={() => { setDialogType("payment"); if (!editingVoucher) { setDialogPartyId(""); setDialogInvoiceId("independent"); } }}
                 >
                   <ArrowUpRight className="h-4 w-4" />
                   سند صرف
@@ -926,7 +958,7 @@ export default function PaymentsPage() {
                   <Label className="pr-1 text-xs font-bold text-muted-foreground">
                    {dialogType === "payment" ? "جهة الصرف (المورد)" : "جهة القبض (العميل)"}
                   </Label>
-                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={setDialogPartyId} required>
+                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={(value) => { setDialogPartyId(value); if (dialogType !== "receipt") setDialogInvoiceId("independent"); }} required>
                   <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
                        <SelectValue placeholder={dialogType === "payment" ? "اختر المورد..." : "اختر العميل..."} />
                   </SelectTrigger>
@@ -938,6 +970,28 @@ export default function PaymentsPage() {
                   </SelectContent>
                 </Select>
                 </div>
+
+                {dialogType === "receipt" && dialogPartyId && !editingVoucher && (
+                  <div className="space-y-2">
+                    <Label className="pr-1 text-xs font-bold text-muted-foreground">ربط السند بفاتورة العميل</Label>
+                    <Select value={dialogInvoiceId} onValueChange={setDialogInvoiceId}>
+                      <SelectTrigger className="h-12 rounded-2xl pr-4 bg-success/[0.04] border-success/20">
+                        <SelectValue placeholder="اختر الفاتورة أو اتركه كسند مستقل" />
+                      </SelectTrigger>
+                      <SelectContent dir="rtl">
+                        <SelectItem value="independent" className="font-bold">سند مستقل — لا يغيّر مديونية الفواتير</SelectItem>
+                        {dialogInvoices.map((invoice) => (
+                          <SelectItem key={invoice.id} value={invoice.id} className="font-bold">
+                            فاتورة #{invoiceNumber(invoices, invoice.id)} — المتبقي {fmt(Math.max(0, invoice.total - invoice.paid))} ج.م
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      عند اختيار فاتورة، سيظهر المبلغ في حساب العميل ويُحدَّث المتبقي تلقائيًا.
+                    </p>
+                  </div>
+                )}
               </section>
 
               <section className="space-y-3 border-t border-foreground/10 pt-5">

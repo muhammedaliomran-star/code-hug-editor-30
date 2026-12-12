@@ -2127,6 +2127,34 @@ export const db = {
     await fetchAll();
     return rpcArgs.p_payment_id;
   },
+  async recordInvoicePaymentWithVoucher(input: {
+    invoiceId: string;
+    customerId: string;
+    amount: number;
+    paidAt: string;
+    paymentMethod?: string;
+    accountId?: string | null;
+    description?: string | null;
+  }): Promise<{ paymentId: string; voucherId: string }> {
+    const rpcArgs = {
+      p_invoice_id: input.invoiceId,
+      p_customer_id: input.customerId,
+      p_amount: (input.amount ?? 0) * 100,
+      p_paid_at: input.paidAt,
+      p_payment_method: input.paymentMethod ?? "cash",
+      p_account_id: input.accountId ?? null,
+      p_description: input.description ?? null,
+      p_payment_id: crypto.randomUUID(),
+      p_voucher_id: crypto.randomUUID(),
+    };
+    const { data, error } = await (supabase.rpc as any)("record_invoice_payment_with_voucher", rpcArgs);
+    if (error) throw error;
+    await fetchAll();
+    return {
+      paymentId: data?.payment_id ?? rpcArgs.p_payment_id,
+      voucherId: data?.voucher_id ?? rpcArgs.p_voucher_id,
+    };
+  },
   async addExpense(exp: Omit<Expense, "id" | "createdAt">): Promise<string | undefined> {
     let user_id: string;
     try {
