@@ -134,7 +134,7 @@ function CustomersPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [customerBookNumber, setCustomerBookNumber] = useState("");
-  const [filter, setFilter] = useState<FilterTab>("active");
+  const [filter, setFilter] = useState<FilterTab>("debtors");
   const [dueDayFilter, setDueDayFilter] = useState<string>("all");
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
@@ -142,7 +142,7 @@ function CustomersPage() {
   const [cardFor, setCardFor] = useState<{ customer: Customer; balance: number } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const { privacy, toggle } = usePrivacy();
-  const [sortKey, setSortKey] = useState<SortKey>("name");
+  const [sortKey, setSortKey] = useState<SortKey>("bookNumber");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   const enriched = useMemo(
@@ -253,11 +253,11 @@ function CustomersPage() {
     });
   }, [enriched, q, customerBookNumber, filter, dueDayFilter, sortKey, sortDir]);
 
-  const hasActiveFilters = q.trim().length > 0 || customerBookNumber.trim().length > 0 || filter !== "active" || dueDayFilter !== "all";
+  const hasActiveFilters = q.trim().length > 0 || customerBookNumber.trim().length > 0 || filter !== "debtors" || dueDayFilter !== "all";
   const clearFilters = () => {
     setQ("");
     setCustomerBookNumber("");
-    setFilter("active");
+    setFilter("debtors");
     setDueDayFilter("all");
   };
 
@@ -629,8 +629,8 @@ function CustomersPage() {
             <SortChip
               label="رقم الدفتر"
               active={sortKey === "bookNumber"}
-              dir="asc"
-              onClick={() => { setSortKey("bookNumber"); setSortDir("asc"); }}
+              dir={sortDir}
+              onClick={() => toggleSort("bookNumber")}
             />
           </div>
           <div className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
