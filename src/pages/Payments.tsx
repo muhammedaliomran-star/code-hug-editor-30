@@ -21,19 +21,22 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, isWithinInterval } from "date-fns";
 import { ar } from "date-fns/locale";
-import { useLocation } from "@/lib/router-compat";
+import { useLocation, useNavigate } from "@/lib/router-compat";
 import { usePrivacy } from "@/lib/privacy";
 import { DatePickerField } from "@/components/DatePickerField";
 import { getTreasuryAccounts } from "@/lib/cashbox-system";
 import { downloadPaymentVouchersReportPdf, exportPaymentsToExcel, printPaymentVoucherA4 } from "@/lib/payment-docs";
 import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, type OfflineQueueItem } from "@/lib/offline-queue";
 import { useShopSettings } from "@/lib/store";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 
 const LEGACY_MONTHLY_INSTALLMENT = 500;
 
 export default function PaymentsPage() {
   const confirm = useConfirm();
   const location = useLocation();
+  const navigate = useNavigate();
   const { paymentVouchers, customers, suppliers, invoices, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
   const { privacy, toggle } = usePrivacy();
   const { settings: shopSettings } = useShopSettings();
@@ -43,6 +46,7 @@ export default function PaymentsPage() {
   const [dialogType, setDialogType] = useState<"receipt" | "payment">("receipt");
   const [dialogPaymentMethod, setDialogPaymentMethod] = useState("cash");
   const [dialogPartyId, setDialogPartyId] = useState("");
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [dialogInvoiceId, setDialogInvoiceId] = useState("independent");
   const [dialogLegacyInstallments, setDialogLegacyInstallments] = useState<any[]>([]);
   const [dialogAccountId, setDialogAccountId] = useState("acc-cash-main");
@@ -89,6 +93,7 @@ export default function PaymentsPage() {
   const [auditOperation, setAuditOperation] = useState<"all" | "insert" | "update" | "delete">("all");
   const [auditActorUserId, setAuditActorUserId] = useState("all");
   const [auditDateFilter, setAuditDateFilter] = useState({ from: dateFilter.from, to: dateFilter.to });
+  const [auditCustomerId, setAuditCustomerId] = useState<string | null>(null);
   const [summaryStats, setSummaryStats] = useState<{ receipts: number; payments: number; balance: number; count: number } | null>(null);
 
   const dialogInvoices = useMemo(
@@ -127,6 +132,7 @@ export default function PaymentsPage() {
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
   const openAudit = () => {
+    setAuditCustomerId(null);
     setAuditDateFilter({ from: dateFilter.from, to: dateFilter.to });
     setAuditOpen(true);
   };
@@ -134,19 +140,29 @@ export default function PaymentsPage() {
   const loadFinancialAudit = useCallback(async () => {
     setAuditLoading(true);
     try {
-      setAuditEvents(await db.listPaymentFinancialAudit({
+      const rows = await db.listPaymentFinancialAudit({
         recordType: auditRecordType,
         operation: auditOperation,
         actorUserId: auditActorUserId === "all" ? undefined : auditActorUserId,
         dateFrom: auditDateFilter.from,
         dateTo: auditDateFilter.to,
-      }));
+      });
+      if (!auditCustomerId) {
+        setAuditEvents(rows);
+      } else {
+        setAuditEvents(rows.filter((event) => {
+          const before = event.beforeData || {};
+          const after = event.afterData || {};
+          const eventCustomerId = before.customer_id || before.customerId || after.customer_id || after.customerId;
+          return String(eventCustomerId || "") === auditCustomerId;
+        }));
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق المالي");
     } finally {
       setAuditLoading(false);
     }
-  }, [auditRecordType, auditOperation, auditActorUserId, auditDateFilter.from, auditDateFilter.to]);
+  }, [auditRecordType, auditOperation, auditActorUserId, auditDateFilter.from, auditDateFilter.to, auditCustomerId]);
 
   useEffect(() => {
     if (auditOpen) void loadFinancialAudit();
@@ -359,8 +375,9 @@ export default function PaymentsPage() {
     setEditingVoucher(null);
     setDialogType(initialType);
     setDialogPartyId("");
+    setCustomerPickerOpen(false);
     setDialogInvoiceId("independent");
-    setDialogAccountId(treasuryAccounts[0]?.id || "acc-cash-main");
+    setDialogAccountId("acc-cash-main");
     setDialogPaymentMethod("cash");
     setDialogAmount("");
     setDialogDescription("");
@@ -378,7 +395,7 @@ export default function PaymentsPage() {
     setDialogType(voucher.type);
     setDialogPartyId(voucher.customerId || voucher.supplierId || "");
     setDialogInvoiceId("independent");
-    setDialogAccountId(voucher.accountId || treasuryAccounts[0]?.id || "acc-cash-main");
+    setDialogAccountId(voucher.accountId || "acc-cash-main");
     setDialogPaymentMethod(canonicalPaymentMethod(voucher.paymentMethod));
     setDialogAmount(String(voucher.amount));
     setDialogDescription(voucher.description || "");
@@ -508,6 +525,13 @@ export default function PaymentsPage() {
                 icon={privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               />
               <ActionButton
+                onClick={openAudit}
+                title="سجل تعديلات السندات"
+                aria-label="سجل تعديلات السندات"
+                tone="surface"
+                icon={<History className="h-4 w-4" />}
+              />
+              <ActionButton
                 onClick={() => { refreshOfflineQueue(); setOfflineOpen(true); }}
                 title="طابور العمليات غير المتصلة"
                 aria-label="طابور العمليات غير المتصلة"
@@ -521,7 +545,6 @@ export default function PaymentsPage() {
                   <ActionButton tone="surface" title="المزيد من الإجراءات" aria-label="المزيد من الإجراءات" icon={<MoreHorizontal className="h-4 w-4" />} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52 rounded-2xl p-1.5">
-                  <DropdownMenuItem onClick={openAudit} className="gap-2 rounded-xl py-2.5"><History className="h-4 w-4 text-primary" />سجل التدقيق المالي</DropdownMenuItem>
                   <DropdownMenuItem onClick={exportExcel} className="gap-2 rounded-xl py-2.5"><Download className="h-4 w-4 text-primary" />تصدير Excel</DropdownMenuItem>
                   <DropdownMenuItem onClick={async () => {
                     const rows = await db.listAllPaymentVouchers(reportFilters);
@@ -758,6 +781,16 @@ export default function PaymentsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        disabled={!customer}
+                        onClick={() => customer && navigate({ to: "/customers/$customerId", params: { customerId: customer.id } })}
+                        className="h-10 w-10 rounded-full text-success opacity-100 transition-opacity hover:bg-success/10 sm:opacity-0 sm:group-hover:opacity-100"
+                        title="فتح حساب العميل"
+                      >
+                        <User className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         onClick={() => printVoucher(voucher)}
                         className="h-10 w-10 rounded-full text-muted-foreground opacity-100 transition-opacity hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100"
                         title="طباعة السند"
@@ -768,14 +801,12 @@ export default function PaymentsPage() {
                         variant="ghost"
                         size="icon"
                         onClick={async () => {
+                          setAuditCustomerId(voucher.customerId || null);
+                          setAuditDateFilter({ from: "2000-01-01", to: format(new Date(), "yyyy-MM-dd") });
                           setAuditOpen(true);
-                          setAuditLoading(true);
-                          try { setAuditEvents(await db.listPaymentVoucherAudit(voucher.id)); }
-                          catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تحميل سجل التدقيق"); }
-                          finally { setAuditLoading(false); }
                         }}
                         className="h-10 w-10 rounded-full text-muted-foreground opacity-100 transition-opacity hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100"
-                        title="سجل تعديلات السند"
+                        title="سجل تعديلات العميل المرتبط بالسند"
                       >
                         <History className="h-4 w-4" />
                       </Button>
@@ -843,7 +874,7 @@ export default function PaymentsPage() {
       <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
         <DialogContent dir="rtl" className="max-h-[min(820px,calc(100dvh-2rem))] max-w-4xl overflow-y-auto rounded-[2rem]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><History className="h-5 w-5 text-primary" />سجل التدقيق المالي</DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><History className="h-5 w-5 text-primary" />{auditCustomerId ? "سجل تعديلات العميل" : "سجل التدقيق المالي"}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-2 rounded-2xl bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
             <Select value={auditRecordType} onValueChange={(value) => setAuditRecordType(value as typeof auditRecordType)}>
@@ -995,17 +1026,60 @@ export default function PaymentsPage() {
                   <Label className="pr-1 text-xs font-bold text-muted-foreground">
                    {dialogType === "payment" ? "جهة الصرف (المورد)" : "جهة القبض (العميل)"}
                   </Label>
-                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={(value) => { setDialogPartyId(value); setDialogLegacyInstallments([]); if (dialogType !== "receipt") setDialogInvoiceId("independent"); }} required>
-                  <SelectTrigger className="h-12 rounded-2xl pr-4 bg-foreground/[0.02] border-foreground/5 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
-                       <SelectValue placeholder={dialogType === "payment" ? "اختر المورد..." : "اختر العميل..."} />
-                  </SelectTrigger>
-                  <SelectContent dir="rtl">
-                     {dialogType === "payment"
-                      ? suppliers.map(s => <SelectItem key={s.id} value={s.id} className="font-bold">{s.name}</SelectItem>)
-                      : customers.map(c => <SelectItem key={c.id} value={c.id} className="font-bold">{c.name}</SelectItem>)
-                    }
-                  </SelectContent>
-                </Select>
+                  {dialogType === "payment" ? (
+                    <Select key={dialogType} name="partyId" value={dialogPartyId} onValueChange={(value) => { setDialogPartyId(value); if (dialogType !== "receipt") setDialogInvoiceId("independent"); }} required>
+                      <SelectTrigger className="h-12 rounded-2xl bg-foreground/[0.02] border-foreground/5 pe-4 focus:bg-background transition-[background-color,border-color,color,box-shadow,transform,opacity]">
+                        <SelectValue placeholder="اختر المورد..." />
+                      </SelectTrigger>
+                      <SelectContent dir="rtl">
+                        {suppliers.map(s => <SelectItem key={s.id} value={s.id} className="font-bold">{s.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Popover open={customerPickerOpen} onOpenChange={setCustomerPickerOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-haspopup="listbox"
+                          aria-expanded={customerPickerOpen}
+                          className="h-12 w-full justify-between rounded-2xl border-foreground/5 bg-foreground/[0.02] px-4 text-right font-bold hover:bg-background"
+                        >
+                          <span className={cn("truncate", !dialogPartyId && "text-muted-foreground")}>
+                            {dialogPartyId ? customers.find((customer) => customer.id === dialogPartyId)?.name || "عميل غير موجود" : "اختر العميل..."}
+                          </span>
+                          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent dir="rtl" align="start" className="w-[--radix-popover-trigger-width] min-w-[18rem] overflow-hidden rounded-2xl border-border/70 bg-card/95 p-0 shadow-[0_24px_70px_-28px_hsl(0_0%_0%/0.8)] backdrop-blur-xl">
+                        <Command>
+                          <CommandInput placeholder="ابحث باسم العميل أو الهاتف..." />
+                          <CommandList>
+                            <CommandEmpty>لا يوجد عميل مطابق</CommandEmpty>
+                            <CommandGroup>
+                              {customers.map((customer) => (
+                                <CommandItem
+                                  key={customer.id}
+                                  value={`${customer.name} ${customer.phone || ""}`}
+                                  onSelect={() => {
+                                    setDialogPartyId(customer.id);
+                                    setDialogLegacyInstallments([]);
+                                    setDialogInvoiceId("independent");
+                                    setCustomerPickerOpen(false);
+                                  }}
+                                  className="gap-3 rounded-xl px-3 py-3 font-bold"
+                                >
+                                  <User className="h-4 w-4 shrink-0 text-primary" />
+                                  <span className="min-w-0 flex-1 truncate">{customer.name}</span>
+                                  {customer.phone && <span className="text-[11px] font-medium text-muted-foreground" dir="ltr">{customer.phone}</span>}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  )}
                 </div>
 
                 {dialogType === "receipt" && dialogPartyId && !editingVoucher && (
