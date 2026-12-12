@@ -233,19 +233,21 @@ function CustomersPage() {
       })
       .filter(({ c }) => {
         const bookNumber = customerBookNumber.trim().toLowerCase();
-        return !bookNumber || getCustomerCode(c).toLowerCase().includes(bookNumber);
+        return !bookNumber || String(c.paperLedgerNumber ?? "").trim().toLowerCase().includes(bookNumber);
       });
     const dir = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
       if (sortKey === "balance") return (a.m.balance - b.m.balance) * dir;
       if (sortKey === "bookNumber") {
-        const aNumber = Number(a.c.customerCode);
-        const bNumber = Number(b.c.customerCode);
-        const aHasNumber = Number.isFinite(aNumber);
-        const bHasNumber = Number.isFinite(bNumber);
+        const aBookNumber = String(a.c.paperLedgerNumber ?? "").trim();
+        const bBookNumber = String(b.c.paperLedgerNumber ?? "").trim();
+        const aNumber = Number(aBookNumber);
+        const bNumber = Number(bBookNumber);
+        const aHasNumber = aBookNumber.length > 0 && Number.isFinite(aNumber);
+        const bHasNumber = bBookNumber.length > 0 && Number.isFinite(bNumber);
         if (aHasNumber && bHasNumber && aNumber !== bNumber) return (aNumber - bNumber) * dir;
         if (aHasNumber !== bHasNumber) return aHasNumber ? -1 : 1;
-        return getCustomerCode(a.c).localeCompare(getCustomerCode(b.c), "ar") * dir;
+        return aBookNumber.localeCompare(bBookNumber, "ar") * dir;
       }
       return a.c.name.localeCompare(b.c.name, "ar") * dir;
     });
