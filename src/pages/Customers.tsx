@@ -238,6 +238,15 @@ function CustomersPage() {
     const dir = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
       if (sortKey === "balance") return (a.m.balance - b.m.balance) * dir;
+      if (sortKey === "bookNumber") {
+        const aNumber = Number(a.c.customerCode);
+        const bNumber = Number(b.c.customerCode);
+        const aHasNumber = Number.isFinite(aNumber);
+        const bHasNumber = Number.isFinite(bNumber);
+        if (aHasNumber && bHasNumber && aNumber !== bNumber) return (aNumber - bNumber) * dir;
+        if (aHasNumber !== bHasNumber) return aHasNumber ? -1 : 1;
+        return getCustomerCode(a.c).localeCompare(getCustomerCode(b.c), "ar") * dir;
+      }
       return a.c.name.localeCompare(b.c.name, "ar") * dir;
     });
   }, [enriched, q, customerBookNumber, filter, dueDayFilter, sortKey, sortDir]);
@@ -589,12 +598,20 @@ function CustomersPage() {
           </div>
 
           <div className="border-t border-border/20 pt-1">
-            <FilterChips
-              value={filter}
-              onChange={setFilter}
-              options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
-              className="flex-wrap"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterChips
+                value={filter}
+                onChange={setFilter}
+                options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+                className="flex-wrap"
+              />
+              <SortChip
+                label="رقم الدفتر"
+                active={sortKey === "bookNumber"}
+                dir="asc"
+                onClick={() => { setSortKey("bookNumber"); setSortDir("asc"); }}
+              />
+            </div>
           </div>
         </BezelCard>
       </Reveal>

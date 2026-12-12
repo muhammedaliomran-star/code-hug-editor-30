@@ -7,7 +7,7 @@ import { pdfDocument, openPdfDocument } from "@/lib/pdf-doc";
 import { toArabicDigits } from "@/lib/arabic-digits";
 import { getCustomerCode } from "@/lib/customer-utils";
 
-export type SortKey = "name" | "balance";
+export type SortKey = "name" | "balance" | "bookNumber";
 export type SortDir = "asc" | "desc";
 export type FilterTab =
   | "all"
