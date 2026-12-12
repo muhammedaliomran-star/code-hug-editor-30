@@ -230,7 +230,7 @@ export function CustomerDialog({
       address: address || null,
       joiningDate,
       nationalId: nationalId.trim() || undefined,
-      paperLedgerNumber: customerType === "installment" ? paperLedgerNumber.trim() || undefined : undefined,
+      paperLedgerNumber: paperLedgerNumber.trim() || undefined,
       segment,
       assignedStaffId: assignedStaffId === "none" ? null : assignedStaffId,
       preferredContact,
@@ -341,6 +341,18 @@ export function CustomerDialog({
                 className="flex-1"
               />
             </div>
+          </div>
+
+          <div>
+            <Label>رقم العميل في الدفتر الورقي</Label>
+            <Input
+              value={paperLedgerNumber}
+              onChange={(e) => setPaperLedgerNumber(e.target.value.slice(0, 50))}
+              placeholder="أدخل رقم العميل في الدفتر"
+              maxLength={50}
+              inputMode="numeric"
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">رقم مرجعي يدوي للترتيب والبحث في الدفتر الورقي.</p>
           </div>
 
           {/* Phone */}
@@ -562,16 +574,6 @@ export function CustomerDialog({
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground">
                   <CreditCard className="h-3.5 w-3.5" /> إعدادات التقسيط
-                </div>
-                <div>
-                  <Label>رقم العميل في الدفتر الورقي</Label>
-                  <Input
-                    value={paperLedgerNumber}
-                    onChange={(e) => setPaperLedgerNumber(e.target.value.slice(0, 50))}
-                    placeholder="يمكن تكراره لأكثر من عميل"
-                    maxLength={50}
-                  />
-                  <p className="mt-1 text-[11px] text-muted-foreground">رقم مرجعي يدوي، ولا يشترط أن يكون فريدًا.</p>
                 </div>
                 <div>
                   <Label>يوم القسط من الشهر</Label>
