@@ -56,16 +56,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
-import {
   Plus,
   Search,
   Eye,
@@ -87,7 +77,6 @@ import {
   BadgeCheck,
   MoreHorizontal,
   MoreVertical,
-  SlidersHorizontal,
 } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { FilterChips } from "@/components/FilterChips";
@@ -140,15 +129,13 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "settled", label: "الخالصون" },
 ];
 
-const BASIC_FILTERS: FilterTab[] = ["all", "active", "debtors", "dueToday", "overdue", "settled"];
-
 function CustomersPage() {
   const data = useDB();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const [customerBookNumber, setCustomerBookNumber] = useState("");
   const [filter, setFilter] = useState<FilterTab>("active");
   const [dueDayFilter, setDueDayFilter] = useState<string>("all");
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [quickPayFor, setQuickPayFor] = useState<{ customer: Customer; balance: number } | null>(null);
@@ -243,17 +230,22 @@ function CustomersPage() {
           (c.address && c.address.toLowerCase().includes(qClean)) ||
           code.includes(qClean)
         );
+      })
+      .filter(({ c }) => {
+        const bookNumber = customerBookNumber.trim().toLowerCase();
+        return !bookNumber || getCustomerCode(c).toLowerCase().includes(bookNumber);
       });
     const dir = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
       if (sortKey === "balance") return (a.m.balance - b.m.balance) * dir;
       return a.c.name.localeCompare(b.c.name, "ar") * dir;
     });
-  }, [enriched, q, filter, dueDayFilter, sortKey, sortDir]);
+  }, [enriched, q, customerBookNumber, filter, dueDayFilter, sortKey, sortDir]);
 
-  const hasActiveFilters = q.trim().length > 0 || filter !== "active" || dueDayFilter !== "all";
+  const hasActiveFilters = q.trim().length > 0 || customerBookNumber.trim().length > 0 || filter !== "active" || dueDayFilter !== "all";
   const clearFilters = () => {
     setQ("");
+    setCustomerBookNumber("");
     setFilter("active");
     setDueDayFilter("all");
   };
@@ -551,14 +543,27 @@ function CustomersPage() {
           variant="flat"
           className="flex flex-col gap-3.5 p-3.5"
         >
-          <div className="relative min-w-0">
-              <Search className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="ابحث بالاسم أو كود العميل أو الهاتف..."
-                className="h-11 rounded-full border-0 bg-background/40 pr-11 shadow-[inset_0_0_0_1px_hsl(0_0%_100%/0.06)] focus-visible:ring-1 focus-visible:ring-primary/40 text-sm"
-              />
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(16rem,0.42fr)]">
+            <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="ابحث بالاسم أو الهاتف..."
+                  className="h-11 rounded-full border-0 bg-background/40 pr-11 shadow-[inset_0_0_0_1px_hsl(0_0%_100%/0.06)] focus-visible:ring-1 focus-visible:ring-primary/40 text-sm"
+                />
+            </div>
+            <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" />
+                <Input
+                  value={customerBookNumber}
+                  onChange={(e) => setCustomerBookNumber(e.target.value)}
+                  placeholder="رقم العميل في الدفتر..."
+                  inputMode="numeric"
+                  aria-label="رقم العميل في الدفتر"
+                  className="h-11 rounded-full border-primary/15 bg-primary/[0.04] pr-11 shadow-[inset_0_0_0_1px_hsl(0_0%_100%/0.06)] focus-visible:ring-1 focus-visible:ring-primary/40 text-sm"
+                />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/20 pt-3">
@@ -581,38 +586,14 @@ function CustomersPage() {
                 <Trash2 className="h-3.5 w-3.5" /> مسح الفلاتر
               </Button>
             )}
-            <Drawer open={advancedFiltersOpen} onOpenChange={setAdvancedFiltersOpen}>
-              <DrawerTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 rounded-full border-border/60 px-3 text-xs font-bold">
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> فلاتر متقدمة
-                </Button>
-              </DrawerTrigger>
-              <DrawerContent dir="rtl">
-                <DrawerHeader className="text-right">
-                  <DrawerTitle>فلاتر العملاء</DrawerTitle>
-                  <DrawerDescription>اختَر تصنيفًا إضافيًا لتضييق قائمة العملاء.</DrawerDescription>
-                </DrawerHeader>
-                <div className="px-4 pb-4 sm:px-6">
-                  <FilterChips
-                    value={filter}
-                    onChange={setFilter}
-                    options={FILTERS.filter((item) => !BASIC_FILTERS.includes(item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
-                    className="flex-wrap"
-                  />
-                </div>
-                <DrawerFooter className="flex-row-reverse gap-2">
-                  {hasActiveFilters && <Button type="button" variant="outline" onClick={clearFilters}>مسح الفلاتر</Button>}
-                  <DrawerClose asChild><Button type="button">تم</Button></DrawerClose>
-                </DrawerFooter>
-              </DrawerContent>
-            </Drawer>
           </div>
 
           <div className="border-t border-border/20 pt-1">
             <FilterChips
               value={filter}
               onChange={setFilter}
-              options={FILTERS.filter((item) => BASIC_FILTERS.includes(item.value) && (item.value === "all" || counts[item.value] > 0 || filter === item.value)).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+              options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+              className="flex-wrap"
             />
           </div>
         </BezelCard>
