@@ -29,6 +29,7 @@ import { downloadPaymentVouchersReportPdf, exportPaymentsToExcel, printPaymentVo
 import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, type OfflineQueueItem } from "@/lib/offline-queue";
 import { useShopSettings } from "@/lib/store";
 
+const LEGACY_MONTHLY_INSTALLMENT = 500;
 
 export default function PaymentsPage() {
   const confirm = useConfirm();
@@ -104,7 +105,15 @@ export default function PaymentsPage() {
     }
     let cancelled = false;
     db.getCustomerAccountDetails(dialogPartyId)
-      .then((details) => { if (!cancelled) setDialogLegacyInstallments(details.legacyInstallments ?? []); })
+      .then(async (details) => {
+        let legacyInstallments = details.legacyInstallments ?? [];
+        if (details.customer.openingBalance > 0 && legacyInstallments.length === 0) {
+          await db.ensureCustomerLegacyInstallmentSchedule(dialogPartyId, LEGACY_MONTHLY_INSTALLMENT);
+          const refreshed = await db.getCustomerAccountDetails(dialogPartyId);
+          legacyInstallments = refreshed.legacyInstallments ?? [];
+        }
+        if (!cancelled) setDialogLegacyInstallments(legacyInstallments);
+      })
       .catch(() => { if (!cancelled) setDialogLegacyInstallments([]); });
     return () => { cancelled = true; };
   }, [dialogPartyId, dialogType, editingVoucher]);
