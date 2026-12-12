@@ -11,6 +11,7 @@ import { BranchSwitcher } from "@/components/BranchSwitcher";
 import { applyTheme } from "@/lib/theme";
 import { useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useCurrentLicense } from "@/lib/licensing";
@@ -282,8 +283,9 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
           {!sidebarCollapsed && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[10px] font-extrabold text-amber-400">Boss</span>}
         </Link>
 
+        <TooltipProvider delayDuration={250}>
         <nav className="stagger no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1">
-          {visibleGroups.map((g) => {
+          {visibleGroups.map((g, index) => {
             const GroupIcon = g.icon;
             const isOpen = openGroup === g.key;
             const isGroupActive = activeGroupKey === g.key;
@@ -291,17 +293,21 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
             return (
               <Collapsible
                 key={g.key}
+                className={cn(index > 0 && "mt-2 border-t border-[var(--hairline)] pt-2")}
                 open={!sidebarCollapsed && isOpen}
                 onOpenChange={(next) => { if (sidebarCollapsed) setSidebarCollapsed(false); else setOpenGroup(next ? g.key : null); }}
               >
-                <CollapsibleTrigger asChild>
-                  <button
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <CollapsibleTrigger asChild>
+                      <button
                     type="button"
                     aria-controls={`nav-group-${g.key}`}
                     title={sidebarCollapsed ? g.label : undefined}
                     className={cn(
                       "group relative flex w-full items-center justify-between gap-2 rounded-full px-3.5 py-2 text-sm transition-[transform,box-shadow,background-color,color] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]",
                       sidebarCollapsed && "justify-center px-2",
+                      sidebarCollapsed && isGroupActive && "bg-primary/12 text-primary ring-1 ring-primary/25",
                       isGroupActive
                         ? "bg-sidebar-accent/70 font-semibold text-sidebar-foreground"
                         : "text-sidebar-foreground/65 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground hover:translate-x-[-3px] hover:shadow-[inset_0_0_0_1px_var(--hairline)]",
@@ -327,8 +333,12 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
                         isOpen && "rotate-180",
                       )}
                     />}
-                  </button>
-                </CollapsibleTrigger>
+                        {sidebarCollapsed && isGroupActive && <span className="absolute -right-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-primary" />}
+                      </button>
+                    </CollapsibleTrigger>
+                  </TooltipTrigger>
+                  {sidebarCollapsed && <TooltipContent side="left" sideOffset={10}>{g.label}</TooltipContent>}
+                </Tooltip>
                 <CollapsibleContent
                   id={`nav-group-${g.key}`}
                   className={cn("overflow-hidden data-[state=open]:animate-accordion-down", sidebarCollapsed && "hidden")}
@@ -368,6 +378,7 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
             );
           })}
         </nav>
+        </TooltipProvider>
         {/* Footer: single compact row — avatar + theme + logout (larger touch targets) */}
         <div className={cn("mt-0 flex shrink-0 items-center gap-1.5 border-t border-[var(--hairline)] pt-3", sidebarCollapsed ? "justify-center" : "") }>
           {!sidebarCollapsed && <div className="min-w-0 flex-1">
