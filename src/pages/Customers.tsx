@@ -598,20 +598,12 @@ function CustomersPage() {
           </div>
 
           <div className="border-t border-border/20 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <FilterChips
-                value={filter}
-                onChange={setFilter}
-                options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
-                className="flex-wrap"
-              />
-              <SortChip
-                label="رقم الدفتر"
-                active={sortKey === "bookNumber"}
-                dir="asc"
-                onClick={() => { setSortKey("bookNumber"); setSortDir("asc"); }}
-              />
-            </div>
+            <FilterChips
+              value={filter}
+              onChange={setFilter}
+              options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+              className="flex-wrap"
+            />
           </div>
         </BezelCard>
       </Reveal>
@@ -631,6 +623,12 @@ function CustomersPage() {
               active={sortKey === "balance"}
               dir={sortDir}
               onClick={() => toggleSort("balance")}
+            />
+            <SortChip
+              label="رقم الدفتر"
+              active={sortKey === "bookNumber"}
+              dir="asc"
+              onClick={() => { setSortKey("bookNumber"); setSortDir("asc"); }}
             />
           </div>
           <div className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
