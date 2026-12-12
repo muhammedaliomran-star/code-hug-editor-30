@@ -136,10 +136,11 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "active", label: "نشط" },
   { value: "frozen", label: "المجمدون" },
   { value: "bajah", label: "عملاء بجحين" },
+  { value: "debtors", label: "عليهم مديونية" },
   { value: "settled", label: "الخالصون" },
 ];
 
-const BASIC_FILTERS: FilterTab[] = ["all", "active", "dueToday", "overdue", "settled"];
+const BASIC_FILTERS: FilterTab[] = ["all", "active", "debtors", "dueToday", "overdue", "settled"];
 
 function CustomersPage() {
   const data = useDB();
@@ -170,11 +171,13 @@ function CustomersPage() {
       cash = 0,
       active = 0,
       frozen = 0,
+      debtors = 0,
       dueToday = 0;
     for (const { c, m } of enriched) {
       if (m.worstLate > 1) overdue++;
       if (c.status === "defaulter" || m.worstLate > 30) bajah++;
       if (m.balance <= 0) settled++;
+      if (m.balance > 0) debtors++;
       if (c.frozen) frozen++;
       else active++;
       if (c.customerType === "cash") cash++;
@@ -183,7 +186,7 @@ function CustomersPage() {
         if (isDueDay(c.dueDay) && m.balance > 0) dueToday++;
       }
     }
-    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, settled };
+    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, settled };
   }, [enriched]);
 
   const debtStats = useMemo(() => {
@@ -219,6 +222,7 @@ function CustomersPage() {
         if (filter === "dueToday") return c.customerType !== "cash" && isDueDay(c.dueDay);
         if (filter === "cash") return c.customerType === "cash";
         if (filter === "active") return !c.frozen;
+        if (filter === "debtors") return m.balance > 0;
         if (filter === "overdue") return m.worstLate > 1;
         if (filter === "frozen") return !!c.frozen;
         if (filter === "bajah") return c.status === "defaulter" || m.worstLate > 30;
@@ -327,6 +331,7 @@ function CustomersPage() {
       overdue: "العملاء المتأخرون",
       frozen: "العملاء المجمدون",
       bajah: "العملاء البجحون",
+      debtors: "العملاء عليهم مديونية",
       settled: "العملاء الخالصون",
     };
     const today = new Date().toLocaleDateString("en-US", {

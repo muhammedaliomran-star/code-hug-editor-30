@@ -18,6 +18,7 @@ export type FilterTab =
   | "active"
   | "frozen"
   | "bajah"
+  | "debtors"
   | "settled";
 
 export function SortChip({
