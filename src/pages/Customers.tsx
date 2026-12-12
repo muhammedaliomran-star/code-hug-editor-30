@@ -852,7 +852,7 @@ function CustomersPage() {
                             <CustomerDialog
                               customer={c}
                               trigger={
-                                <DropdownMenuItem>
+                                <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
                                   <Pencil className="me-2 h-4 w-4" /> تعديل بيانات العميل
                                 </DropdownMenuItem>
                               }
