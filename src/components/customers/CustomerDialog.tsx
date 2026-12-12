@@ -205,7 +205,7 @@ export function CustomerDialog({
         .join("")
     : "";
 
-  const submit = async () => {
+  const submit = async (addAnother = false) => {
     if (!name.trim()) return toast.error("الاسم مطلوب");
     if (phone && !phoneValid)
       return toast.error("رقم الهاتف يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقم");
@@ -256,7 +256,7 @@ export function CustomerDialog({
             window.open(waLink(phone, message), "_blank", "noopener,noreferrer");
           }
         }
-        toast.success("تم إضافة العميل");
+        toast.success(addAnother ? "تم حفظ العميل، يمكنك إضافة العميل التالي" : "تم إضافة العميل");
       }
     } catch (error) {
       if (error instanceof Error && error.message === "CUSTOMER_PROFILE_MIGRATION_REQUIRED") {
@@ -271,6 +271,24 @@ export function CustomerDialog({
       setSaving(false);
     }
     if (!customer) sessionStorage.removeItem(CUSTOMER_DRAFT_KEY);
+    if (!customer && addAnother) {
+      setName("");
+      setPhone("");
+      setNotes("");
+      setFrozen(false);
+      setAddress("");
+      setNationalId("");
+      setPaperLedgerNumber("");
+      setSegment("regular");
+      setAssignedStaffId("none");
+      setDebtAlertThreshold("0");
+      setTagsText("");
+      setCreditLimit("0");
+      setOpeningBalance("0");
+      setSendWelcomeWhatsapp(false);
+      setPressed(false);
+      return;
+    }
     setOpen(false);
   };
 
@@ -759,19 +777,32 @@ export function CustomerDialog({
         </div>
         </div>
         <DialogFooter className="shrink-0 border-t border-[var(--hairline)] bg-card/95 p-4 sm:p-6">
-          <Button
-            type="button"
-            disabled={saving}
-            onClick={submit}
-            onMouseDown={() => setPressed(true)}
-            onMouseUp={() => setPressed(false)}
-            onMouseLeave={() => setPressed(false)}
-            onTouchStart={() => setPressed(true)}
-            onTouchEnd={() => setPressed(false)}
-            className={cn("w-full transition-transform duration-100", pressed && "scale-95")}
-          >
-            {saving ? "جارٍ الحفظ..." : customer ? "حفظ" : "إضافة العميل"}
-          </Button>
+          <div className={cn("flex w-full gap-2", !customer && "flex-col sm:flex-row")}>
+            {!customer && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => submit(true)}
+                className="h-11 flex-1 rounded-xl border-primary/30 font-bold text-primary hover:bg-primary/10"
+              >
+                حفظ وإضافة آخر
+              </Button>
+            )}
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => submit(false)}
+              onMouseDown={() => setPressed(true)}
+              onMouseUp={() => setPressed(false)}
+              onMouseLeave={() => setPressed(false)}
+              onTouchStart={() => setPressed(true)}
+              onTouchEnd={() => setPressed(false)}
+              className={cn("h-11 flex-1 rounded-xl transition-transform duration-100", pressed && "scale-95")}
+            >
+              {saving ? "جارٍ الحفظ..." : customer ? "حفظ" : "إضافة العميل"}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
