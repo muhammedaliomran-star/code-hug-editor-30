@@ -617,8 +617,8 @@ function CustomersPage() {
       </Reveal>
 
       {/* ===== قائمة العملاء + لوحة الملخص الجانبية ===== */}
-      <div dir="ltr" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <Reveal delay={140} className="order-last lg:order-first">
+      <div className="flex flex-col gap-6">
+      <Reveal delay={140} className="order-last">
         <div className="mb-3 flex items-center justify-between gap-3 px-2">
           <div className="flex items-center gap-1.5">
             <SortChip
@@ -926,14 +926,14 @@ function CustomersPage() {
         )}
       </Reveal>
 
-      <aside dir="rtl" className="order-first lg:order-last">
-        <BezelCard variant="flat" className="space-y-5 p-5 lg:sticky lg:top-5">
+      <aside dir="rtl" className="order-first">
+        <BezelCard variant="flat" className="space-y-5 p-5">
           <div>
             <h2 className="text-base font-black">ملخص العملاء</h2>
             <p className="mt-1 text-xs text-muted-foreground">نظرة سريعة على المديونيات الحالية</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <div className="rounded-2xl bg-foreground/[0.04] p-3 ring-1 ring-inset ring-border/30">
               <div className="text-[11px] text-muted-foreground">كل العملاء</div>
               <div className="mt-1 text-xl font-black">{counts.all}</div>
@@ -968,7 +968,7 @@ function CustomersPage() {
             {topDebtors.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-xs text-muted-foreground">لا توجد مديونيات حالية</div>
             ) : (
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-5">
                 {topDebtors.map(({ c, m }) => (
                   <button
                     key={c.id}
