@@ -27,7 +27,6 @@ import { Route as LandingRouteImport } from './routes/landing'
 import { Route as OwnerRouteImport } from './routes/owner'
 import { Route as PaperLedgerRouteImport } from './routes/paper-ledger'
 import { Route as PaperLedgerShareRouteImport } from './routes/paper-ledger-share'
-import { Route as PaperLedgerShareSlugRouteImport } from './routes/paper-ledger-share.$slug'
 import { Route as PaymentsRouteImport } from './routes/payments'
 import { Route as PosRouteImport } from './routes/pos'
 import { Route as PosDisplayRouteImport } from './routes/pos-display'
@@ -48,6 +47,7 @@ import { Route as InventoryNewRouteImport } from './routes/inventory.new'
 import { Route as InvoicesIndexRouteImport } from './routes/invoices.index'
 import { Route as InvoicesDraftsRouteImport } from './routes/invoices.drafts'
 import { Route as InvoicesNewRouteImport } from './routes/invoices.new'
+import { Route as PaperLedgerShareSlugRouteImport } from './routes/paper-ledger-share.$slug'
 import { Route as PurchasesIndexRouteImport } from './routes/purchases/index'
 import { Route as PurchasesNewRouteImport } from './routes/purchases/new'
 import { Route as ReceiptTokenRouteImport } from './routes/receipt.$token'
@@ -143,11 +143,6 @@ const PaperLedgerRoute = PaperLedgerRouteImport.update({
 const PaperLedgerShareRoute = PaperLedgerShareRouteImport.update({
   id: '/paper-ledger-share',
   path: '/paper-ledger-share',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PaperLedgerShareSlugRoute = PaperLedgerShareSlugRouteImport.update({
-  id: '/paper-ledger-share/$slug',
-  path: '/paper-ledger-share/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PaymentsRoute = PaymentsRouteImport.update({
@@ -250,6 +245,11 @@ const InvoicesNewRoute = InvoicesNewRouteImport.update({
   path: '/invoices/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PaperLedgerShareSlugRoute = PaperLedgerShareSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => PaperLedgerShareRoute,
+} as any)
 const PurchasesIndexRoute = PurchasesIndexRouteImport.update({
   id: '/purchases/',
   path: '/purchases/',
@@ -299,8 +299,7 @@ export interface FileRoutesByFullPath {
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
   '/paper-ledger': typeof PaperLedgerRoute
-  '/paper-ledger-share': typeof PaperLedgerShareRoute
-  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
+  '/paper-ledger-share': typeof PaperLedgerShareRouteWithChildren
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -319,6 +318,7 @@ export interface FileRoutesByFullPath {
   '/inventory/new': typeof InventoryNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
   '/invoices/new': typeof InvoicesNewRoute
+  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -346,8 +346,7 @@ export interface FileRoutesByTo {
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
   '/paper-ledger': typeof PaperLedgerRoute
-  '/paper-ledger-share': typeof PaperLedgerShareRoute
-  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
+  '/paper-ledger-share': typeof PaperLedgerShareRouteWithChildren
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -366,6 +365,7 @@ export interface FileRoutesByTo {
   '/inventory/new': typeof InventoryNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
   '/invoices/new': typeof InvoicesNewRoute
+  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -394,8 +394,7 @@ export interface FileRoutesById {
   '/landing': typeof LandingRoute
   '/owner': typeof OwnerRoute
   '/paper-ledger': typeof PaperLedgerRoute
-  '/paper-ledger-share': typeof PaperLedgerShareRoute
-  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
+  '/paper-ledger-share': typeof PaperLedgerShareRouteWithChildren
   '/payments': typeof PaymentsRoute
   '/pos': typeof PosRoute
   '/pos-display': typeof PosDisplayRoute
@@ -414,6 +413,7 @@ export interface FileRoutesById {
   '/inventory/new': typeof InventoryNewRoute
   '/invoices/drafts': typeof InvoicesDraftsRoute
   '/invoices/new': typeof InvoicesNewRoute
+  '/paper-ledger-share/$slug': typeof PaperLedgerShareSlugRoute
   '/purchases/new': typeof PurchasesNewRoute
   '/receipt/$token': typeof ReceiptTokenRoute
   '/shipping/day': typeof ShippingDayRoute
@@ -444,7 +444,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/paper-ledger'
     | '/paper-ledger-share'
-    | '/paper-ledger-share/$slug'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -463,6 +462,7 @@ export interface FileRouteTypes {
     | '/inventory/new'
     | '/invoices/drafts'
     | '/invoices/new'
+    | '/paper-ledger-share/$slug'
     | '/purchases/new'
     | '/receipt/$token'
     | '/shipping/day'
@@ -491,7 +491,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/paper-ledger'
     | '/paper-ledger-share'
-    | '/paper-ledger-share/$slug'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -510,6 +509,7 @@ export interface FileRouteTypes {
     | '/inventory/new'
     | '/invoices/drafts'
     | '/invoices/new'
+    | '/paper-ledger-share/$slug'
     | '/purchases/new'
     | '/receipt/$token'
     | '/shipping/day'
@@ -538,7 +538,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/paper-ledger'
     | '/paper-ledger-share'
-    | '/paper-ledger-share/$slug'
     | '/payments'
     | '/pos'
     | '/pos-display'
@@ -557,6 +556,7 @@ export interface FileRouteTypes {
     | '/inventory/new'
     | '/invoices/drafts'
     | '/invoices/new'
+    | '/paper-ledger-share/$slug'
     | '/purchases/new'
     | '/receipt/$token'
     | '/shipping/day'
@@ -585,8 +585,7 @@ export interface RootRouteChildren {
   LandingRoute: typeof LandingRoute
   OwnerRoute: typeof OwnerRoute
   PaperLedgerRoute: typeof PaperLedgerRoute
-  PaperLedgerShareRoute: typeof PaperLedgerShareRoute
-  PaperLedgerShareSlugRoute: typeof PaperLedgerShareSlugRoute
+  PaperLedgerShareRoute: typeof PaperLedgerShareRouteWithChildren
   PaymentsRoute: typeof PaymentsRoute
   PosRoute: typeof PosRoute
   PosDisplayRoute: typeof PosDisplayRoute
@@ -742,13 +741,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PaperLedgerShareRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/paper-ledger-share/$slug': {
-      id: '/paper-ledger-share/$slug'
-      path: '/paper-ledger-share/$slug'
-      fullPath: '/paper-ledger-share/$slug'
-      preLoaderRoute: typeof PaperLedgerShareSlugRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/payments': {
       id: '/payments'
       path: '/payments'
@@ -889,6 +881,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InvoicesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/paper-ledger-share/$slug': {
+      id: '/paper-ledger-share/$slug'
+      path: '/$slug'
+      fullPath: '/paper-ledger-share/$slug'
+      preLoaderRoute: typeof PaperLedgerShareSlugRouteImport
+      parentRoute: typeof PaperLedgerShareRoute
+    }
     '/purchases/': {
       id: '/purchases/'
       path: '/purchases'
@@ -946,6 +945,17 @@ const CustomersRouteWithChildren = CustomersRoute._addFileChildren(
   CustomersRouteChildren,
 )
 
+interface PaperLedgerShareRouteChildren {
+  PaperLedgerShareSlugRoute: typeof PaperLedgerShareSlugRoute
+}
+
+const PaperLedgerShareRouteChildren: PaperLedgerShareRouteChildren = {
+  PaperLedgerShareSlugRoute: PaperLedgerShareSlugRoute,
+}
+
+const PaperLedgerShareRouteWithChildren =
+  PaperLedgerShareRoute._addFileChildren(PaperLedgerShareRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
@@ -964,8 +974,7 @@ const rootRouteChildren: RootRouteChildren = {
   LandingRoute: LandingRoute,
   OwnerRoute: OwnerRoute,
   PaperLedgerRoute: PaperLedgerRoute,
-  PaperLedgerShareRoute: PaperLedgerShareRoute,
-  PaperLedgerShareSlugRoute: PaperLedgerShareSlugRoute,
+  PaperLedgerShareRoute: PaperLedgerShareRouteWithChildren,
   PaymentsRoute: PaymentsRoute,
   PosRoute: PosRoute,
   PosDisplayRoute: PosDisplayRoute,
