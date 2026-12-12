@@ -202,6 +202,14 @@ function CustomersPage() {
     return { totalDebt, thisWeek, thisMonth, dueTodayAmount, trendPct, debtors };
   }, [enriched, data.payments]);
 
+  const topDebtors = useMemo(
+    () => [...enriched]
+      .filter(({ m }) => m.balance > 0)
+      .sort((a, b) => b.m.balance - a.m.balance)
+      .slice(0, 5),
+    [enriched],
+  );
+
   const list = useMemo(() => {
     const filtered = enriched
       .filter(({ c, m }) => {
@@ -608,8 +616,9 @@ function CustomersPage() {
         </BezelCard>
       </Reveal>
 
-      {/* ===== قائمة العملاء: صفوف-بطاقات ===== */}
-      <Reveal delay={140}>
+      {/* ===== قائمة العملاء + لوحة الملخص الجانبية ===== */}
+      <div dir="ltr" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <Reveal delay={140} className="order-last lg:order-first">
         <div className="mb-3 flex items-center justify-between gap-3 px-2">
           <div className="flex items-center gap-1.5">
             <SortChip
@@ -916,6 +925,67 @@ function CustomersPage() {
           </ScrollArea>
         )}
       </Reveal>
+
+      <aside dir="rtl" className="order-first lg:order-last">
+        <BezelCard variant="flat" className="space-y-5 p-5 lg:sticky lg:top-5">
+          <div>
+            <h2 className="text-base font-black">ملخص العملاء</h2>
+            <p className="mt-1 text-xs text-muted-foreground">نظرة سريعة على المديونيات الحالية</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-2xl bg-foreground/[0.04] p-3 ring-1 ring-inset ring-border/30">
+              <div className="text-[11px] text-muted-foreground">كل العملاء</div>
+              <div className="mt-1 text-xl font-black">{counts.all}</div>
+            </div>
+            <div className="rounded-2xl bg-danger/[0.06] p-3 ring-1 ring-inset ring-danger/15">
+              <div className="text-[11px] text-muted-foreground">عليهم مديونية</div>
+              <div className="mt-1 text-xl font-black text-danger">{counts.debtors}</div>
+            </div>
+            <div className="rounded-2xl bg-success/[0.06] p-3 ring-1 ring-inset ring-success/15">
+              <div className="text-[11px] text-muted-foreground">الخالصون</div>
+              <div className="mt-1 text-xl font-black text-success">{counts.settled}</div>
+            </div>
+            <div className="rounded-2xl bg-warning/[0.06] p-3 ring-1 ring-inset ring-warning/15">
+              <div className="text-[11px] text-muted-foreground">مستحق اليوم</div>
+              <div className="mt-1 text-xl font-black text-warning">{counts.dueToday}</div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-primary/15 bg-primary/[0.04] p-4">
+            <div className="text-xs text-muted-foreground">إجمالي المديونية</div>
+            <div className={cn("mt-1 text-2xl font-black text-primary", privacy && "privacy-blur")}>{fmt(debtStats.totalDebt)} ج.م</div>
+            <div className="mt-1 text-[11px] text-muted-foreground">
+              متوسط العميل المدين: <span className={cn("font-bold", privacy && "privacy-blur")}>{fmt(debtStats.debtors ? debtStats.totalDebt / debtStats.debtors : 0)} ج.م</span>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-black">أعلى المديونيات</h3>
+              <button type="button" onClick={() => setFilter("debtors")} className="text-[11px] font-bold text-primary hover:underline">عرض الكل</button>
+            </div>
+            {topDebtors.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-foreground/15 p-4 text-center text-xs text-muted-foreground">لا توجد مديونيات حالية</div>
+            ) : (
+              <div className="space-y-2">
+                {topDebtors.map(({ c, m }) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => navigate({ to: "/customers/$customerId", params: { customerId: c.id } })}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl bg-foreground/[0.035] p-3 text-right transition-colors hover:bg-primary/[0.08]"
+                  >
+                    <span className="min-w-0 truncate text-xs font-bold">{c.name}</span>
+                    <span className={cn("shrink-0 text-xs font-black text-danger", privacy && "privacy-blur")}>{fmt(m.balance)} ج.م</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </BezelCard>
+      </aside>
+      </div>
 
       <PaymentHistoryDialog
         customer={historyFor}
