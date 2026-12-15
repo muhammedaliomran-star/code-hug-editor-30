@@ -226,21 +226,22 @@ function InventoryPage() {
     isAllBranches ? fallback : getProductStockInBranch(activeBranchId, itemId, fallback).quantity;
 
   const totals = useMemo(() => {
-    const totalItems = data.stockItems.length;
+    const activeStockItems = data.stockItems.filter((it) => !it.archived);
+    const totalItems = activeStockItems.length;
     if (!isAllBranches && activeBranch) {
-      const val = calculateBranchStockValuation(activeBranch.id, data.stockItems);
-      const out = data.stockItems.filter((it) => getProductStockInBranch(activeBranch.id, it.id, it.quantity).quantity <= 0).length;
-      const low = data.stockItems.filter((it) => {
+      const val = calculateBranchStockValuation(activeBranch.id, activeStockItems);
+      const out = activeStockItems.filter((it) => getProductStockInBranch(activeBranch.id, it.id, it.quantity).quantity <= 0).length;
+      const low = activeStockItems.filter((it) => {
         const st = getProductStockInBranch(activeBranch.id, it.id, it.quantity);
         return st.quantity > 0 && st.quantity < (st.minStock || it.minStock || LOW_STOCK());
       }).length;
       return { totalItems, value: val.totalCostValue, retailValue: val.totalRetailValue, profit: val.potentialProfit, low, out };
     }
-    const value = data.stockItems.reduce((s, it) => s + it.quantity * it.lastUnitCost, 0);
-    const retailValue = data.stockItems.reduce((s, it) => s + it.quantity * it.salePrice, 0);
+    const value = activeStockItems.reduce((s, it) => s + it.quantity * it.lastUnitCost, 0);
+    const retailValue = activeStockItems.reduce((s, it) => s + it.quantity * it.salePrice, 0);
     const profit = retailValue - value;
-    const out = data.stockItems.filter((it) => it.quantity <= 0).length;
-    const low = data.stockItems.filter((it) => it.quantity > 0 && it.quantity < (it.minStock || LOW_STOCK())).length;
+    const out = activeStockItems.filter((it) => it.quantity <= 0).length;
+    const low = activeStockItems.filter((it) => it.quantity > 0 && it.quantity < (it.minStock || LOW_STOCK())).length;
     return { totalItems, value, retailValue, profit, low, out };
   }, [data.stockItems, isAllBranches, activeBranch]);
 
@@ -272,11 +273,12 @@ function InventoryPage() {
         if (sortKey === "low") return (a.minStock || LOW_STOCK()) - (b.minStock || LOW_STOCK());
         return branchQty(a.id, a.quantity) - branchQty(b.id, b.quantity);
       });
-  }, [data.stockItems, debouncedQ, tab, isAllBranches, activeBranchId]);
+  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, sortKey, isAllBranches, activeBranchId]);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const paginatedList = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const archivedCount = data.stockItems.filter((it) => it.archived).length;
 
   if (data.loading) return <PageLoadingSkeleton type="table" />;
 
@@ -504,16 +506,16 @@ ${
           onChange={(v) => setTab(v as Tab)}
           className="mb-3"
           options={[
-            { value: "all", label: "الكل", count: data.stockItems.length },
+            { value: "all", label: "الكل", count: data.stockItems.filter((it) => !it.archived).length },
             {
               value: "low",
               label: "ناقص",
-              count: data.stockItems.filter((it) => it.quantity > 0 && it.quantity < (it.minStock || LOW_STOCK())).length,
+              count: data.stockItems.filter((it) => !it.archived && it.quantity > 0 && it.quantity < (it.minStock || LOW_STOCK())).length,
             },
             {
               value: "out",
               label: "نفذ",
-              count: data.stockItems.filter((it) => it.quantity <= 0).length,
+              count: data.stockItems.filter((it) => !it.archived && it.quantity <= 0).length,
             },
           ]}
         />
@@ -585,19 +587,31 @@ ${
             <div className="bezel-core px-6 py-10">
               <EmptyState
                 icon={Package}
-                title="المخزن فاضي."
-                hint="أضف فاتورة شراء وهيتعبّى المخزن تلقائيًا بأصنافها."
+                title={data.stockItems.length > 0 ? "لا توجد منتجات ظاهرة." : "المخزن فاضي."}
+                hint={
+                  data.stockItems.length > 0
+                    ? archivedCount > 0 && !showArchived
+                      ? `يوجد ${archivedCount} منتج مؤرشف. اضغط «عرض المؤرشف» لإظهاره.`
+                      : "لا توجد منتجات مطابقة للبحث أو الفلاتر الحالية."
+                    : "أضف فاتورة شراء وهيتعبّى المخزن تلقائيًا بأصنافها."
+                }
                 action={
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setAddPrefillBarcode(undefined);
-                      setAddOpen(true);
-                    }}
-                    className="gap-2"
-                  >
-                    <Plus className="w-4 h-4" /> إضافة أول منتج
-                  </Button>
+                  archivedCount > 0 && !showArchived ? (
+                    <Button size="sm" variant="outline" onClick={() => { setShowArchived(true); setPage(1); }} className="gap-2">
+                      <Eye className="w-4 h-4" /> عرض المنتجات المؤرشفة
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setAddPrefillBarcode(undefined);
+                        setAddOpen(true);
+                      }}
+                      className="gap-2"
+                    >
+                      <Plus className="w-4 h-4" /> إضافة أول منتج
+                    </Button>
+                  )
                 }
               />
             </div>
