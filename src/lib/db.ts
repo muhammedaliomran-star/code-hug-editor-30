@@ -2767,7 +2767,7 @@ export const db = {
     }
   },
   async addStockItem(item: {
-    name: string; quantity?: number; lastUnitCost?: number; salePrice?: number; barcode?: string | null;
+    productCode?: number; name: string; quantity?: number; lastUnitCost?: number; salePrice?: number; barcode?: string | null;
     size?: string | null; itemType?: string | null; minStock?: number;
     lowStockAlert?: number; season?: string | null; category?: string | null; notes?: string | null;
     variants?: any[]; imageUrl?: string | null; supplierId?: string | null;
@@ -2785,6 +2785,7 @@ export const db = {
     try {
       const { data, error } = await supabase.from("stock_items").insert({
         user_id,
+        ...(item.productCode != null ? { product_code: item.productCode } : {}),
         name: item.name,
         quantity: item.quantity ?? 0,
         last_unit_cost: (item.lastUnitCost ?? 0) * 100,
@@ -2811,6 +2812,7 @@ export const db = {
           payload: {
             id: queuedId,
             user_id,
+            ...(item.productCode != null ? { product_code: item.productCode } : {}),
             name: item.name,
             quantity: item.quantity ?? 0,
             last_unit_cost: (item.lastUnitCost ?? 0) * 100,

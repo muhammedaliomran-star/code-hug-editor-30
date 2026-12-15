@@ -175,6 +175,7 @@ export function ProductForm({
     setBusy(true);
     try {
       await db.addStockItem({
+        productCode,
         name: name.trim(),
         quantity: nQty,
         lastUnitCost: nCost,
@@ -225,9 +226,9 @@ export function ProductForm({
           <SectionHeader number="١" icon={Tag} label="بيانات المنتج" open={openSections.identity} onToggle={() => setOpenSections((s) => ({ ...s, identity: !s.identity }))} />
           {openSections.identity && <div className="space-y-4">
           <div className="grid gap-1.5">
-            <Label>كود المنتج</Label>
+            <Label>رقم المنتج</Label>
             <Input value={String(productCode ?? 1)} readOnly aria-readonly="true" dir="ltr" className="h-10 rounded-xl bg-muted/30 font-mono font-bold text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">رقم تسلسلي تلقائي وغير قابل للتعديل.</span>
+            <span className="text-xs text-muted-foreground">رقم تسلسلي تلقائي يزداد مع كل منتج جديد.</span>
           </div>
           <div className="grid gap-3">
             <div className="grid gap-1.5">

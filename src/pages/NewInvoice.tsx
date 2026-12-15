@@ -1309,7 +1309,7 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                           </span>
                           {s && (
                             <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                              <span className="rounded-md bg-info/10 px-2 py-1 text-info">كود: {s.productCode || "—"}</span>
+                              <span className="rounded-md bg-info/10 px-2 py-1 text-info">رقم المنتج: {s.productCode || "—"}</span>
                               <span className="rounded-md bg-info/10 px-2 py-1 text-info">باركود: {s.barcode || "—"}</span>
                               <span className="rounded-md bg-foreground/[0.06] px-2 py-1 text-muted-foreground">الوحدة: {p.unit || "وحدة"}</span>
                               <span className={cn("rounded-md px-2 py-1", s.quantity >= qty && qty > 0 ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>
