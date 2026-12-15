@@ -93,6 +93,7 @@ import {
   MoreVertical,
   ChevronDown,
   ChevronUp,
+  X,
 } from "lucide-react";
 import { pdfDocument, openPdfDocument, esc } from "@/lib/pdf-doc";
 import { toast } from "sonner";
@@ -498,6 +499,17 @@ ${
             >
               <ScanLine className="h-4 w-4" />
             </button>
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => { setSearchInput(""); setPage(1); }}
+                className="absolute left-10 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-xl text-muted-foreground transition-[color,background-color] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-danger/10 hover:text-danger"
+                title="مسح البحث"
+                aria-label="مسح البحث"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -587,16 +599,22 @@ ${
             <div className="bezel-core px-6 py-10">
               <EmptyState
                 icon={Package}
-                title={data.stockItems.length > 0 ? "لا توجد منتجات ظاهرة." : "المخزن فاضي."}
+                title={data.stockItems.length > 0 ? "لا توجد نتائج ظاهرة." : "المخزن فاضي."}
                 hint={
                   data.stockItems.length > 0
-                    ? archivedCount > 0 && !showArchived
+                    ? searchInput
+                      ? `لا توجد منتجات تطابق البحث «${searchInput}».`
+                      : archivedCount > 0 && !showArchived
                       ? `يوجد ${archivedCount} منتج مؤرشف. اضغط «عرض المؤرشف» لإظهاره.`
                       : "لا توجد منتجات مطابقة للبحث أو الفلاتر الحالية."
                     : "أضف فاتورة شراء وهيتعبّى المخزن تلقائيًا بأصنافها."
                 }
                 action={
-                  archivedCount > 0 && !showArchived ? (
+                  searchInput ? (
+                    <Button size="sm" variant="outline" onClick={() => { setSearchInput(""); setPage(1); }} className="gap-2">
+                      <X className="w-4 h-4" /> مسح البحث
+                    </Button>
+                  ) : archivedCount > 0 && !showArchived ? (
                     <Button size="sm" variant="outline" onClick={() => { setShowArchived(true); setPage(1); }} className="gap-2">
                       <Eye className="w-4 h-4" /> عرض المنتجات المؤرشفة
                     </Button>
