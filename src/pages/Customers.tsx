@@ -127,6 +127,7 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "frozen", label: "المجمدون" },
   { value: "bajah", label: "عملاء بجحين" },
   { value: "debtors", label: "عليهم مديونية" },
+  { value: "outsideBook", label: "خارج الدفتر" },
   { value: "settled", label: "الخالصون" },
 ];
 
@@ -160,12 +161,14 @@ function CustomersPage() {
       active = 0,
       frozen = 0,
       debtors = 0,
+      outsideBook = 0,
       dueToday = 0;
     for (const { c, m } of enriched) {
       if (m.worstLate > 1) overdue++;
       if (c.status === "defaulter" || m.worstLate > 30) bajah++;
       if (m.balance <= 0) settled++;
       if (m.balance > 0) debtors++;
+      if (!String(c.paperLedgerNumber ?? "").trim()) outsideBook++;
       if (c.frozen) frozen++;
       else active++;
       if (c.customerType === "cash") cash++;
@@ -174,7 +177,7 @@ function CustomersPage() {
         if (isDueDay(c.dueDay) && m.balance > 0) dueToday++;
       }
     }
-    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, settled };
+    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, outsideBook, settled };
   }, [enriched]);
 
   const debtStats = useMemo(() => {
@@ -211,6 +214,7 @@ function CustomersPage() {
         if (filter === "cash") return c.customerType === "cash";
         if (filter === "active") return !c.frozen;
         if (filter === "debtors") return m.balance > 0;
+        if (filter === "outsideBook") return !String(c.paperLedgerNumber ?? "").trim();
         if (filter === "overdue") return m.worstLate > 1;
         if (filter === "frozen") return !!c.frozen;
         if (filter === "bajah") return c.status === "defaulter" || m.worstLate > 30;
@@ -336,6 +340,7 @@ function CustomersPage() {
       frozen: "العملاء المجمدون",
       bajah: "العملاء البجحون",
       debtors: "العملاء عليهم مديونية",
+      outsideBook: "العملاء خارج الدفتر",
       settled: "العملاء الخالصون",
     };
     const today = new Date().toLocaleDateString("en-US", {
