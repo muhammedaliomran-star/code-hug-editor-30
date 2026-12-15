@@ -75,6 +75,7 @@ import {
   Wallet,
   TrendingUp,
   BadgeCheck,
+  BookOpen,
   MoreHorizontal,
   MoreVertical,
 } from "lucide-react";
@@ -707,7 +708,7 @@ function CustomersPage() {
                           {initial}
                         </span>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="truncate text-base font-black leading-tight">{c.name}</span>
                              <button
                               type="button"
@@ -718,6 +719,15 @@ function CustomersPage() {
                               <QrCode className="h-3 w-3" />
                               {getCustomerCode(c)}
                             </button>
+                            {c.paperLedgerNumber && (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-mono font-black text-amber-300 ring-1 ring-amber-500/20"
+                                title="رقم العميل في الدفتر الورقي"
+                              >
+                                <BookOpen className="h-3 w-3" />
+                                دفتر {c.paperLedgerNumber}
+                              </span>
+                            )}
                           </div>
                           <div
                             className="text-numeric mt-0.5 truncate text-xs text-muted-foreground"
