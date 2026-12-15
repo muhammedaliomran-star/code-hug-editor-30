@@ -5,7 +5,7 @@ import { Users } from "lucide-react";
 import { PageTransition } from "@/components/PageTransition";
 import { Reveal } from "@/components/Reveal";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@/lib/router-compat";
 import { useLocation } from "@/lib/router-compat";
 import CustomerDetailsPage from "@/pages/CustomerDetails";
@@ -134,6 +134,7 @@ const FILTERS: { value: FilterTab; label: string }[] = [
 function CustomersPage() {
   const data = useDB();
   const navigate = useNavigate();
+  const location = useLocation();
   const [q, setQ] = useState("");
   const [customerBookNumber, setCustomerBookNumber] = useState("");
   const [filter, setFilter] = useState<FilterTab>("debtors");
@@ -146,6 +147,13 @@ function CustomersPage() {
   const { privacy, toggle } = usePrivacy();
   const [sortKey, setSortKey] = useState<SortKey>("bookNumber");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+
+  useEffect(() => {
+    const requestedFilter = new URLSearchParams(location.search).get("filter");
+    if (FILTERS.some(({ value }) => value === requestedFilter)) {
+      setFilter(requestedFilter as FilterTab);
+    }
+  }, [location.search]);
 
   const enriched = useMemo(
     () => data.customers.map((c) => ({ c, m: customerMetrics(data.invoices, c) })),

@@ -100,7 +100,7 @@ export interface DashboardContextValue {
   dueToday: { inv: any; customer: any; due: number; late: number }[];
   totalDueToday: number;
   atRiskCustomers: { customer: any; balance: number; maxLate: number; overdueCount: number }[];
-  insights: { text: string; tone: "success" | "warning" | "danger" | "info" }[];
+  insights: { text: string; tone: "success" | "warning" | "danger" | "info"; href?: string }[];
   totalSupplierDebt: number;
 
   m: (s: string) => string;
@@ -611,7 +611,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [data.customers, data.invoices]);
 
   const insights = useMemo(() => {
-    const out: { text: string; tone: "success" | "warning" | "danger" | "info" }[] = [];
+    const out: {
+      text: string;
+      tone: "success" | "warning" | "danger" | "info";
+      href?: string;
+    }[] = [];
     const now = Date.now();
     const weekMs = 7 * 86400000;
     const sumRange = (from: number, to: number) =>
@@ -666,7 +670,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
     const defaulters = data.customers.filter((c) => c.status === "defaulter").length;
     if (defaulters > 0) {
-      out.push({ text: `يوجد ${defaulters} عميل في حالة تعثر — راجع قائمة المتابعة والتحصيل`, tone: "danger" });
+      out.push({
+        text: `يوجد ${defaulters} عميل في حالة تعثر — راجع قائمة المتابعة والتحصيل`,
+        tone: "danger",
+        href: "/customers?filter=bajah",
+      });
     }
 
     if (out.length === 0) {
