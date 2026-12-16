@@ -95,6 +95,9 @@ import {
   ChevronDown,
   ChevronUp,
   X,
+  Sun,
+  Snowflake,
+  Store,
 } from "lucide-react";
 import { pdfDocument, openPdfDocument, esc } from "@/lib/pdf-doc";
 import { toast } from "sonner";
@@ -161,7 +164,14 @@ function InventoryPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [seasonFilter, setSeasonFilter] = useState("all");
-  const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low">("qty");
+  const [availabilityFilter, setAvailabilityFilter] = useState("all");
+  const [supplierFilter, setSupplierFilter] = useState("all");
+  const [profitFilter, setProfitFilter] = useState("all");
+  const [noBarcodeOnly, setNoBarcodeOnly] = useState(false);
+  const [noSupplierOnly, setNoSupplierOnly] = useState(false);
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low" | "code" | "profit">("qty");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -254,6 +264,17 @@ function InventoryPage() {
     return { totalItems, value, retailValue, profit, low, out };
   }, [data.stockItems, isAllBranches, activeBranch]);
 
+  const inventoryStats = useMemo(() => {
+    const active = data.stockItems.filter((it) => !it.archived);
+    return {
+      units: active.reduce((sum, it) => sum + branchQty(it.id, it.quantity), 0),
+      summer: active.filter((it) => (it.season ?? "summer") === "summer").length,
+      winter: active.filter((it) => it.season === "winter").length,
+      noBarcode: active.filter((it) => !it.barcode?.trim()).length,
+      noSupplier: active.filter((it) => !it.supplierId).length,
+    };
+  }, [data.stockItems, isAllBranches, activeBranchId]);
+
   const list = useMemo(() => {
     return data.stockItems
       .filter((it) => (showArchived ? true : !it.archived))
@@ -262,10 +283,24 @@ function InventoryPage() {
       .filter((it) => {
         const qty = branchQty(it.id, it.quantity);
         const threshold = it.minStock || LOW_STOCK();
+        if (availabilityFilter === "available" && qty <= 0) return false;
+        if (availabilityFilter === "low" && !(qty > 0 && qty < threshold)) return false;
+        if (availabilityFilter === "out" && qty > 0) return false;
         if (tab === "out") return qty <= 0;
         if (tab === "low") return qty > 0 && qty < threshold;
         return true;
       })
+      .filter((it) => supplierFilter === "all" || it.supplierId === supplierFilter)
+      .filter((it) => !noBarcodeOnly || !it.barcode?.trim())
+      .filter((it) => !noSupplierOnly || !it.supplierId)
+      .filter((it) => {
+        const profit = it.salePrice - it.lastUnitCost;
+        if (profitFilter === "profit") return profit >= 0;
+        if (profitFilter === "loss") return profit < 0;
+        return true;
+      })
+      .filter((it) => !minPrice || it.lastUnitCost >= Number(minPrice))
+      .filter((it) => !maxPrice || it.lastUnitCost <= Number(maxPrice))
       .filter((it) => {
         if (!debouncedQ) return true;
         const nq = normalizeAr(debouncedQ);
@@ -281,9 +316,11 @@ function InventoryPage() {
         if (sortKey === "price") return b.salePrice - a.salePrice;
         if (sortKey === "newest") return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         if (sortKey === "low") return (a.minStock || LOW_STOCK()) - (b.minStock || LOW_STOCK());
+        if (sortKey === "code") return (a.productCode ?? 0) - (b.productCode ?? 0);
+        if (sortKey === "profit") return (b.salePrice - b.lastUnitCost) - (a.salePrice - a.lastUnitCost);
         return branchQty(a.id, a.quantity) - branchQty(b.id, b.quantity);
       });
-  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, sortKey, isAllBranches, activeBranchId]);
+  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, minPrice, maxPrice, sortKey, isAllBranches, activeBranchId]);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -430,7 +467,7 @@ ${
         }
       />
 
-      <div className="mb-14 grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-14 grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-10">
         <MetricCard
           className="h-full"
           icon={Boxes}
@@ -440,6 +477,9 @@ ${
           format={(n) => String(Math.round(n))}
           sub="عدد الأصناف الفريدة"
         />
+        <MetricCard className="h-full" icon={Boxes} label="إجمالي الوحدات" value={inventoryStats.units} tone="info" format={(n) => fmt(n)} sub="كل الكميات الموجودة" />
+        <MetricCard className="h-full" icon={Sun} label="منتجات صيفية" value={inventoryStats.summer} tone="warning" format={(n) => String(Math.round(n))} sub="حسب الموسم" />
+        <MetricCard className="h-full" icon={Snowflake} label="منتجات شتوية" value={inventoryStats.winter} tone="info" format={(n) => String(Math.round(n))} sub="حسب الموسم" />
         <MetricCard
           className="h-full"
           icon={Wallet}
@@ -488,6 +528,8 @@ ${
           format={(n) => String(Math.round(n))}
           sub={totals.out > 0 ? "يحتاج إعادة توريد" : "لا توجد أصناف نافدة"}
         />
+        <MetricCard className="h-full" icon={ScanLine} label="بدون باركود" value={inventoryStats.noBarcode} tone={inventoryStats.noBarcode > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="تحتاج تعريفًا" />
+        <MetricCard className="h-full" icon={Store} label="بدون مورد" value={inventoryStats.noSupplier} tone={inventoryStats.noSupplier > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="لم يتم تحديد المورد" />
       </div>
 
       <div className="sticky-search-bar">
@@ -550,10 +592,42 @@ ${
               <SelectItem value="qty">حسب الكمية</SelectItem>
               <SelectItem value="name">حسب الاسم</SelectItem>
               <SelectItem value="price">حسب السعر</SelectItem>
+              <SelectItem value="profit">حسب الربح</SelectItem>
+              <SelectItem value="code">حسب رقم المنتج</SelectItem>
               <SelectItem value="newest">الأحدث</SelectItem>
               <SelectItem value="low">الأكثر نقصًا</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={availabilityFilter} onValueChange={(v) => { setAvailabilityFilter(v); setPage(1); }}>
+            <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[130px]"><SelectValue placeholder="حالة المخزون" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">كل الحالات</SelectItem>
+              <SelectItem value="available">متوفر</SelectItem>
+              <SelectItem value="low">منخفض</SelectItem>
+              <SelectItem value="out">نافد</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={supplierFilter} onValueChange={(v) => { setSupplierFilter(v); setPage(1); }}>
+            <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[140px]"><SelectValue placeholder="المورد" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">كل الموردين</SelectItem>
+              {data.suppliers.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={profitFilter} onValueChange={(v) => { setProfitFilter(v); setPage(1); }}>
+            <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[130px]"><SelectValue placeholder="الربحية" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">كل الربحية</SelectItem>
+              <SelectItem value="profit">منتجات رابحة</SelectItem>
+              <SelectItem value="loss">منتجات خاسرة</SelectItem>
+            </SelectContent>
+          </Select>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Input value={minPrice} onChange={(e) => { setMinPrice(e.target.value.replace(/[^\d.]/g, "")); setPage(1); }} placeholder="تكلفة من" inputMode="decimal" className="h-9 w-full rounded-xl text-xs sm:w-24" />
+            <Input value={maxPrice} onChange={(e) => { setMaxPrice(e.target.value.replace(/[^\d.]/g, "")); setPage(1); }} placeholder="تكلفة إلى" inputMode="decimal" className="h-9 w-full rounded-xl text-xs sm:w-24" />
+          </div>
+          <Button size="sm" variant={noBarcodeOnly ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => { setNoBarcodeOnly((v) => !v); setPage(1); }}>بدون باركود</Button>
+          <Button size="sm" variant={noSupplierOnly ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => { setNoSupplierOnly((v) => !v); setPage(1); }}>بدون مورد</Button>
           <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
             <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[140px]">
               <SelectValue placeholder="تصنيف" />
