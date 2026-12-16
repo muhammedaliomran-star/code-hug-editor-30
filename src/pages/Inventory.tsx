@@ -174,7 +174,7 @@ function InventoryPage() {
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
-  const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low" | "code" | "profit">("qty");
+  const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low" | "code" | "profit" | "value" | "retail" | "sold">("qty");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -267,18 +267,23 @@ function InventoryPage() {
     return { totalItems, value, retailValue, profit, low, out };
   }, [data.stockItems, isAllBranches, activeBranch]);
 
-  const inventoryStats = useMemo(() => {
-    const active = data.stockItems.filter((it) => !it.archived);
-    const salesById = new Map<string, number>();
-    const salesByName = new Map<string, number>();
+  const salesQuantities = useMemo(() => {
+    const byId = new Map<string, number>();
+    const byName = new Map<string, number>();
     for (const item of data.invoiceItems) {
       const quantity = Number(item.quantity ?? 0);
-      if (item.stockItemId) salesById.set(item.stockItemId, (salesById.get(item.stockItemId) ?? 0) + quantity);
-      salesByName.set(item.name, (salesByName.get(item.name) ?? 0) + quantity);
+      if (item.stockItemId) byId.set(item.stockItemId, (byId.get(item.stockItemId) ?? 0) + quantity);
+      byName.set(item.name, (byName.get(item.name) ?? 0) + quantity);
     }
-    const sold = (it: StockItem) => salesById.get(it.id) ?? salesByName.get(it.name) ?? 0;
-    const ranked = [...active].sort((a, b) => sold(b) - sold(a));
-    const last = [...active].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    return { byId, byName };
+  }, [data.invoiceItems]);
+
+  const soldQuantity = (item: StockItem) => salesQuantities.byId.get(item.id) ?? salesQuantities.byName.get(item.name) ?? 0;
+
+  const inventoryStats = useMemo(() => {
+    const active = data.stockItems.filter((it) => !it.archived);
+    const ranked = [...active].sort((a, b) => soldQuantity(b) - soldQuantity(a));
+    const highestValueItem = [...active].sort((a, b) => branchQty(b.id, b.quantity) * b.lastUnitCost - branchQty(a.id, a.quantity) * a.lastUnitCost)[0];
     const staleSince = Date.now() - 90 * 24 * 60 * 60 * 1000;
     const recentlySold = new Set(data.invoiceItems.filter((item) => new Date(item.createdAt).getTime() >= staleSince).map((item) => item.stockItemId ?? item.name));
     const stale = active.filter((it) => !recentlySold.has(it.id) && !recentlySold.has(it.name)).length;
@@ -291,21 +296,11 @@ function InventoryPage() {
       loss: active.filter((it) => it.salePrice < it.lastUnitCost).length,
       stale,
       bestSeller: ranked[0]?.name ?? "لا يوجد",
-      bestSellerQty: ranked[0] ? sold(ranked[0]) : 0,
-      highestValue: active.sort((a, b) => b.quantity * b.lastUnitCost - a.quantity * a.lastUnitCost)[0]?.name ?? "لا يوجد",
-      latest: last?.name ?? "لا يوجد",
+      bestSellerQty: ranked[0] ? soldQuantity(ranked[0]) : 0,
+      highestValue: highestValueItem?.name ?? "لا يوجد",
+      highestValueAmount: highestValueItem ? branchQty(highestValueItem.id, highestValueItem.quantity) * highestValueItem.lastUnitCost : 0,
     };
-  }, [data.stockItems, data.invoiceItems, isAllBranches, activeBranchId]);
-
-  const applyMetricFilter = (filterName: "loss" | "stale" | "noBarcode" | "noSupplier" | "summer" | "winter" | "out" | "low") => {
-    setPage(1);
-    if (filterName === "loss") setProfitFilter("loss");
-    if (filterName === "noBarcode") setNoBarcodeOnly(true);
-    if (filterName === "noSupplier") setNoSupplierOnly(true);
-    if (filterName === "summer" || filterName === "winter") setSeasonFilter(filterName);
-    if (filterName === "out" || filterName === "low") setAvailabilityFilter(filterName);
-    setShowMetricCards(true);
-  };
+  }, [data.stockItems, data.invoiceItems, salesQuantities, isAllBranches, activeBranchId]);
 
   const clearInventoryFilters = () => {
     setTab("all");
@@ -321,7 +316,20 @@ function InventoryPage() {
     setStaleOnly(false);
     setMinPrice("");
     setMaxPrice("");
+    setSortKey("qty");
     setPage(1);
+  };
+
+  const applyMetricFilter = (filterName: "loss" | "stale" | "noBarcode" | "noSupplier" | "summer" | "winter" | "out" | "low") => {
+    clearInventoryFilters();
+    setPage(1);
+    if (filterName === "loss") setProfitFilter("loss");
+    if (filterName === "noBarcode") setNoBarcodeOnly(true);
+    if (filterName === "noSupplier") setNoSupplierOnly(true);
+    if (filterName === "summer" || filterName === "winter") setSeasonFilter(filterName);
+    if (filterName === "out" || filterName === "low") setAvailabilityFilter(filterName);
+    if (filterName === "stale") setStaleOnly(true);
+    setShowMetricCards(true);
   };
 
   const list = useMemo(() => {
@@ -368,9 +376,12 @@ function InventoryPage() {
         if (sortKey === "low") return (a.minStock || LOW_STOCK()) - (b.minStock || LOW_STOCK());
         if (sortKey === "code") return (a.productCode ?? 0) - (b.productCode ?? 0);
         if (sortKey === "profit") return (b.salePrice - b.lastUnitCost) - (a.salePrice - a.lastUnitCost);
+        if (sortKey === "value") return branchQty(b.id, b.quantity) * b.lastUnitCost - branchQty(a.id, a.quantity) * a.lastUnitCost;
+        if (sortKey === "retail") return branchQty(b.id, b.quantity) * b.salePrice - branchQty(a.id, a.quantity) * a.salePrice;
+        if (sortKey === "sold") return soldQuantity(b) - soldQuantity(a);
         return branchQty(a.id, a.quantity) - branchQty(b.id, b.quantity);
       });
-  }, [data.stockItems, data.invoiceItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, staleOnly, minPrice, maxPrice, sortKey, isAllBranches, activeBranchId]);
+  }, [data.stockItems, data.invoiceItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, staleOnly, minPrice, maxPrice, sortKey, salesQuantities, isAllBranches, activeBranchId]);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -526,8 +537,9 @@ ${
           tone="info"
           format={(n) => String(Math.round(n))}
           sub="عدد الأصناف الفريدة"
+          onClick={clearInventoryFilters}
         />
-        <MetricCard className="h-full" icon={Boxes} label="إجمالي الوحدات" value={inventoryStats.units} tone="info" format={(n) => fmt(n)} sub="كل الكميات الموجودة" />
+        <MetricCard className="h-full" icon={Boxes} label="إجمالي الوحدات" value={inventoryStats.units} tone="info" format={(n) => fmt(n)} sub="كل الكميات الموجودة" onClick={clearInventoryFilters} />
         <MetricCard className="h-full" icon={Sun} label="منتجات صيفية" value={inventoryStats.summer} tone="warning" format={(n) => String(Math.round(n))} sub="اضغط للفلترة" onClick={() => applyMetricFilter("summer")} />
         <MetricCard className="h-full" icon={Snowflake} label="منتجات شتوية" value={inventoryStats.winter} tone="info" format={(n) => String(Math.round(n))} sub="اضغط للفلترة" onClick={() => applyMetricFilter("winter")} />
         <MetricCard
@@ -539,6 +551,7 @@ ${
           format={(n) => `${fmt(n)} ج.م`}
           masked={privacy}
           sub="الكمية × سعر الشراء"
+          onClick={() => { clearInventoryFilters(); setSortKey("value"); }}
         />
         <MetricCard
           className="h-full"
@@ -549,6 +562,7 @@ ${
           format={(n) => `${fmt(n)} ج.م`}
           masked={privacy}
           sub="الكمية × سعر البيع"
+          onClick={() => { clearInventoryFilters(); setSortKey("retail"); }}
         />
         <MetricCard
           className="h-full"
@@ -559,6 +573,7 @@ ${
           format={(n) => `${fmt(n)} ج.م`}
           masked={privacy}
           sub="قيمة البيع − التكلفة"
+          onClick={() => { clearInventoryFilters(); setProfitFilter("profit"); setPage(1); }}
         />
         <MetricCard
           className="h-full"
@@ -583,9 +598,9 @@ ${
         <MetricCard className="h-full" icon={ScanLine} label="بدون باركود" value={inventoryStats.noBarcode} tone={inventoryStats.noBarcode > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => applyMetricFilter("noBarcode")} />
         <MetricCard className="h-full" icon={Store} label="بدون مورد" value={inventoryStats.noSupplier} tone={inventoryStats.noSupplier > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="لم يتم تحديد المورد" onClick={() => applyMetricFilter("noSupplier")} />
         <MetricCard className="h-full" icon={TrendingDown} label="منتجات خاسرة" value={inventoryStats.loss} tone={inventoryStats.loss > 0 ? "danger" : "positive"} format={(n) => String(Math.round(n))} sub="سعر البيع أقل من التكلفة" onClick={() => applyMetricFilter("loss")} />
-        <MetricCard className="h-full" icon={History} label="راكدة +90 يوم" value={inventoryStats.stale} tone={inventoryStats.stale > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => { setStaleOnly(true); setPage(1); }} />
-        <MetricCard className="h-full" icon={TrendingUp} label="الأكثر مبيعًا" value={inventoryStats.bestSellerQty} tone="positive" format={(n) => fmt(n)} sub={inventoryStats.bestSeller} />
-        <MetricCard className="h-full" icon={Wallet} label="أعلى قيمة" value={Math.max(0, totals.value)} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} sub={inventoryStats.highestValue} />
+        <MetricCard className="h-full" icon={History} label="راكدة +90 يوم" value={inventoryStats.stale} tone={inventoryStats.stale > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => applyMetricFilter("stale")} />
+        <MetricCard className="h-full" icon={TrendingUp} label="الأكثر مبيعًا" value={inventoryStats.bestSellerQty} tone="positive" format={(n) => fmt(n)} sub={inventoryStats.bestSeller} onClick={() => { clearInventoryFilters(); setSortKey("sold"); }} />
+        <MetricCard className="h-full" icon={Wallet} label="أعلى قيمة" value={inventoryStats.highestValueAmount} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} sub={inventoryStats.highestValue} onClick={() => { clearInventoryFilters(); setSortKey("value"); }} />
       </div>}
 
       <div className="sticky-search-bar">
@@ -654,6 +669,9 @@ ${
               <SelectItem value="name">حسب الاسم</SelectItem>
               <SelectItem value="price">حسب السعر</SelectItem>
               <SelectItem value="profit">حسب الربح</SelectItem>
+              <SelectItem value="value">حسب قيمة المخزون</SelectItem>
+              <SelectItem value="retail">حسب قيمة البيع</SelectItem>
+              <SelectItem value="sold">الأكثر مبيعًا</SelectItem>
               <SelectItem value="code">حسب رقم المنتج</SelectItem>
               <SelectItem value="newest">الأحدث</SelectItem>
               <SelectItem value="low">الأكثر نقصًا</SelectItem>
