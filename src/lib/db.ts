@@ -2692,7 +2692,7 @@ export const db = {
 
   async updateStockItem(
     id: string,
-    patch: Partial<{ name: string; quantity: number; lastUnitCost: number; baseCost: number; transportCost: number; rentCost: number; wastePct: number; effectiveUnitCost: number; salePrice: number; barcode: string | null; size: string | null; itemType: string | null; minStock: number; variants: any[]; imageUrl: string | null; supplierId: string | null; category: string | null }>,
+    patch: Partial<{ name: string; quantity: number; lastUnitCost: number; baseCost: number; transportCost: number; rentCost: number; wastePct: number; effectiveUnitCost: number; salePrice: number; barcode: string | null; size: string | null; itemType: string | null; minStock: number; variants: any[]; imageUrl: string | null; supplierId: string | null; category: string | null; season: string | null }>,
     adjustment?: { delta: number; reason: string; notes?: string },
     options?: { skipRefresh?: boolean },
   ) {
@@ -2714,6 +2714,7 @@ export const db = {
     if (patch.imageUrl !== undefined) upd.image_url = patch.imageUrl;
     if (patch.supplierId !== undefined) upd.supplier_id = patch.supplierId;
     if (patch.category !== undefined) upd.category = patch.category;
+    if (patch.season !== undefined) upd.season = patch.season;
     try {
       const { error } = await supabase.from("stock_items").update(upd).eq("id", id);
       if (error) throw error;
@@ -2826,6 +2827,7 @@ export const db = {
         size: item.size ?? null,
         item_type: item.itemType ?? null,
         min_stock: item.minStock ?? 0,
+        season: item.season ?? "summer",
       variants: item.variants ?? [],
       image_url: item.imageUrl ?? null,
       supplier_id: item.supplierId ?? null,
@@ -2865,6 +2867,8 @@ export const db = {
             size: item.size ?? null,
             item_type: item.itemType ?? null,
             min_stock: item.minStock ?? 0,
+            season: item.season ?? "summer",
+            category: item.category ?? null,
           },
           onConflict: "id",
         });

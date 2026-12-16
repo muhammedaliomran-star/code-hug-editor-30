@@ -56,6 +56,7 @@ import {
   lowStockThreshold,
   useShopSettings,
   PRODUCT_TYPES,
+  PRODUCT_SEASONS,
   WAREHOUSE_SEASONS,
   WAREHOUSE_CATEGORIES,
   type WarehouseSeason,
@@ -109,9 +110,9 @@ import { BarcodeLabelModal } from "@/components/BarcodeLabelModal";
 import { InventoryExcelDialog } from "@/components/InventoryExcelDialog";
 
 const LOW_STOCK = lowStockThreshold;
-const PRODUCT_CATEGORIES = ["عادي", "خاص"] as const;
+const PRODUCT_CATEGORIES = ["رجالي عادي", "رجالي خاص", "حريمي عادي", "حريمي خاص", "أولادي", "بناتي"] as const;
 const normalizeProductCategory = (value?: string | null) =>
-  String(value ?? "").trim().includes("خاص") ? "خاص" : "عادي";
+  PRODUCT_CATEGORIES.includes(value as any) ? value as typeof PRODUCT_CATEGORIES[number] : String(value ?? "").trim().includes("خاص") ? "رجالي خاص" : "رجالي عادي";
 
 const REASONS = [
   { value: "damage", label: "تلف / كسر" },
@@ -159,6 +160,7 @@ function InventoryPage() {
   const [profitOpen, setProfitOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [seasonFilter, setSeasonFilter] = useState("all");
   const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low">("qty");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
@@ -256,6 +258,7 @@ function InventoryPage() {
     return data.stockItems
       .filter((it) => (showArchived ? true : !it.archived))
       .filter((it) => (categoryFilter === "all" ? true : normalizeProductCategory(it.category) === categoryFilter))
+      .filter((it) => (seasonFilter === "all" ? true : (it.season ?? "summer") === seasonFilter))
       .filter((it) => {
         const qty = branchQty(it.id, it.quantity);
         const threshold = it.minStock || LOW_STOCK();
@@ -280,7 +283,7 @@ function InventoryPage() {
         if (sortKey === "low") return (a.minStock || LOW_STOCK()) - (b.minStock || LOW_STOCK());
         return branchQty(a.id, a.quantity) - branchQty(b.id, b.quantity);
       });
-  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, sortKey, isAllBranches, activeBranchId]);
+  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, sortKey, isAllBranches, activeBranchId]);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -562,6 +565,13 @@ ${
               ))}
             </SelectContent>
           </Select>
+          <Select value={seasonFilter} onValueChange={(v) => { setSeasonFilter(v); setPage(1); }}>
+            <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[120px]"><SelectValue placeholder="الموسم" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">كل المواسم</SelectItem>
+              {PRODUCT_SEASONS.map((season) => <SelectItem key={season.value} value={season.value}>{season.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <Button size="sm" variant={showArchived ? "default" : "outline"} className="h-9 w-full rounded-xl text-xs sm:w-auto" onClick={() => { setShowArchived((v) => !v); setPage(1); }}>
             {showArchived ? "إخفاء المؤرشف" : "عرض المؤرشف"}
           </Button>
@@ -703,6 +713,8 @@ ${
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold ring-1", stockTone)}>{stockLabel}</span>
+                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary ring-1 ring-primary/20">{normalizeProductCategory(it.category)}</span>
+                          <span className="rounded-full bg-foreground/[0.05] px-2 py-0.5 text-[10px] font-bold text-muted-foreground ring-1 ring-border/40">{it.season === "winter" ? "شتوي" : "صيفي"}</span>
                           {it.barcode && <span className="rounded-full bg-foreground/[0.05] px-2 py-0.5 font-mono text-[10px] text-muted-foreground">كود: {it.barcode}</span>}
                         </div>
                       </div>
@@ -775,7 +787,7 @@ ${
                             <DropdownMenuItem onSelect={() => setAdjustItem(it)}><Scale className="ml-2 h-4 w-4" />تسوية كمية</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setHistoryItem(it)}><History className="ml-2 h-4 w-4" />سجل الحركة</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setMoveItem(it)}><Boxes className="ml-2 h-4 w-4" />نقل لمخزن آخر</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={async () => { try { await db.addStockItem({ name: `${it.name} (نسخة)`, quantity: it.quantity, lastUnitCost: it.lastUnitCost, salePrice: it.salePrice, size: it.size, itemType: it.itemType, minStock: it.minStock, barcode: null }); toast.success("تم نسخ المنتج"); } catch (e: any) { toast.error(e?.message ?? "تعذر النسخ"); } }}><Copy className="ml-2 h-4 w-4" />نسخ المنتج</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={async () => { try { await db.addStockItem({ name: `${it.name} (نسخة)`, quantity: it.quantity, lastUnitCost: it.lastUnitCost, salePrice: it.salePrice, size: it.size, itemType: it.itemType, minStock: it.minStock, category: it.category, season: it.season, barcode: null }); toast.success("تم نسخ المنتج"); } catch (e: any) { toast.error(e?.message ?? "تعذر النسخ"); } }}><Copy className="ml-2 h-4 w-4" />نسخ المنتج</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => { window.location.assign(`/returns?product=${encodeURIComponent(it.name)}`); }}><Undo2 className="ml-2 h-4 w-4" />مرتجع للمورد</DropdownMenuItem>
                             {it.archived && <DropdownMenuItem onSelect={async () => { try { await db.restoreStockItem(it.id); toast.success("تمت استعادة المنتج"); } catch (e: any) { toast.error(e?.message ?? "تعذر الاستعادة"); } }}><RotateCcw className="ml-2 h-4 w-4" />استعادة المنتج</DropdownMenuItem>}
                             {it.archived && <DropdownMenuItem className="text-danger focus:bg-danger/10 focus:text-danger" onSelect={() => { setPermanentDeletePin(""); setPermanentDeleteItem(it); }}><Trash2 className="ml-2 h-4 w-4" />حذف نهائي</DropdownMenuItem>}
@@ -1289,7 +1301,8 @@ function EditDialog({
   const [variantsJson, setVariantsJson] = useState("[]");
   const [imageUrl, setImageUrl] = useState("");
   const [supplierId, setSupplierId] = useState("");
-  const [category, setCategory] = useState("عادي");
+  const [category, setCategory] = useState("رجالي عادي");
+  const [season, setSeason] = useState("summer");
   const [reason, setReason] = useState<string>("correction");
   const [reasonNotes, setReasonNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1313,6 +1326,7 @@ function EditDialog({
       setImageUrl(item.imageUrl ?? "");
       setSupplierId(item.supplierId ?? "");
       setCategory(normalizeProductCategory(item.category));
+      setSeason(item.season === "winter" ? "winter" : "summer");
       setReason("correction");
       setReasonNotes("");
     }
@@ -1374,6 +1388,7 @@ function EditDialog({
           imageUrl: imageUrl.trim() || null,
           supplierId: supplierId || null,
           category: category.trim() || null,
+          season,
         },
         reasonRequired
           ? {
@@ -1459,8 +1474,16 @@ function EditDialog({
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger className="rounded-2xl text-right"><SelectValue placeholder="اختر التصنيف" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="عادي">عادي</SelectItem>
-                    <SelectItem value="خاص">خاص</SelectItem>
+                    {PRODUCT_CATEGORIES.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>الموسم</Label>
+                <Select value={season} onValueChange={setSeason}>
+                  <SelectTrigger className="rounded-2xl text-right"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PRODUCT_SEASONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

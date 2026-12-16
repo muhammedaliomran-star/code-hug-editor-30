@@ -70,6 +70,11 @@ export const WAREHOUSE_SEASONS: { value: WarehouseSeason; label: string }[] = [
   { value: "winter", label: "شتوي" },
 ];
 
+export const PRODUCT_SEASONS = [
+  { value: "summer", label: "صيفي" },
+  { value: "winter", label: "شتوي" },
+] as const;
+
 export const WAREHOUSE_CATEGORIES: { value: string; label: string }[] = [
   { value: "clothes", label: "ملابس" },
   { value: "shoes", label: "أحذية" },

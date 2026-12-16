@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { db, fmt, PRODUCT_TYPES, saveShopSettings, useShopSettings } from "@/lib/store";
+import { db, fmt, PRODUCT_TYPES, PRODUCT_SEASONS, saveShopSettings, useShopSettings } from "@/lib/store";
 import {
   AlertTriangle, Boxes, Wallet, ScanLine, Plus, Sparkles, Scale, Loader2,
   Check, Wand2, Tag, Calculator, ChevronDown, ChevronUp,
@@ -112,7 +112,8 @@ export function ProductForm({
   const [name, setName] = useState("");
   const [size, setSize] = useState("");
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
-  const [category, setCategory] = useState("عادي");
+  const [category, setCategory] = useState("رجالي عادي");
+  const [season, setSeason] = useState<string>("summer");
   const [qty, setQty] = useState("1");
   const [cost, setCost] = useState("");
   const [transportCost, setTransportCost] = useState(String(defaultTransport || ""));
@@ -133,7 +134,7 @@ export function ProductForm({
 
   const reset = () => {
     setName(""); setSize(""); setItemType(PRODUCT_TYPES[0]);
-    setCategory("عادي");
+    setCategory("رجالي عادي"); setSeason("summer");
     setImageUrl(""); setSupplierId("");
     setQty("1"); setCost(""); setTransportCost(String(defaultTransport || "")); setRentCost(String(defaultRent || "")); setWastePct(String(defaultWaste || "")); setPrice("");
     setPrefix(defaultPrefix); setMinStock(""); setConfirmZeroPrice(false);
@@ -219,6 +220,7 @@ export function ProductForm({
         barcode: code || null,
         size: size.trim() || null,
         itemType,
+        season,
         minStock: Math.max(0, Number(minStock) || 0),
         category: category.trim() || null,
         supplierId: supplierId || null,
@@ -296,12 +298,25 @@ export function ProductForm({
                 </Select>
               </div>
               <div className="grid gap-1.5">
+                <Label>الموسم</Label>
+                <Select value={season} onValueChange={setSeason}>
+                  <SelectTrigger className="rounded-xl text-right"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PRODUCT_SEASONS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
                 <Label>التصنيف</Label>
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger className="rounded-xl text-right"><SelectValue placeholder="اختر التصنيف" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="عادي">عادي</SelectItem>
-                    <SelectItem value="خاص">خاص</SelectItem>
+                    <SelectItem value="رجالي عادي">رجالي عادي</SelectItem>
+                    <SelectItem value="رجالي خاص">رجالي خاص</SelectItem>
+                    <SelectItem value="حريمي عادي">حريمي عادي</SelectItem>
+                    <SelectItem value="حريمي خاص">حريمي خاص</SelectItem>
+                    <SelectItem value="أولادي">أولادي</SelectItem>
+                    <SelectItem value="بناتي">بناتي</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -522,7 +537,17 @@ export function ProductForm({
                </div>
                <div className="grid gap-1.5">
                  <Label>التصنيف</Label>
-                 <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="مثال: ملابس" className="h-11 rounded-xl text-right" />
+                 <Select value={category} onValueChange={setCategory}>
+                   <SelectTrigger className="h-11 rounded-xl text-right"><SelectValue /></SelectTrigger>
+                   <SelectContent>
+                     <SelectItem value="رجالي عادي">رجالي عادي</SelectItem>
+                     <SelectItem value="رجالي خاص">رجالي خاص</SelectItem>
+                     <SelectItem value="حريمي عادي">حريمي عادي</SelectItem>
+                     <SelectItem value="حريمي خاص">حريمي خاص</SelectItem>
+                     <SelectItem value="أولادي">أولادي</SelectItem>
+                     <SelectItem value="بناتي">بناتي</SelectItem>
+                   </SelectContent>
+                 </Select>
                </div>
              </div>
              <div className="mt-3 grid gap-1.5">
