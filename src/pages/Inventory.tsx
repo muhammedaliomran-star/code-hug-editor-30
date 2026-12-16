@@ -307,6 +307,23 @@ function InventoryPage() {
     setShowMetricCards(true);
   };
 
+  const clearInventoryFilters = () => {
+    setTab("all");
+    setSearchInput("");
+    setDebouncedQ("");
+    setCategoryFilter("all");
+    setSeasonFilter("all");
+    setAvailabilityFilter("all");
+    setSupplierFilter("all");
+    setProfitFilter("all");
+    setNoBarcodeOnly(false);
+    setNoSupplierOnly(false);
+    setStaleOnly(false);
+    setMinPrice("");
+    setMaxPrice("");
+    setPage(1);
+  };
+
   const list = useMemo(() => {
     return data.stockItems
       .filter((it) => (showArchived ? true : !it.archived))
@@ -569,7 +586,6 @@ ${
         <MetricCard className="h-full" icon={History} label="راكدة +90 يوم" value={inventoryStats.stale} tone={inventoryStats.stale > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => { setStaleOnly(true); setPage(1); }} />
         <MetricCard className="h-full" icon={TrendingUp} label="الأكثر مبيعًا" value={inventoryStats.bestSellerQty} tone="positive" format={(n) => fmt(n)} sub={inventoryStats.bestSeller} />
         <MetricCard className="h-full" icon={Wallet} label="أعلى قيمة" value={Math.max(0, totals.value)} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} sub={inventoryStats.highestValue} />
-        <MetricCard className="h-full" icon={Plus} label="آخر إضافة" value={0} tone="neutral" format={() => "—"} sub={inventoryStats.latest} />
       </div>}
 
       <div className="sticky-search-bar">
@@ -627,6 +643,8 @@ ${
           <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => setShowMetricCards((value) => !value)}>{showMetricCards ? "إخفاء البطاقات" : "إظهار البطاقات"}</Button>
           <Button size="sm" variant={advancedFiltersOpen ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => setAdvancedFiltersOpen((value) => !value)}>الفلاتر المتقدمة</Button>
           <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => { localStorage.setItem("inventory-favorite-view", JSON.stringify({ categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, minPrice, maxPrice, sortKey })); toast.success("تم حفظ العرض المفضل"); }}>حفظ العرض</Button>
+          {(staleOnly || noBarcodeOnly || noSupplierOnly || availabilityFilter !== "all" || profitFilter !== "all" || categoryFilter !== "all" || seasonFilter !== "all" || supplierFilter !== "all" || minPrice || maxPrice || searchInput) && <Button size="sm" variant="ghost" className="h-9 rounded-xl text-xs text-danger" onClick={clearInventoryFilters}>مسح كل الفلاتر</Button>}
+          {staleOnly && <span className="rounded-xl bg-warning/10 px-3 py-2 text-xs font-bold text-warning">فلتر المنتجات الراكدة مفعّل</span>}
           <Select value={sortKey} onValueChange={(v) => { setSortKey(v as any); setPage(1); }}>
             <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[150px]">
               <SelectValue placeholder="فرز" />
