@@ -109,6 +109,9 @@ import { BarcodeLabelModal } from "@/components/BarcodeLabelModal";
 import { InventoryExcelDialog } from "@/components/InventoryExcelDialog";
 
 const LOW_STOCK = lowStockThreshold;
+const PRODUCT_CATEGORIES = ["عادي", "خاص"] as const;
+const normalizeProductCategory = (value?: string | null) =>
+  String(value ?? "").trim().includes("خاص") ? "خاص" : "عادي";
 
 const REASONS = [
   { value: "damage", label: "تلف / كسر" },
@@ -249,7 +252,7 @@ function InventoryPage() {
   const list = useMemo(() => {
     return data.stockItems
       .filter((it) => (showArchived ? true : !it.archived))
-      .filter((it) => (categoryFilter === "all" ? true : (it.category || "") === categoryFilter))
+      .filter((it) => (categoryFilter === "all" ? true : normalizeProductCategory(it.category) === categoryFilter))
       .filter((it) => {
         const qty = branchQty(it.id, it.quantity);
         const threshold = it.minStock || LOW_STOCK();
@@ -551,8 +554,8 @@ ${
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">كل التصنيفات</SelectItem>
-              {Array.from(new Set(data.stockItems.map((it) => it.category).filter(Boolean))).map((c) => (
-                <SelectItem key={c as string} value={c as string}>{c as string}</SelectItem>
+              {PRODUCT_CATEGORIES.map((category) => (
+                <SelectItem key={category} value={category}>{category}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -635,7 +638,7 @@ ${
             </div>
           </div>
         ) : (
-          <ScrollArea className="max-h-[64vh]">
+          <ScrollArea className="h-[64vh] min-h-[260px] max-h-[64vh]">
             <div className="flex flex-col gap-3 pl-1">
               {paginatedList.map((it, idx) => {
                 const shownQty = branchQty(it.id, it.quantity);
@@ -1245,7 +1248,7 @@ function EditDialog({
       setVariantsJson(JSON.stringify(item.variants ?? [], null, 2));
       setImageUrl(item.imageUrl ?? "");
       setSupplierId(item.supplierId ?? "");
-      setCategory(item.category || "عادي");
+      setCategory(normalizeProductCategory(item.category));
       setReason("correction");
       setReasonNotes("");
     }

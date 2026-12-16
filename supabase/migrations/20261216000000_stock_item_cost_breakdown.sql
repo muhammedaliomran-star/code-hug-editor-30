@@ -36,3 +36,10 @@ ALTER TABLE public.shop_settings
 
 COMMENT ON COLUMN public.shop_settings.product_barcode_prefix IS
   'Default numeric prefix used when generating product barcodes.';
+
+-- Normalize legacy free-text categories to the two supported choices.
+UPDATE public.stock_items
+SET category = CASE
+  WHEN position('خاص' in COALESCE(category, '')) > 0 THEN 'خاص'
+  ELSE 'عادي'
+END;
