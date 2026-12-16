@@ -200,7 +200,7 @@ async function fetchAllInner() {
       preferredContact: r.preferred_contact ?? "whatsapp", preferredPaymentMethod: r.preferred_payment_method ?? "cash",
       debtAlertThreshold: Number(r.debt_alert_threshold ?? 0) / 100,
       dueNotifications: r.due_notifications ?? true, tags: r.tags ?? [],
-      createdAt: r.created_at,
+      createdAt: r.created_at, archived: Boolean((r as any).archived), archivedAt: (r as any).archived_at ?? null,
     })),
     invoices: (i.data ?? []).map((r: TableRow<"invoices">) => ({
       id: r.id, customerId: r.customer_id, total: Number(r.total) / 100,
@@ -1021,6 +1021,24 @@ export const db = {
       .maybeSingle();
     if (verifyError) throw verifyError;
     if (stillThere) throw new Error("تعذر تأكيد حذف العميل. لم يتم تغيير البيانات.");
+    await fetchAll();
+  },
+  async archiveCustomer(id: string) {
+    const { error } = await supabase.from("customers").update({ archived: true, archived_at: new Date().toISOString() }).eq("id", id);
+    if (error) throw error;
+    await fetchAll();
+  },
+  async restoreCustomer(id: string) {
+    const { error } = await supabase.from("customers").update({ archived: false, archived_at: null }).eq("id", id);
+    if (error) throw error;
+    await fetchAll();
+  },
+  async deleteArchivedCustomerWithPin(id: string, pin: string) {
+    const { error } = await (supabase.rpc as any)("delete_archived_customer_with_pin", {
+      p_customer_id: id,
+      p_pin: pin,
+    });
+    if (error) throw error;
     await fetchAll();
   },
   async listSalesDrafts(): Promise<SalesDraft[]> {

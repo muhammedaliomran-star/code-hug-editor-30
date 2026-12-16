@@ -27,6 +27,7 @@ import {
 } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -78,6 +79,7 @@ import {
   BookOpen,
   MoreHorizontal,
   MoreVertical,
+  RotateCcw,
 } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { FilterChips } from "@/components/FilterChips";
@@ -89,6 +91,7 @@ import { usePrivacy } from "@/lib/privacy";
 import { StarRating } from "@/components/StarRating";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CustomerTypeBadge } from "@/components/CustomerTypeBadge";
+import { recordAuditLog } from "@/lib/audit";
 
 // Extracted components
 import { CustomerDialog } from "@/components/customers/CustomerDialog";
@@ -129,6 +132,7 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "debtors", label: "عليهم مديونية" },
   { value: "outsideBook", label: "خارج الدفتر" },
   { value: "settled", label: "الخالصون" },
+  { value: "archived", label: "المؤرشفون" },
 ];
 
 function CustomersPage() {
@@ -147,6 +151,9 @@ function CustomersPage() {
   const { privacy, toggle } = usePrivacy();
   const [sortKey, setSortKey] = useState<SortKey>("bookNumber");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [permanentDeleteCustomer, setPermanentDeleteCustomer] = useState<Customer | null>(null);
+  const [permanentDeletePin, setPermanentDeletePin] = useState("");
+  const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
 
   useEffect(() => {
     const requestedFilter = new URLSearchParams(location.search).get("filter");
@@ -172,6 +179,7 @@ function CustomersPage() {
       outsideBook = 0,
       dueToday = 0;
     for (const { c, m } of enriched) {
+      if (c.archived) continue;
       if (m.worstLate > 1) overdue++;
       if (c.status === "defaulter" || m.worstLate > 30) bajah++;
       if (m.balance <= 0) settled++;
@@ -185,7 +193,7 @@ function CustomersPage() {
         if (isDueDay(c.dueDay) && m.balance > 0) dueToday++;
       }
     }
-    return { all: enriched.length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, outsideBook, settled };
+    return { all: enriched.filter(({ c }) => !c.archived).length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, outsideBook, settled, archived: enriched.filter(({ c }) => c.archived).length };
   }, [enriched]);
 
   const debtStats = useMemo(() => {
@@ -217,6 +225,8 @@ function CustomersPage() {
   const list = useMemo(() => {
     const filtered = enriched
       .filter(({ c, m }) => {
+        if (filter === "archived") return !!c.archived;
+        if (c.archived) return false;
         if (filter === "installment") return c.customerType !== "cash";
         if (filter === "dueToday") return c.customerType !== "cash" && isDueDay(c.dueDay);
         if (filter === "cash") return c.customerType === "cash";
@@ -350,6 +360,7 @@ function CustomersPage() {
       debtors: "العملاء عليهم مديونية",
       outsideBook: "العملاء خارج الدفتر",
       settled: "العملاء الخالصون",
+      archived: "العملاء المؤرشفون",
     };
     const today = new Date().toLocaleDateString("en-US", {
       year: "numeric",
@@ -893,10 +904,16 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setCardFor({ customer: c, balance: m.balance })}>
                               <QrCode className="me-2 h-4 w-4" /> بطاقة العميل وQR
                             </DropdownMenuItem>
+                            {c.archived && <DropdownMenuItem onSelect={async () => { try { await db.restoreCustomer(c.id); toast.success("تمت استعادة العميل"); } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر استعادة العميل"); } }}>
+                              <RotateCcw className="me-2 h-4 w-4" /> استعادة العميل
+                            </DropdownMenuItem>}
+                            {c.archived && <DropdownMenuItem className="text-danger focus:bg-danger/10 focus:text-danger" onSelect={() => { setPermanentDeletePin(""); setPermanentDeleteCustomer(c); }}>
+                              <Trash2 className="me-2 h-4 w-4" /> حذف نهائي
+                            </DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                         <div className="border-s border-border/50 ps-1">
-                        <AlertDialog>
+                        {!c.archived && <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button
                               size="icon"
@@ -911,7 +928,7 @@ function CustomersPage() {
                             <AlertDialogHeader>
                               <AlertDialogTitle>حذف العميل</AlertDialogTitle>
                               <AlertDialogDescription>
-                                هل أنت متأكد من حذف {c.name}؟ سيتم الحذف فقط إذا لم توجد فواتير أو دفعات مرتبطة به، حفاظًا على السجل المالي.
+                                سيتم نقل العميل «{c.name}» إلى الأرشيف، مع الاحتفاظ بكل الفواتير والدفعات والسجل المالي. يمكنك استعادته لاحقًا من تبويب المؤرشفين.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -919,8 +936,9 @@ function CustomersPage() {
                               <AlertDialogAction
                                 onClick={async () => {
                                   try {
-                                    await db.removeCustomer(c.id);
-                                    toast.success("تم حذف العميل بنجاح");
+                                    await db.archiveCustomer(c.id);
+                                    void recordAuditLog({ action: "CUSTOMER_ARCHIVE", module: "customers", title: "أرشفة عميل", entityId: c.id, entityName: c.name });
+                                    toast.success("تمت أرشفة العميل");
                                   } catch (error) {
                                     toast.error(error instanceof Error ? error.message : "تعذر حذف العميل");
                                   }
@@ -930,7 +948,7 @@ function CustomersPage() {
                               </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
-                        </AlertDialog>
+                        </AlertDialog>}
                         </div>
                       </div>
                     </div>
@@ -941,6 +959,60 @@ function CustomersPage() {
           </ScrollArea>
         )}
       </Reveal>
+
+      <AlertDialog open={!!permanentDeleteCustomer} onOpenChange={(open) => { if (!open && !permanentDeleteBusy) { setPermanentDeleteCustomer(null); setPermanentDeletePin(""); } }}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-right text-danger">حذف العميل نهائيًا؟</AlertDialogTitle>
+            <AlertDialogDescription className="text-right">
+              سيتم حذف «{permanentDeleteCustomer?.name ?? "العميل"}» من قاعدة البيانات نهائيًا. لا يمكن التراجع، وسيُمنع الحذف إذا كان العميل مرتبطًا بفواتير أو دفعات أو سجلات مالية.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid gap-2 text-right">
+            <Label htmlFor="permanent-customer-delete-pin">الرقم السري للتأكيد</Label>
+            <Input
+              id="permanent-customer-delete-pin"
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={permanentDeletePin}
+              onChange={(event) => setPermanentDeletePin(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="أدخل الرقم السري"
+              className="text-right tracking-[0.35em]"
+              disabled={permanentDeleteBusy}
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={permanentDeleteBusy}>إلغاء</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={permanentDeleteBusy || permanentDeletePin.length !== 6}
+              className="bg-danger text-danger-foreground hover:bg-danger/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!permanentDeleteCustomer || permanentDeletePin !== "101099") {
+                  toast.error("الرقم السري غير صحيح");
+                  return;
+                }
+                setPermanentDeleteBusy(true);
+                try {
+                  await db.deleteArchivedCustomerWithPin(permanentDeleteCustomer.id, permanentDeletePin);
+                  void recordAuditLog({ action: "CUSTOMER_DELETE_PERMANENT", module: "customers", title: "حذف عميل مؤرشف نهائيًا", entityId: permanentDeleteCustomer.id, entityName: permanentDeleteCustomer.name });
+                  toast.success("تم حذف العميل نهائيًا");
+                  setPermanentDeleteCustomer(null);
+                  setPermanentDeletePin("");
+                } catch (error: any) {
+                  const message = error?.message || "تعذر الحذف النهائي";
+                  toast.error(message.includes("foreign key") || message.includes("customers") ? "لا يمكن حذف العميل لأنه مرتبط بسجلات مالية" : message);
+                } finally {
+                  setPermanentDeleteBusy(false);
+                }
+              }}
+            >
+              {permanentDeleteBusy ? "جاري الحذف…" : "حذف نهائي"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PaymentHistoryDialog
         customer={historyFor}

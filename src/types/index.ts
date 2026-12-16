@@ -117,6 +117,8 @@ export interface Customer {
   dueNotifications?: boolean;
   tags?: string[];
   createdAt: string;
+  archived?: boolean;
+  archivedAt?: string | null;
 }
 
 export interface Invoice {
