@@ -23,12 +23,13 @@ function ExpandLink({ onNavigate }: { onNavigate: () => void }) {
   );
 }
 
-export function AddProductDialog({ open, onOpenChange, prefillBarcode, existingBarcodes, productCode, suppliers = [] }: {
+export function AddProductDialog({ open, onOpenChange, prefillBarcode, existingBarcodes, productCode, previousCostDefaults, suppliers = [] }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   prefillBarcode?: string;
   existingBarcodes: Array<string | null>;
   productCode?: number;
+  previousCostDefaults?: { transportCost?: number; rentCost?: number; wastePct?: number };
   suppliers?: Array<{ id: string; name: string }>;
 }) {
   const isMobile = useIsMobile();
@@ -37,6 +38,7 @@ export function AddProductDialog({ open, onOpenChange, prefillBarcode, existingB
     <ProductForm
       existingBarcodes={existingBarcodes}
       productCode={productCode ?? 1}
+      previousCostDefaults={previousCostDefaults}
       suppliers={suppliers}
       prefillBarcode={prefillBarcode}
       onSaved={() => onOpenChange(false)}

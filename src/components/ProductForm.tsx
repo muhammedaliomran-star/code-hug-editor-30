@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { db, fmt, PRODUCT_TYPES } from "@/lib/store";
+import { db, fmt, PRODUCT_TYPES, saveShopSettings, useShopSettings } from "@/lib/store";
 import {
   AlertTriangle, Boxes, Wallet, ScanLine, Plus, Sparkles, Scale, Loader2,
   Check, Wand2, Tag, Calculator, ChevronDown, ChevronUp,
@@ -73,6 +73,7 @@ body { margin:0; font-family: 'Tahoma', sans-serif; color:#0b1220; }
 export function ProductForm({
   existingBarcodes,
   productCode,
+  previousCostDefaults,
   suppliers = [],
   prefillBarcode,
   onSaved,
@@ -81,25 +82,31 @@ export function ProductForm({
 }: {
   existingBarcodes: Array<string | null>;
   productCode?: number;
+  previousCostDefaults?: { transportCost?: number; rentCost?: number; wastePct?: number };
   suppliers?: Array<{ id: string; name: string }>;
   prefillBarcode?: string;
   onSaved?: () => void;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
+  const { settings: shopSettings } = useShopSettings();
+  const defaultPrefix = shopSettings.productBarcodePrefix || "";
+  const defaultTransport = previousCostDefaults?.transportCost ?? 0;
+  const defaultRent = previousCostDefaults?.rentCost ?? 0;
+  const defaultWaste = previousCostDefaults?.wastePct ?? 0;
   const [name, setName] = useState("");
   const [size, setSize] = useState("");
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
   const [category, setCategory] = useState("عادي");
   const [qty, setQty] = useState("1");
   const [cost, setCost] = useState("");
-  const [transportCost, setTransportCost] = useState("");
-  const [rentCost, setRentCost] = useState("");
-  const [wastePct, setWastePct] = useState("");
+  const [transportCost, setTransportCost] = useState(String(defaultTransport || ""));
+  const [rentCost, setRentCost] = useState(String(defaultRent || ""));
+  const [wastePct, setWastePct] = useState(String(defaultWaste || ""));
   const [price, setPrice] = useState("");
   const [barcode, setBarcode] = useState("");
   const [mode, setMode] = useState<"auto" | "manual">("auto");
-  const [prefix, setPrefix] = useState("");
+  const [prefix, setPrefix] = useState(defaultPrefix);
   const [minStock, setMinStock] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,8 +120,8 @@ export function ProductForm({
     setName(""); setSize(""); setItemType(PRODUCT_TYPES[0]);
     setCategory("عادي");
     setImageUrl(""); setSupplierId("");
-    setQty("1"); setCost(""); setTransportCost(""); setRentCost(""); setWastePct(""); setPrice("");
-    setPrefix(""); setMinStock(""); setConfirmZeroPrice(false);
+    setQty("1"); setCost(""); setTransportCost(String(defaultTransport || "")); setRentCost(String(defaultRent || "")); setWastePct(String(defaultWaste || "")); setPrice("");
+    setPrefix(defaultPrefix); setMinStock(""); setConfirmZeroPrice(false);
     setBarcode("");
     setNameTouched(false);
     setOpenSections({ identity: true, pricing: true, stock: true });
@@ -125,7 +132,7 @@ export function ProductForm({
     if (prefillBarcode) { setMode("manual"); setBarcode(prefillBarcode); }
     else setMode("auto");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefillBarcode]);
+  }, [prefillBarcode, defaultPrefix, defaultTransport, defaultRent, defaultWaste]);
 
   const nQty = Math.max(0, Number(qty) || 0);
   const nCost = Math.max(0, Number(cost) || 0);
@@ -391,7 +398,23 @@ export function ProductForm({
           {mode === "auto" ? (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>بادئة الكود (اختياري)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>بادئة الكود (اختياري)</Label>
+                  <button
+                    type="button"
+                    className="text-[11px] font-bold text-primary hover:underline"
+                    onClick={async () => {
+                      try {
+                        await saveShopSettings({ ...shopSettings, productBarcodePrefix: prefix.trim().replace(/\D/g, "").slice(0, 8) });
+                        toast.success("تم حفظ بادئة الكود الافتراضية");
+                      } catch (error: any) {
+                        toast.error(error?.message ?? "تعذر حفظ البادئة");
+                      }
+                    }}
+                  >
+                    حفظ كافتراضية
+                  </button>
+                </div>
                 <Input
                   value={prefix}
                   onChange={(e) => setPrefix(e.target.value.replace(/\D/g, "").slice(0, 8))}
@@ -400,6 +423,7 @@ export function ProductForm({
                   className="rounded-xl font-mono tabular-nums"
                   placeholder="040770"
                 />
+                {defaultPrefix && <span className="text-[11px] text-muted-foreground">تُملأ تلقائيًا بالبادئة الافتراضية: {defaultPrefix}</span>}
               </div>
               <div className="grid gap-1.5">
                 <Label>الكود الناتج</Label>

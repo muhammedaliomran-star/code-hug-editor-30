@@ -823,6 +823,9 @@ ${
         existingBarcodes={data.stockItems.map((s) => s.barcode)}
         suppliers={data.suppliers}
         productCode={Math.max(0, ...data.stockItems.map((s) => s.productCode || 0)) + 1}
+        previousCostDefaults={data.stockItems
+          .filter((s) => !s.archived)
+          .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())[0]}
       />
       <HistoryDialog item={historyItem} onClose={() => setHistoryItem(null)} />
       <BarcodeScanner

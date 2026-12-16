@@ -30,3 +30,9 @@ COMMENT ON COLUMN public.stock_items.rent_cost IS
   'Rent or operating cost allocated to one unit, stored in piasters.';
 COMMENT ON COLUMN public.stock_items.waste_pct IS
   'Expected waste percentage used to calculate effective unit cost.';
+
+ALTER TABLE public.shop_settings
+  ADD COLUMN IF NOT EXISTS product_barcode_prefix text NOT NULL DEFAULT '';
+
+COMMENT ON COLUMN public.shop_settings.product_barcode_prefix IS
+  'Default numeric prefix used when generating product barcodes.';

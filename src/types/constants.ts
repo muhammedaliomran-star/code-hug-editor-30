@@ -20,6 +20,7 @@ export interface ShopSettings {
   defaultInstallmentMonths: number;
   defaultDueDay: number;
   invoicePrefix: string;
+  productBarcodePrefix: string;
   printPaper: PrintPaper;
   theme: ThemeMode;
   reminderDaysBefore: number;
@@ -100,6 +101,7 @@ export const EMPTY_SHOP_SETTINGS: ShopSettings = {
   defaultInstallmentMonths: 6,
   defaultDueDay: 1,
   invoicePrefix: "",
+  productBarcodePrefix: "",
   printPaper: "a4",
   theme: "dark",
   reminderDaysBefore: 3,
