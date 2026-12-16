@@ -63,7 +63,16 @@ const ALLOWED_OFFLINE_RPCS = new Set([
 function readQueue(): OfflineQueueItem[] {
   try {
     const raw = safeGetItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const items = raw ? JSON.parse(raw) as OfflineQueueItem[] : [];
+    // Older product writes supplied product_code from the UI. Remove it so
+    // Supabase can assign the next value from the database sequence safely.
+    return items.map((item) => {
+      if (item.tableName !== "stock_items" || item.operation !== "upsert") return item;
+      const payload = { ...((item.payload ?? {}) as Record<string, unknown>) };
+      if (!("product_code" in payload)) return item;
+      delete payload.product_code;
+      return { ...item, payload, retries: 0, lastError: undefined };
+    });
   } catch {
     return [];
   }

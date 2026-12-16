@@ -2798,7 +2798,6 @@ export const db = {
     try {
       const { data, error } = await supabase.from("stock_items").insert({
         user_id,
-        ...(item.productCode != null ? { product_code: item.productCode } : {}),
         name: item.name,
         quantity: item.quantity ?? 0,
         last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
@@ -2820,6 +2819,7 @@ export const db = {
       if (!options?.skipRefresh) await fetchAll();
       return data?.id as string | undefined;
     } catch (err) {
+      if (!isOfflineMutationError(err)) throw err;
       try {
         const { enqueueOffline } = await import("./offline-queue");
         const queuedId = `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -2829,7 +2829,6 @@ export const db = {
           payload: {
             id: queuedId,
             user_id,
-            ...(item.productCode != null ? { product_code: item.productCode } : {}),
             name: item.name,
             quantity: item.quantity ?? 0,
             last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
