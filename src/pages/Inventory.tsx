@@ -148,6 +148,9 @@ function InventoryPage() {
   const [moveItem, setMoveItem] = useState<StockItem | null>(null);
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [permanentDeleteItem, setPermanentDeleteItem] = useState<StockItem | null>(null);
+  const [permanentDeletePin, setPermanentDeletePin] = useState("");
+  const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [addPrefillBarcode, setAddPrefillBarcode] = useState<string | undefined>(undefined);
@@ -775,6 +778,7 @@ ${
                             <DropdownMenuItem onSelect={async () => { try { await db.addStockItem({ name: `${it.name} (نسخة)`, quantity: it.quantity, lastUnitCost: it.lastUnitCost, salePrice: it.salePrice, size: it.size, itemType: it.itemType, minStock: it.minStock, barcode: null }); toast.success("تم نسخ المنتج"); } catch (e: any) { toast.error(e?.message ?? "تعذر النسخ"); } }}><Copy className="ml-2 h-4 w-4" />نسخ المنتج</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => { window.location.assign(`/returns?product=${encodeURIComponent(it.name)}`); }}><Undo2 className="ml-2 h-4 w-4" />مرتجع للمورد</DropdownMenuItem>
                             {it.archived && <DropdownMenuItem onSelect={async () => { try { await db.restoreStockItem(it.id); toast.success("تمت استعادة المنتج"); } catch (e: any) { toast.error(e?.message ?? "تعذر الاستعادة"); } }}><RotateCcw className="ml-2 h-4 w-4" />استعادة المنتج</DropdownMenuItem>}
+                            {it.archived && <DropdownMenuItem className="text-danger focus:bg-danger/10 focus:text-danger" onSelect={() => { setPermanentDeletePin(""); setPermanentDeleteItem(it); }}><Trash2 className="ml-2 h-4 w-4" />حذف نهائي</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                         {!it.archived && <Button size="icon" variant="ghost" aria-label="حذف المنتج" className="h-9 w-9 rounded-xl text-danger hover:bg-danger/10 hover:text-danger" onClick={() => setDeleteId(it.id)}><Trash2 className="h-4 w-4" /></Button>}
@@ -869,6 +873,66 @@ ${
               }}
             >
               حذف
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!permanentDeleteItem} onOpenChange={(v) => { if (!v && !permanentDeleteBusy) { setPermanentDeleteItem(null); setPermanentDeletePin(""); } }}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-right text-danger">حذف المنتج نهائيًا؟</AlertDialogTitle>
+            <AlertDialogDescription className="text-right">
+              سيتم حذف «{permanentDeleteItem?.name ?? "المنتج"}» من قاعدة البيانات نهائيًا. لا يمكن التراجع عن هذه العملية، ولن يُسمح بها إلا للمنتج المؤرشف.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid gap-2 text-right">
+            <Label htmlFor="permanent-stock-delete-pin">الرقم السري للتأكيد</Label>
+            <Input
+              id="permanent-stock-delete-pin"
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={permanentDeletePin}
+              onChange={(event) => setPermanentDeletePin(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="أدخل الرقم السري"
+              className="text-right tracking-[0.35em]"
+              disabled={permanentDeleteBusy}
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={permanentDeleteBusy}>إلغاء</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={permanentDeleteBusy || permanentDeletePin.length !== 6}
+              className="bg-danger text-danger-foreground hover:bg-danger/90"
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!permanentDeleteItem || permanentDeletePin !== "101099") {
+                  toast.error("الرقم السري غير صحيح");
+                  return;
+                }
+                setPermanentDeleteBusy(true);
+                try {
+                  await db.deleteArchivedStockItemWithPin(permanentDeleteItem.id, permanentDeletePin);
+                  void recordAuditLog({
+                    action: "STOCK_DELETE_PERMANENT",
+                    module: "inventory",
+                    title: "حذف صنف مؤرشف نهائيًا",
+                    entityId: permanentDeleteItem.id,
+                    entityName: permanentDeleteItem.name,
+                  });
+                  toast.success("تم حذف المنتج نهائيًا");
+                  setPermanentDeleteItem(null);
+                  setPermanentDeletePin("");
+                } catch (error: any) {
+                  const message = error?.message || "تعذر الحذف النهائي";
+                  toast.error(message.includes("stock_items") || message.includes("foreign key") ? "لا يمكن حذف المنتج لأنه مرتبط بسجلات سابقة" : message);
+                } finally {
+                  setPermanentDeleteBusy(false);
+                }
+              }}
+            >
+              {permanentDeleteBusy ? "جاري الحذف…" : "حذف نهائي"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -2743,17 +2743,15 @@ export const db = {
     }
   },
   async hardDeleteStockItem(id: string) {
-    try {
-      const { error } = await supabase.from("stock_items").delete().eq("id", id);
-      if (error) throw error;
-      await fetchAll();
-    } catch (err) {
-      try {
-        const { enqueueOffline } = await import("./offline-queue");
-        enqueueOffline({ tableName: "stock_items", operation: "delete", payload: { id } });
-      } catch { /* ignore */ }
-      throw err;
-    }
+    return this.deleteArchivedStockItemWithPin(id, "101099");
+  },
+  async deleteArchivedStockItemWithPin(id: string, pin: string) {
+    const { error } = await (supabase.rpc as any)("delete_archived_stock_item_with_pin", {
+      p_stock_item_id: id,
+      p_pin: pin,
+    });
+    if (error) throw error;
+    await fetchAll();
   },
   async removeStockItem(id: string) {
     // Backwards-compatible alias → archive (soft delete).
