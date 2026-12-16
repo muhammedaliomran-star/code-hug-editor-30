@@ -2796,7 +2796,7 @@ export const db = {
       if (!user_id) throw new Error("Not authenticated");
     }
     try {
-      const { data, error } = await supabase.from("stock_items").insert({
+      const { error } = await supabase.from("stock_items").insert({
         user_id,
         name: item.name,
         quantity: item.quantity ?? 0,
@@ -2814,10 +2814,18 @@ export const db = {
       image_url: item.imageUrl ?? null,
       supplier_id: item.supplierId ?? null,
       category: item.category ?? null,
-      }).select("id").single();
+      });
       if (error) throw error;
-      if (!options?.skipRefresh) await fetchAll();
-      return data?.id as string | undefined;
+      // The insert is already committed. A refresh failure must not enqueue
+      // the same product a second time or turn a successful save into an error.
+      if (!options?.skipRefresh) {
+        try {
+          await fetchAll();
+        } catch {
+          // The product is saved; the next refresh will load it.
+        }
+      }
+      return undefined;
     } catch (err) {
       if (!isOfflineMutationError(err)) throw err;
       try {
