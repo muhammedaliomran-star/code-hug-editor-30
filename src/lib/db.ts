@@ -2681,13 +2681,13 @@ export const db = {
     const upd: any = {};
     if (patch.name !== undefined) upd.name = patch.name;
     if (patch.quantity !== undefined) upd.quantity = patch.quantity;
-    if (patch.lastUnitCost !== undefined) upd.last_unit_cost = (patch.lastUnitCost ?? 0) * 100;
-    if (patch.baseCost !== undefined) upd.base_cost = (patch.baseCost ?? 0) * 100;
-    if (patch.transportCost !== undefined) upd.transport_cost = (patch.transportCost ?? 0) * 100;
-    if (patch.rentCost !== undefined) upd.rent_cost = (patch.rentCost ?? 0) * 100;
+    if (patch.lastUnitCost !== undefined) upd.last_unit_cost = Math.round((patch.lastUnitCost ?? 0) * 100);
+    if (patch.baseCost !== undefined) upd.base_cost = Math.round((patch.baseCost ?? 0) * 100);
+    if (patch.transportCost !== undefined) upd.transport_cost = Math.round((patch.transportCost ?? 0) * 100);
+    if (patch.rentCost !== undefined) upd.rent_cost = Math.round((patch.rentCost ?? 0) * 100);
     if (patch.wastePct !== undefined) upd.waste_pct = patch.wastePct ?? 0;
-    if (patch.effectiveUnitCost !== undefined) upd.last_unit_cost = (patch.effectiveUnitCost ?? 0) * 100;
-    if (patch.salePrice !== undefined) upd.sale_price = (patch.salePrice ?? 0) * 100;
+    if (patch.effectiveUnitCost !== undefined) upd.last_unit_cost = Math.round((patch.effectiveUnitCost ?? 0) * 100);
+    if (patch.salePrice !== undefined) upd.sale_price = Math.round((patch.salePrice ?? 0) * 100);
     if (patch.barcode !== undefined) upd.barcode = patch.barcode || null;
     if (patch.size !== undefined) upd.size = patch.size || null;
     if (patch.itemType !== undefined) upd.item_type = patch.itemType || null;
@@ -2800,10 +2800,10 @@ export const db = {
         user_id,
         name: item.name,
         quantity: item.quantity ?? 0,
-        last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
-        base_cost: (item.baseCost ?? item.lastUnitCost ?? 0) * 100,
-        transport_cost: (item.transportCost ?? 0) * 100,
-        rent_cost: (item.rentCost ?? 0) * 100,
+        last_unit_cost: Math.round((item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100),
+        base_cost: Math.round((item.baseCost ?? item.lastUnitCost ?? 0) * 100),
+        transport_cost: Math.round((item.transportCost ?? 0) * 100),
+        rent_cost: Math.round((item.rentCost ?? 0) * 100),
         waste_pct: item.wastePct ?? 0,
         sale_price: (item.salePrice ?? 0) * 100,
         barcode: item.barcode ?? null,
@@ -2839,10 +2839,10 @@ export const db = {
             user_id,
             name: item.name,
             quantity: item.quantity ?? 0,
-            last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
-            base_cost: (item.baseCost ?? item.lastUnitCost ?? 0) * 100,
-            transport_cost: (item.transportCost ?? 0) * 100,
-            rent_cost: (item.rentCost ?? 0) * 100,
+            last_unit_cost: Math.round((item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100),
+            base_cost: Math.round((item.baseCost ?? item.lastUnitCost ?? 0) * 100),
+            transport_cost: Math.round((item.transportCost ?? 0) * 100),
+            rent_cost: Math.round((item.rentCost ?? 0) * 100),
             waste_pct: item.wastePct ?? 0,
             sale_price: (item.salePrice ?? 0) * 100,
             barcode: item.barcode ?? null,
