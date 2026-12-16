@@ -100,9 +100,15 @@ export function ProductForm({
       return {};
     }
   });
-  const defaultTransport = previousCostDefaults?.transportCost ?? lastSavedCosts.transportCost ?? 0;
-  const defaultRent = previousCostDefaults?.rentCost ?? lastSavedCosts.rentCost ?? 0;
-  const defaultWaste = previousCostDefaults?.wastePct ?? lastSavedCosts.wastePct ?? 0;
+  const previousHasCostData = Boolean(previousCostDefaults && [
+    previousCostDefaults.transportCost,
+    previousCostDefaults.rentCost,
+    previousCostDefaults.wastePct,
+  ].some((value) => Number(value) > 0));
+  const costDefaults = previousHasCostData ? previousCostDefaults : lastSavedCosts;
+  const defaultTransport = costDefaults?.transportCost ?? 0;
+  const defaultRent = costDefaults?.rentCost ?? 0;
+  const defaultWaste = costDefaults?.wastePct ?? 0;
   const [name, setName] = useState("");
   const [size, setSize] = useState("");
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
