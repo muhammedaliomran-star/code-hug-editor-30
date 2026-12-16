@@ -298,7 +298,12 @@ async function fetchAllInner() {
       quantity: Number(r.quantity ?? 0),
       reservedQuantity: Number((r as any).reserved_quantity ?? 0),
       lastUnitCost: Number(r.last_unit_cost ?? 0) / 100,
-      baseCost: Number((r as any).base_cost ?? r.last_unit_cost ?? 0) / 100,
+      // بعض المنتجات القديمة لا تحتوي على base_cost أو تحتويه بصفر رغم أن
+      // last_unit_cost محفوظ بشكل صحيح؛ استخدم التكلفة الفعلية كحل رجوع حتى
+      // لا يظهر سعر الشراء بصفر داخل نموذج التعديل.
+      baseCost: Number((r as any).base_cost ?? 0) > 0
+        ? Number((r as any).base_cost) / 100
+        : Number(r.last_unit_cost ?? 0) / 100,
       transportCost: Number((r as any).transport_cost ?? 0) / 100,
       rentCost: Number((r as any).rent_cost ?? 0) / 100,
       wastePct: Number((r as any).waste_pct ?? 0),
@@ -499,7 +504,9 @@ export async function invalidateCache(table?: string) {
         id: r.id, name: r.name,
         quantity: Number(r.quantity ?? 0),
         lastUnitCost: Number(r.last_unit_cost ?? 0) / 100,
-        baseCost: Number((r as any).base_cost ?? r.last_unit_cost ?? 0) / 100,
+        baseCost: Number((r as any).base_cost ?? 0) > 0
+          ? Number((r as any).base_cost) / 100
+          : Number(r.last_unit_cost ?? 0) / 100,
         transportCost: Number((r as any).transport_cost ?? 0) / 100,
         rentCost: Number((r as any).rent_cost ?? 0) / 100,
         wastePct: Number((r as any).waste_pct ?? 0),

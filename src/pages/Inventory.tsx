@@ -1470,7 +1470,8 @@ function EditDialog({
       setSize(item.size ?? "");
       setItemType(item.itemType || PRODUCT_TYPES[0]);
       setQty(String(item.quantity));
-      setCost(String(item.baseCost ?? item.lastUnitCost));
+      // المنتجات القديمة قد يكون baseCost فيها صفراً بينما lastUnitCost صحيح.
+      setCost(String(item.baseCost && item.baseCost > 0 ? item.baseCost : item.lastUnitCost));
       setTransportCost(String(item.transportCost ?? 0));
       setRentCost(String(item.rentCost ?? 0));
       setWastePct(String(item.wastePct ?? 0));
