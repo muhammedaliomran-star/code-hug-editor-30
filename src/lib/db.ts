@@ -298,6 +298,10 @@ async function fetchAllInner() {
       quantity: Number(r.quantity ?? 0),
       reservedQuantity: Number((r as any).reserved_quantity ?? 0),
       lastUnitCost: Number(r.last_unit_cost ?? 0) / 100,
+      baseCost: Number((r as any).base_cost ?? r.last_unit_cost ?? 0) / 100,
+      transportCost: Number((r as any).transport_cost ?? 0) / 100,
+      rentCost: Number((r as any).rent_cost ?? 0) / 100,
+      wastePct: Number((r as any).waste_pct ?? 0),
       salePrice: Number(r.sale_price ?? 0) / 100,
       barcode: r.barcode ?? null,
       size: r.size ?? null,
@@ -495,6 +499,10 @@ export async function invalidateCache(table?: string) {
         id: r.id, name: r.name,
         quantity: Number(r.quantity ?? 0),
         lastUnitCost: Number(r.last_unit_cost ?? 0) / 100,
+        baseCost: Number((r as any).base_cost ?? r.last_unit_cost ?? 0) / 100,
+        transportCost: Number((r as any).transport_cost ?? 0) / 100,
+        rentCost: Number((r as any).rent_cost ?? 0) / 100,
+        wastePct: Number((r as any).waste_pct ?? 0),
         salePrice: Number(r.sale_price ?? 0) / 100,
         barcode: r.barcode ?? null,
         size: r.size ?? null,
@@ -2666,7 +2674,7 @@ export const db = {
 
   async updateStockItem(
     id: string,
-    patch: Partial<{ name: string; quantity: number; lastUnitCost: number; salePrice: number; barcode: string | null; size: string | null; itemType: string | null; minStock: number; variants: any[]; imageUrl: string | null; supplierId: string | null; category: string | null }>,
+    patch: Partial<{ name: string; quantity: number; lastUnitCost: number; baseCost: number; transportCost: number; rentCost: number; wastePct: number; effectiveUnitCost: number; salePrice: number; barcode: string | null; size: string | null; itemType: string | null; minStock: number; variants: any[]; imageUrl: string | null; supplierId: string | null; category: string | null }>,
     adjustment?: { delta: number; reason: string; notes?: string },
     options?: { skipRefresh?: boolean },
   ) {
@@ -2674,6 +2682,11 @@ export const db = {
     if (patch.name !== undefined) upd.name = patch.name;
     if (patch.quantity !== undefined) upd.quantity = patch.quantity;
     if (patch.lastUnitCost !== undefined) upd.last_unit_cost = (patch.lastUnitCost ?? 0) * 100;
+    if (patch.baseCost !== undefined) upd.base_cost = (patch.baseCost ?? 0) * 100;
+    if (patch.transportCost !== undefined) upd.transport_cost = (patch.transportCost ?? 0) * 100;
+    if (patch.rentCost !== undefined) upd.rent_cost = (patch.rentCost ?? 0) * 100;
+    if (patch.wastePct !== undefined) upd.waste_pct = patch.wastePct ?? 0;
+    if (patch.effectiveUnitCost !== undefined) upd.last_unit_cost = (patch.effectiveUnitCost ?? 0) * 100;
     if (patch.salePrice !== undefined) upd.sale_price = (patch.salePrice ?? 0) * 100;
     if (patch.barcode !== undefined) upd.barcode = patch.barcode || null;
     if (patch.size !== undefined) upd.size = patch.size || null;
@@ -2767,7 +2780,7 @@ export const db = {
     }
   },
   async addStockItem(item: {
-    productCode?: number; name: string; quantity?: number; lastUnitCost?: number; salePrice?: number; barcode?: string | null;
+    productCode?: number; name: string; quantity?: number; lastUnitCost?: number; baseCost?: number; transportCost?: number; rentCost?: number; wastePct?: number; effectiveUnitCost?: number; salePrice?: number; barcode?: string | null;
     size?: string | null; itemType?: string | null; minStock?: number;
     lowStockAlert?: number; season?: string | null; category?: string | null; notes?: string | null;
     variants?: any[]; imageUrl?: string | null; supplierId?: string | null;
@@ -2788,7 +2801,11 @@ export const db = {
         ...(item.productCode != null ? { product_code: item.productCode } : {}),
         name: item.name,
         quantity: item.quantity ?? 0,
-        last_unit_cost: (item.lastUnitCost ?? 0) * 100,
+        last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
+        base_cost: (item.baseCost ?? item.lastUnitCost ?? 0) * 100,
+        transport_cost: (item.transportCost ?? 0) * 100,
+        rent_cost: (item.rentCost ?? 0) * 100,
+        waste_pct: item.wastePct ?? 0,
         sale_price: (item.salePrice ?? 0) * 100,
         barcode: item.barcode ?? null,
         size: item.size ?? null,
@@ -2815,7 +2832,11 @@ export const db = {
             ...(item.productCode != null ? { product_code: item.productCode } : {}),
             name: item.name,
             quantity: item.quantity ?? 0,
-            last_unit_cost: (item.lastUnitCost ?? 0) * 100,
+            last_unit_cost: (item.effectiveUnitCost ?? item.lastUnitCost ?? 0) * 100,
+            base_cost: (item.baseCost ?? item.lastUnitCost ?? 0) * 100,
+            transport_cost: (item.transportCost ?? 0) * 100,
+            rent_cost: (item.rentCost ?? 0) * 100,
+            waste_pct: item.wastePct ?? 0,
             sale_price: (item.salePrice ?? 0) * 100,
             barcode: item.barcode ?? null,
             size: item.size ?? null,

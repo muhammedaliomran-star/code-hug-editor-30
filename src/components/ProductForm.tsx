@@ -93,6 +93,9 @@ export function ProductForm({
   const [category, setCategory] = useState("عادي");
   const [qty, setQty] = useState("1");
   const [cost, setCost] = useState("");
+  const [transportCost, setTransportCost] = useState("");
+  const [rentCost, setRentCost] = useState("");
+  const [wastePct, setWastePct] = useState("");
   const [price, setPrice] = useState("");
   const [barcode, setBarcode] = useState("");
   const [mode, setMode] = useState<"auto" | "manual">("auto");
@@ -110,7 +113,7 @@ export function ProductForm({
     setName(""); setSize(""); setItemType(PRODUCT_TYPES[0]);
     setCategory("عادي");
     setImageUrl(""); setSupplierId("");
-    setQty("1"); setCost(""); setPrice("");
+    setQty("1"); setCost(""); setTransportCost(""); setRentCost(""); setWastePct(""); setPrice("");
     setPrefix(""); setMinStock(""); setConfirmZeroPrice(false);
     setBarcode("");
     setNameTouched(false);
@@ -126,13 +129,19 @@ export function ProductForm({
 
   const nQty = Math.max(0, Number(qty) || 0);
   const nCost = Math.max(0, Number(cost) || 0);
+  const nTransportCost = Math.max(0, Number(transportCost) || 0);
+  const nRentCost = Math.max(0, Number(rentCost) || 0);
+  const nWastePct = Math.min(99.99, Math.max(0, Number(wastePct) || 0));
+  const extraCost = nTransportCost + nRentCost;
+  const effectiveUnitCost = (nCost + extraCost) / Math.max(0.0001, 1 - nWastePct / 100);
+  const extraCostPct = nCost > 0 ? ((effectiveUnitCost - nCost) / nCost) * 100 : 0;
   const nPrice = Math.max(0, Number(price) || 0);
-  const totalCost = nQty * nCost;
+  const totalCost = nQty * effectiveUnitCost;
   const totalSale = nQty * nPrice;
   const hasPrice = nPrice > 0;
   const netProfit = totalSale - totalCost;
   const marginPct = totalCost > 0 ? (netProfit / totalCost) * 100 : 0;
-  const lossy = hasPrice && nPrice < nCost;
+  const lossy = hasPrice && nPrice < effectiveUnitCost;
   const nameError = nameTouched && !name.trim();
   const stockState = nQty <= 0 ? "نافد" : nQty < (Number(minStock) || 0) ? "منخفض" : "متوفر";
   const stockTone = stockState === "نافد" ? "text-danger bg-danger/10 ring-danger/20" : stockState === "منخفض" ? "text-warning bg-warning/10 ring-warning/20" : "text-success bg-success/10 ring-success/20";
@@ -179,6 +188,11 @@ export function ProductForm({
         name: name.trim(),
         quantity: nQty,
         lastUnitCost: nCost,
+        baseCost: nCost,
+        transportCost: nTransportCost,
+        rentCost: nRentCost,
+        wastePct: nWastePct,
+        effectiveUnitCost,
         salePrice: nPrice,
         barcode: code || null,
         size: size.trim() || null,
@@ -296,10 +310,10 @@ export function ProductForm({
                 variant="outline"
                 size="sm"
                 className="rounded-full"
-                onClick={() => { setPrice(String(Math.round(nCost * 2))); setConfirmZeroPrice(false); }}
+                onClick={() => { setPrice(String(Math.round(effectiveUnitCost * 2))); setConfirmZeroPrice(false); }}
               >
                 <Wand2 className="me-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                اقترح سعر بيع = ضعف الشراء ({fmt(Math.round(nCost * 2))})
+                اقترح سعر بيع = ضعف التكلفة ({fmt(Math.round(effectiveUnitCost * 2))})
               </Button>
             </div>
           )}
@@ -318,6 +332,33 @@ export function ProductForm({
             )}
           </AnimatePresence>
           <div className="h-px bg-[var(--hairline)]" />
+          <div className="rounded-2xl border border-primary/15 bg-primary/[0.035] p-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold">التكاليف الإضافية</div>
+                <div className="text-xs text-muted-foreground">تُحسب على المنتج وتدخل في التكلفة الفعلية.</div>
+              </div>
+              <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">{fmt(Number(extraCostPct.toFixed(1)))}%</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-1.5">
+                <Label>مواصلات</Label>
+                <div className="relative"><Input inputMode="decimal" value={transportCost} onChange={(e) => setTransportCost(posNum(e.target.value))} onFocus={(e) => e.currentTarget.select()} placeholder="0" className={cn("rounded-xl pl-14", NUM_CLS)} /><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">ج.م</span></div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>إيجار / تشغيل</Label>
+                <div className="relative"><Input inputMode="decimal" value={rentCost} onChange={(e) => setRentCost(posNum(e.target.value))} onFocus={(e) => e.currentTarget.select()} placeholder="0" className={cn("rounded-xl pl-14", NUM_CLS)} /><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">ج.م</span></div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>الهالك</Label>
+                <div className="relative"><Input inputMode="decimal" value={wastePct} onChange={(e) => setWastePct(posNum(e.target.value))} onFocus={(e) => e.currentTarget.select()} placeholder="0" className={cn("rounded-xl pl-10", NUM_CLS)} /><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">%</span></div>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>التكلفة الفعلية للوحدة: <strong className="text-foreground">{fmt(Number(effectiveUnitCost.toFixed(2)))} ج.م</strong></span>
+              <span>الزيادة على الشراء: <strong className="text-primary">{fmt(Number(extraCostPct.toFixed(1)))}%</strong></span>
+            </div>
+          </div>
           </div>}
         </div>
 

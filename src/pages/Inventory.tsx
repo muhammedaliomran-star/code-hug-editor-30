@@ -1210,6 +1210,9 @@ function EditDialog({
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
   const [qty, setQty] = useState("");
   const [cost, setCost] = useState("");
+  const [transportCost, setTransportCost] = useState("");
+  const [rentCost, setRentCost] = useState("");
+  const [wastePct, setWastePct] = useState("");
   const [price, setPrice] = useState("");
   const [barcode, setBarcode] = useState("");
   const [minStock, setMinStock] = useState("");
@@ -1229,7 +1232,10 @@ function EditDialog({
       setSize(item.size ?? "");
       setItemType(item.itemType || PRODUCT_TYPES[0]);
       setQty(String(item.quantity));
-      setCost(String(item.lastUnitCost));
+      setCost(String(item.baseCost ?? item.lastUnitCost));
+      setTransportCost(String(item.transportCost ?? 0));
+      setRentCost(String(item.rentCost ?? 0));
+      setWastePct(String(item.wastePct ?? 0));
       setPrice(String(item.salePrice));
       setBarcode(item.barcode ?? "");
       setMinStock(String(item.minStock ?? 0));
@@ -1244,10 +1250,14 @@ function EditDialog({
 
   const newQty = Math.max(0, Number(qty) || 0);
   const newCost = Math.max(0, Number(cost) || 0);
+  const newTransportCost = Math.max(0, Number(transportCost) || 0);
+  const newRentCost = Math.max(0, Number(rentCost) || 0);
+  const newWastePct = Math.min(99.99, Math.max(0, Number(wastePct) || 0));
+  const newEffectiveCost = (newCost + newTransportCost + newRentCost) / Math.max(0.0001, 1 - newWastePct / 100);
   const newPrice = Math.max(0, Number(price) || 0);
   const delta = item ? newQty - item.quantity : 0;
-  const profit = newPrice - newCost;
-  const margin = newCost > 0 ? (profit / newCost) * 100 : 0;
+  const profit = newPrice - newEffectiveCost;
+  const margin = newEffectiveCost > 0 ? (profit / newEffectiveCost) * 100 : 0;
   const reasonRequired = delta !== 0;
 
   const code = barcode.trim();
@@ -1282,6 +1292,11 @@ function EditDialog({
           itemType,
           quantity: newQty,
           lastUnitCost: newCost,
+          baseCost: newCost,
+          transportCost: newTransportCost,
+          rentCost: newRentCost,
+          wastePct: newWastePct,
+          effectiveUnitCost: newEffectiveCost,
           salePrice: newPrice,
           barcode: code || null,
           minStock: Math.max(0, Number(minStock) || 0),
@@ -1414,6 +1429,27 @@ function EditDialog({
                   onFocus={(e) => e.currentTarget.select()}
                   className={cn("rounded-2xl", NUM_CLS)}
                 />
+              </div>
+            </div>
+
+            <div className="mt-3 rounded-2xl border border-primary/15 bg-primary/[0.035] p-3">
+              <div className="mb-3 text-sm font-bold">التكاليف الإضافية</div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-1.5">
+                  <Label>مواصلات</Label>
+                  <Input inputMode="decimal" value={transportCost} onChange={(e) => setTransportCost(posNum(e.target.value))} className={cn("rounded-2xl", NUM_CLS)} placeholder="0" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>إيجار / تشغيل</Label>
+                  <Input inputMode="decimal" value={rentCost} onChange={(e) => setRentCost(posNum(e.target.value))} className={cn("rounded-2xl", NUM_CLS)} placeholder="0" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>الهالك (%)</Label>
+                  <Input inputMode="decimal" value={wastePct} onChange={(e) => setWastePct(posNum(e.target.value))} className={cn("rounded-2xl", NUM_CLS)} placeholder="0" />
+                </div>
+              </div>
+              <div className="mt-3 text-xs text-muted-foreground">
+                التكلفة الفعلية للوحدة: <strong className="text-foreground">{fmt(Number(newEffectiveCost.toFixed(2)))} ج.م</strong>
               </div>
             </div>
 

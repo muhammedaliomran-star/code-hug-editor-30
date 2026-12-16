@@ -395,6 +395,10 @@ export interface StockItem {
   quantity: number;
   reservedQuantity?: number;
   lastUnitCost: number;
+  baseCost?: number;
+  transportCost?: number;
+  rentCost?: number;
+  wastePct?: number;
   salePrice: number;
   barcode: string | null;
   size: string | null;
