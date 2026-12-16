@@ -90,7 +90,7 @@ export function ProductForm({
   const [name, setName] = useState("");
   const [size, setSize] = useState("");
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState("عادي");
   const [qty, setQty] = useState("1");
   const [cost, setCost] = useState("");
   const [price, setPrice] = useState("");
@@ -108,7 +108,7 @@ export function ProductForm({
 
   const reset = () => {
     setName(""); setSize(""); setItemType(PRODUCT_TYPES[0]);
-    setCategory("");
+    setCategory("عادي");
     setImageUrl(""); setSupplierId("");
     setQty("1"); setCost(""); setPrice("");
     setPrefix(""); setMinStock(""); setConfirmZeroPrice(false);
@@ -255,8 +255,14 @@ export function ProductForm({
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label>التصنيف (اختياري)</Label>
-                <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="مثال: ملابس / إلكترونيات" className="rounded-xl text-right" />
+                <Label>التصنيف</Label>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger className="rounded-xl text-right"><SelectValue placeholder="اختر التصنيف" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="عادي">عادي</SelectItem>
+                    <SelectItem value="خاص">خاص</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>

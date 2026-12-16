@@ -1216,7 +1216,7 @@ function EditDialog({
   const [variantsJson, setVariantsJson] = useState("[]");
   const [imageUrl, setImageUrl] = useState("");
   const [supplierId, setSupplierId] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState("عادي");
   const [reason, setReason] = useState<string>("correction");
   const [reasonNotes, setReasonNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1236,7 +1236,7 @@ function EditDialog({
       setVariantsJson(JSON.stringify(item.variants ?? [], null, 2));
       setImageUrl(item.imageUrl ?? "");
       setSupplierId(item.supplierId ?? "");
-      setCategory(item.category ?? "");
+      setCategory(item.category || "عادي");
       setReason("correction");
       setReasonNotes("");
     }
@@ -1368,6 +1368,16 @@ function EditDialog({
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>التصنيف</Label>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger className="rounded-2xl text-right"><SelectValue placeholder="اختر التصنيف" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="عادي">عادي</SelectItem>
+                    <SelectItem value="خاص">خاص</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>
