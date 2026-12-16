@@ -155,9 +155,9 @@ export function ProductForm({
   const nRentCost = Math.max(0, Number(rentCost) || 0);
   const nWastePct = Math.min(99.99, Math.max(0, Number(wastePct) || 0));
   const extraCost = nTransportCost + nRentCost;
-  const effectiveUnitCost = (nCost + extraCost) / Math.max(0.0001, 1 - nWastePct / 100);
+  const effectiveUnitCost = Math.round(((nCost + extraCost) / Math.max(0.0001, 1 - nWastePct / 100)) * 100) / 100;
   const extraCostPct = nCost > 0 ? ((effectiveUnitCost - nCost) / nCost) * 100 : 0;
-  const nPrice = Math.max(0, Number(price) || 0);
+  const nPrice = Math.round(Math.max(0, Number(price) || 0) * 100) / 100;
   const totalCost = nQty * effectiveUnitCost;
   const totalSale = nQty * nPrice;
   const hasPrice = nPrice > 0;
