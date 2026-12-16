@@ -18,6 +18,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { cn } from "@/lib/utils";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { generateBarcode } from "@/lib/barcode";
+import { safeGetItem, safeSetItem } from "@/lib/safe-storage";
 
 /** رقم موجب فقط — يمنع السالب والحروف قبل ما توصل للـ state. */
 export const posNum = (v: string) => v.replace(/[^\d.]/g, "");
@@ -91,9 +92,17 @@ export function ProductForm({
 }) {
   const { settings: shopSettings } = useShopSettings();
   const defaultPrefix = shopSettings.productBarcodePrefix || "";
-  const defaultTransport = previousCostDefaults?.transportCost ?? 0;
-  const defaultRent = previousCostDefaults?.rentCost ?? 0;
-  const defaultWaste = previousCostDefaults?.wastePct ?? 0;
+  const [lastSavedCosts] = useState(() => {
+    try {
+      const raw = safeGetItem("inventory:last-cost-defaults");
+      return raw ? JSON.parse(raw) as { transportCost?: number; rentCost?: number; wastePct?: number } : {};
+    } catch {
+      return {};
+    }
+  });
+  const defaultTransport = previousCostDefaults?.transportCost ?? lastSavedCosts.transportCost ?? 0;
+  const defaultRent = previousCostDefaults?.rentCost ?? lastSavedCosts.rentCost ?? 0;
+  const defaultWaste = previousCostDefaults?.wastePct ?? lastSavedCosts.wastePct ?? 0;
   const [name, setName] = useState("");
   const [size, setSize] = useState("");
   const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
@@ -210,6 +219,11 @@ export function ProductForm({
         imageUrl: imageUrl.trim() || null,
         variants: [],
       });
+      safeSetItem("inventory:last-cost-defaults", JSON.stringify({
+        transportCost: nTransportCost,
+        rentCost: nRentCost,
+        wastePct: nWastePct,
+      }));
       void recordAuditLog({
         action: "STOCK_CREATE",
         module: "inventory",
