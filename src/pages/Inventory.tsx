@@ -169,6 +169,9 @@ function InventoryPage() {
   const [profitFilter, setProfitFilter] = useState("all");
   const [noBarcodeOnly, setNoBarcodeOnly] = useState(false);
   const [noSupplierOnly, setNoSupplierOnly] = useState(false);
+  const [staleOnly, setStaleOnly] = useState(false);
+  const [showMetricCards, setShowMetricCards] = useState(true);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [sortKey, setSortKey] = useState<"qty" | "name" | "price" | "newest" | "low" | "code" | "profit">("qty");
@@ -266,14 +269,43 @@ function InventoryPage() {
 
   const inventoryStats = useMemo(() => {
     const active = data.stockItems.filter((it) => !it.archived);
+    const salesById = new Map<string, number>();
+    const salesByName = new Map<string, number>();
+    for (const item of data.invoiceItems) {
+      const quantity = Number(item.quantity ?? 0);
+      if (item.stockItemId) salesById.set(item.stockItemId, (salesById.get(item.stockItemId) ?? 0) + quantity);
+      salesByName.set(item.name, (salesByName.get(item.name) ?? 0) + quantity);
+    }
+    const sold = (it: StockItem) => salesById.get(it.id) ?? salesByName.get(it.name) ?? 0;
+    const ranked = [...active].sort((a, b) => sold(b) - sold(a));
+    const last = [...active].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    const staleSince = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    const recentlySold = new Set(data.invoiceItems.filter((item) => new Date(item.createdAt).getTime() >= staleSince).map((item) => item.stockItemId ?? item.name));
+    const stale = active.filter((it) => !recentlySold.has(it.id) && !recentlySold.has(it.name)).length;
     return {
       units: active.reduce((sum, it) => sum + branchQty(it.id, it.quantity), 0),
       summer: active.filter((it) => (it.season ?? "summer") === "summer").length,
       winter: active.filter((it) => it.season === "winter").length,
       noBarcode: active.filter((it) => !it.barcode?.trim()).length,
       noSupplier: active.filter((it) => !it.supplierId).length,
+      loss: active.filter((it) => it.salePrice < it.lastUnitCost).length,
+      stale,
+      bestSeller: ranked[0]?.name ?? "لا يوجد",
+      bestSellerQty: ranked[0] ? sold(ranked[0]) : 0,
+      highestValue: active.sort((a, b) => b.quantity * b.lastUnitCost - a.quantity * a.lastUnitCost)[0]?.name ?? "لا يوجد",
+      latest: last?.name ?? "لا يوجد",
     };
-  }, [data.stockItems, isAllBranches, activeBranchId]);
+  }, [data.stockItems, data.invoiceItems, isAllBranches, activeBranchId]);
+
+  const applyMetricFilter = (filterName: "loss" | "stale" | "noBarcode" | "noSupplier" | "summer" | "winter" | "out" | "low") => {
+    setPage(1);
+    if (filterName === "loss") setProfitFilter("loss");
+    if (filterName === "noBarcode") setNoBarcodeOnly(true);
+    if (filterName === "noSupplier") setNoSupplierOnly(true);
+    if (filterName === "summer" || filterName === "winter") setSeasonFilter(filterName);
+    if (filterName === "out" || filterName === "low") setAvailabilityFilter(filterName);
+    setShowMetricCards(true);
+  };
 
   const list = useMemo(() => {
     return data.stockItems
@@ -293,6 +325,7 @@ function InventoryPage() {
       .filter((it) => supplierFilter === "all" || it.supplierId === supplierFilter)
       .filter((it) => !noBarcodeOnly || !it.barcode?.trim())
       .filter((it) => !noSupplierOnly || !it.supplierId)
+      .filter((it) => !staleOnly || !data.invoiceItems.some((sale) => (sale.stockItemId === it.id || sale.name === it.name) && new Date(sale.createdAt).getTime() >= Date.now() - 90 * 24 * 60 * 60 * 1000))
       .filter((it) => {
         const profit = it.salePrice - it.lastUnitCost;
         if (profitFilter === "profit") return profit >= 0;
@@ -320,7 +353,7 @@ function InventoryPage() {
         if (sortKey === "profit") return (b.salePrice - b.lastUnitCost) - (a.salePrice - a.lastUnitCost);
         return branchQty(a.id, a.quantity) - branchQty(b.id, b.quantity);
       });
-  }, [data.stockItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, minPrice, maxPrice, sortKey, isAllBranches, activeBranchId]);
+  }, [data.stockItems, data.invoiceItems, debouncedQ, tab, showArchived, categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, staleOnly, minPrice, maxPrice, sortKey, isAllBranches, activeBranchId]);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -467,7 +500,7 @@ ${
         }
       />
 
-      <div className="mb-14 grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-10">
+      {showMetricCards && <div className="mb-14 grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-10">
         <MetricCard
           className="h-full"
           icon={Boxes}
@@ -478,8 +511,8 @@ ${
           sub="عدد الأصناف الفريدة"
         />
         <MetricCard className="h-full" icon={Boxes} label="إجمالي الوحدات" value={inventoryStats.units} tone="info" format={(n) => fmt(n)} sub="كل الكميات الموجودة" />
-        <MetricCard className="h-full" icon={Sun} label="منتجات صيفية" value={inventoryStats.summer} tone="warning" format={(n) => String(Math.round(n))} sub="حسب الموسم" />
-        <MetricCard className="h-full" icon={Snowflake} label="منتجات شتوية" value={inventoryStats.winter} tone="info" format={(n) => String(Math.round(n))} sub="حسب الموسم" />
+        <MetricCard className="h-full" icon={Sun} label="منتجات صيفية" value={inventoryStats.summer} tone="warning" format={(n) => String(Math.round(n))} sub="اضغط للفلترة" onClick={() => applyMetricFilter("summer")} />
+        <MetricCard className="h-full" icon={Snowflake} label="منتجات شتوية" value={inventoryStats.winter} tone="info" format={(n) => String(Math.round(n))} sub="اضغط للفلترة" onClick={() => applyMetricFilter("winter")} />
         <MetricCard
           className="h-full"
           icon={Wallet}
@@ -517,7 +550,8 @@ ${
           value={totals.low}
           tone={totals.low > 0 ? "warning" : "positive"}
           format={(n) => String(Math.round(n))}
-          sub={totals.low > 0 ? "أقل من الحد الأدنى • يحتاج متابعة" : "لا توجد أصناف منخفضة"}
+          sub={totals.low > 0 ? "اضغط لعرضها" : "لا توجد أصناف منخفضة"}
+          onClick={() => applyMetricFilter("low")}
         />
         <MetricCard
           className="h-full"
@@ -526,11 +560,17 @@ ${
           value={totals.out}
           tone={totals.out > 0 ? "danger" : "positive"}
           format={(n) => String(Math.round(n))}
-          sub={totals.out > 0 ? "يحتاج إعادة توريد" : "لا توجد أصناف نافدة"}
+          sub={totals.out > 0 ? "اضغط لعرضها" : "لا توجد أصناف نافدة"}
+          onClick={() => applyMetricFilter("out")}
         />
-        <MetricCard className="h-full" icon={ScanLine} label="بدون باركود" value={inventoryStats.noBarcode} tone={inventoryStats.noBarcode > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="تحتاج تعريفًا" />
-        <MetricCard className="h-full" icon={Store} label="بدون مورد" value={inventoryStats.noSupplier} tone={inventoryStats.noSupplier > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="لم يتم تحديد المورد" />
-      </div>
+        <MetricCard className="h-full" icon={ScanLine} label="بدون باركود" value={inventoryStats.noBarcode} tone={inventoryStats.noBarcode > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => applyMetricFilter("noBarcode")} />
+        <MetricCard className="h-full" icon={Store} label="بدون مورد" value={inventoryStats.noSupplier} tone={inventoryStats.noSupplier > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="لم يتم تحديد المورد" onClick={() => applyMetricFilter("noSupplier")} />
+        <MetricCard className="h-full" icon={TrendingDown} label="منتجات خاسرة" value={inventoryStats.loss} tone={inventoryStats.loss > 0 ? "danger" : "positive"} format={(n) => String(Math.round(n))} sub="سعر البيع أقل من التكلفة" onClick={() => applyMetricFilter("loss")} />
+        <MetricCard className="h-full" icon={History} label="راكدة +90 يوم" value={inventoryStats.stale} tone={inventoryStats.stale > 0 ? "warning" : "positive"} format={(n) => String(Math.round(n))} sub="اضغط لعرضها" onClick={() => { setStaleOnly(true); setPage(1); }} />
+        <MetricCard className="h-full" icon={TrendingUp} label="الأكثر مبيعًا" value={inventoryStats.bestSellerQty} tone="positive" format={(n) => fmt(n)} sub={inventoryStats.bestSeller} />
+        <MetricCard className="h-full" icon={Wallet} label="أعلى قيمة" value={Math.max(0, totals.value)} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} sub={inventoryStats.highestValue} />
+        <MetricCard className="h-full" icon={Plus} label="آخر إضافة" value={0} tone="neutral" format={() => "—"} sub={inventoryStats.latest} />
+      </div>}
 
       <div className="sticky-search-bar">
         <div className="mb-3">
@@ -584,6 +624,9 @@ ${
         />
 
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => setShowMetricCards((value) => !value)}>{showMetricCards ? "إخفاء البطاقات" : "إظهار البطاقات"}</Button>
+          <Button size="sm" variant={advancedFiltersOpen ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => setAdvancedFiltersOpen((value) => !value)}>الفلاتر المتقدمة</Button>
+          <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => { localStorage.setItem("inventory-favorite-view", JSON.stringify({ categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, minPrice, maxPrice, sortKey })); toast.success("تم حفظ العرض المفضل"); }}>حفظ العرض</Button>
           <Select value={sortKey} onValueChange={(v) => { setSortKey(v as any); setPage(1); }}>
             <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[150px]">
               <SelectValue placeholder="فرز" />
@@ -598,6 +641,7 @@ ${
               <SelectItem value="low">الأكثر نقصًا</SelectItem>
             </SelectContent>
           </Select>
+          {advancedFiltersOpen && <>
           <Select value={availabilityFilter} onValueChange={(v) => { setAvailabilityFilter(v); setPage(1); }}>
             <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[130px]"><SelectValue placeholder="حالة المخزون" /></SelectTrigger>
             <SelectContent>
@@ -628,6 +672,7 @@ ${
           </div>
           <Button size="sm" variant={noBarcodeOnly ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => { setNoBarcodeOnly((v) => !v); setPage(1); }}>بدون باركود</Button>
           <Button size="sm" variant={noSupplierOnly ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => { setNoSupplierOnly((v) => !v); setPage(1); }}>بدون مورد</Button>
+          </>}
           <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
             <SelectTrigger className="h-9 w-full rounded-xl text-xs sm:w-[140px]">
               <SelectValue placeholder="تصنيف" />

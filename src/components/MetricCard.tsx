@@ -55,6 +55,7 @@ export function MetricCard({
   mini = false,
   format,
   className,
+  onClick,
 }: {
   label: string;
   value: number;
@@ -69,12 +70,14 @@ export function MetricCard({
   mini?: boolean;
   format: (n: number) => string;
   className?: string;
+  onClick?: () => void;
 }) {
   const compact = mini && !hero;
   return (
     <BezelCard
       variant="flat"
-      className={cn("transition-[transform,box-shadow] duration-500 hover:-translate-y-0.5", className)}
+      className={cn("transition-[transform,box-shadow] duration-500 hover:-translate-y-0.5", onClick && "cursor-pointer", className)}
+      onClick={onClick}
       innerClassName={cn(
         "relative flex flex-col overflow-hidden",
         hero ? "gap-4 p-5 sm:p-6" : compact ? "gap-2.5 p-4" : "gap-4 p-5",
