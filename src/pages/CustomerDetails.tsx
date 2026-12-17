@@ -73,8 +73,14 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   if (!customer && !remoteDetails) return <AppShell><PageTransition><div className="mx-auto max-w-3xl p-8 text-center"><h1 className="text-xl font-black">العميل غير موجود</h1><Button className="mt-5" onClick={() => navigate("/customers")}>العودة إلى العملاء</Button></div></PageTransition></AppShell>;
 
   const c: Customer = remoteDetails?.customer ?? customer!;
-  const invoices = (remoteDetails?.invoices ?? data.invoices.filter((invoice) => invoice.customerId === c.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const customerPayments = remoteDetails?.payments ?? data.payments.filter((payment) => invoices.some((invoice) => invoice.id === payment.invoiceId));
+  // شاشة الفواتير تستبعد المحذوف والمؤرشف والملغى؛ يجب أن يطبق حساب العميل
+  // نفس القاعدة حتى لا تعود الفاتورة المحذوفة للظهور من خلال RPC الحساب.
+  const invoices = (remoteDetails?.invoices ?? data.invoices.filter((invoice) => invoice.customerId === c.id))
+    .filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const invoiceIds = new Set(invoices.map((invoice) => invoice.id));
+  const customerPayments = (remoteDetails?.payments ?? data.payments)
+    .filter((payment) => invoiceIds.has(payment.invoiceId));
   const metrics = customerMetrics(invoices, c);
   const payments = customerPayments.filter((payment) => !payment.voided).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   const matchesDate = (value: string) => {
