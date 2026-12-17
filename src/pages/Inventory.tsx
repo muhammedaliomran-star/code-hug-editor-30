@@ -657,6 +657,14 @@ ${
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => setShowMetricCards((value) => !value)}>{showMetricCards ? "إخفاء البطاقات" : "إظهار البطاقات"}</Button>
           <Button size="sm" variant={advancedFiltersOpen ? "default" : "outline"} className="h-9 rounded-xl text-xs" onClick={() => setAdvancedFiltersOpen((value) => !value)}>الفلاتر المتقدمة</Button>
+          <Button
+            size="sm"
+            variant={sortKey === "newest" ? "default" : "outline"}
+            className="h-9 rounded-xl text-xs"
+            onClick={() => { clearInventoryFilters(); setSortKey("newest"); }}
+          >
+            آخر المنتجات المضافة
+          </Button>
           <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={() => { localStorage.setItem("inventory-favorite-view", JSON.stringify({ categoryFilter, seasonFilter, availabilityFilter, supplierFilter, profitFilter, noBarcodeOnly, noSupplierOnly, minPrice, maxPrice, sortKey })); toast.success("تم حفظ العرض المفضل"); }}>حفظ العرض</Button>
           {(staleOnly || noBarcodeOnly || noSupplierOnly || availabilityFilter !== "all" || profitFilter !== "all" || categoryFilter !== "all" || seasonFilter !== "all" || supplierFilter !== "all" || minPrice || maxPrice || searchInput) && <Button size="sm" variant="ghost" className="h-9 rounded-xl text-xs text-danger" onClick={clearInventoryFilters}>مسح كل الفلاتر</Button>}
           {staleOnly && <span className="rounded-xl bg-warning/10 px-3 py-2 text-xs font-bold text-warning">فلتر المنتجات الراكدة مفعّل</span>}
