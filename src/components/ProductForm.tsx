@@ -26,6 +26,23 @@ export const posNum = (v: string) => v.replace(/[^\d.]/g, "");
 export const NUM_CLS =
   "text-numeric text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
+const PRODUCT_FORM_DRAFT_KEY = "inventory:add-product-draft";
+type ProductFormDraft = {
+  name?: string; size?: string; itemType?: string; category?: string; season?: string;
+  qty?: string; cost?: string; transportCost?: string; rentCost?: string; wastePct?: string;
+  price?: string; barcode?: string; mode?: "auto" | "manual"; prefix?: string; minStock?: string;
+  imageUrl?: string; supplierId?: string;
+};
+
+function readProductFormDraft(): ProductFormDraft {
+  try {
+    const raw = safeGetItem(PRODUCT_FORM_DRAFT_KEY);
+    return raw ? JSON.parse(raw) as ProductFormDraft : {};
+  } catch {
+    return {};
+  }
+}
+
 /** eyebrow tag صغير لفصل مجموعات الفورم. */
 export function GroupLabel({ icon: Icon, children }: { icon: typeof Tag; children: React.ReactNode }) {
   return (
@@ -109,32 +126,33 @@ export function ProductForm({
   const defaultTransport = costDefaults?.transportCost ?? 0;
   const defaultRent = costDefaults?.rentCost ?? 0;
   const defaultWaste = costDefaults?.wastePct ?? 0;
-  const [name, setName] = useState("");
-  const [size, setSize] = useState("");
-  const [itemType, setItemType] = useState<string>(PRODUCT_TYPES[0]);
-  const [category, setCategory] = useState("رجالي عادي");
-  const [season, setSeason] = useState<string>("summer");
-  const [qty, setQty] = useState("1");
-  const [cost, setCost] = useState("");
-  const [transportCost, setTransportCost] = useState(String(defaultTransport || ""));
-  const [rentCost, setRentCost] = useState(String(defaultRent || ""));
-  const [wastePct, setWastePct] = useState(String(defaultWaste || ""));
-  const [price, setPrice] = useState("");
-  const [barcode, setBarcode] = useState("");
-  const [mode, setMode] = useState<"auto" | "manual">("auto");
-  const [prefix, setPrefix] = useState(defaultPrefix);
-  const [minStock, setMinStock] = useState("");
+  const [draft] = useState<ProductFormDraft>(() => readProductFormDraft());
+  const [name, setName] = useState(draft.name ?? "");
+  const [size, setSize] = useState(draft.size ?? "");
+  const [itemType, setItemType] = useState<string>(draft.itemType ?? "ملابس");
+  const [category, setCategory] = useState(draft.category ?? "رجالي عادي");
+  const [season, setSeason] = useState<string>(draft.season ?? "winter");
+  const [qty, setQty] = useState(draft.qty ?? "1");
+  const [cost, setCost] = useState(draft.cost ?? "");
+  const [transportCost, setTransportCost] = useState(draft.transportCost ?? String(defaultTransport || ""));
+  const [rentCost, setRentCost] = useState(draft.rentCost ?? String(defaultRent || ""));
+  const [wastePct, setWastePct] = useState(draft.wastePct ?? String(defaultWaste || ""));
+  const [price, setPrice] = useState(draft.price ?? "");
+  const [barcode, setBarcode] = useState(draft.barcode ?? "");
+  const [mode, setMode] = useState<"auto" | "manual">(draft.mode ?? "auto");
+  const [prefix, setPrefix] = useState(draft.prefix ?? defaultPrefix);
+  const [minStock, setMinStock] = useState(draft.minStock ?? "");
   const [scanOpen, setScanOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmZeroPrice, setConfirmZeroPrice] = useState(false);
   const [nameTouched, setNameTouched] = useState(false);
   const [openSections, setOpenSections] = useState({ identity: true, pricing: true, stock: true });
-  const [imageUrl, setImageUrl] = useState("");
-  const [supplierId, setSupplierId] = useState("");
+  const [imageUrl, setImageUrl] = useState(draft.imageUrl ?? "");
+  const [supplierId, setSupplierId] = useState(draft.supplierId ?? "");
 
   const reset = () => {
-    setName(""); setSize(""); setItemType(PRODUCT_TYPES[0]);
-    setCategory("رجالي عادي"); setSeason("summer");
+    setName(""); setSize(""); setItemType("ملابس");
+    setCategory("رجالي عادي"); setSeason("winter");
     setImageUrl(""); setSupplierId("");
     setQty("1"); setCost(""); setTransportCost(String(defaultTransport || "")); setRentCost(String(defaultRent || "")); setWastePct(String(defaultWaste || "")); setPrice("");
     setPrefix(defaultPrefix); setMinStock(""); setConfirmZeroPrice(false);
@@ -144,11 +162,15 @@ export function ProductForm({
   };
 
   useEffect(() => {
-    reset();
     if (prefillBarcode) { setMode("manual"); setBarcode(prefillBarcode); }
-    else setMode("auto");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefillBarcode, defaultPrefix, defaultTransport, defaultRent, defaultWaste]);
+  }, [prefillBarcode]);
+
+  useEffect(() => {
+    safeSetItem(PRODUCT_FORM_DRAFT_KEY, JSON.stringify({
+      name, size, itemType, category, season, qty, cost, transportCost, rentCost,
+      wastePct, price, barcode, mode, prefix, minStock, imageUrl, supplierId,
+    } satisfies ProductFormDraft));
+  }, [name, size, itemType, category, season, qty, cost, transportCost, rentCost, wastePct, price, barcode, mode, prefix, minStock, imageUrl, supplierId]);
 
   const nQty = Math.max(0, Number(qty) || 0);
   const nCost = Math.max(0, Number(cost) || 0);
