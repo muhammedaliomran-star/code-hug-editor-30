@@ -50,6 +50,8 @@ interface CashboxContextValue {
   setTypeFilter: (v: "all" | "in" | "out" | "transfer") => void;
   sourceFilter: CashboxSourceFilter;
   setSourceFilter: (v: CashboxSourceFilter) => void;
+  operatorFilter: string;
+  setOperatorFilter: (v: string) => void;
   searchQuery: string;
   setSearchQuery: (v: string) => void;
   trendMode: "daily" | "weekly" | "monthly";
@@ -155,6 +157,7 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
   const [dateRangeFilter, setDateRangeFilter] = useState<"all" | "today" | "week" | "month">("month");
   const [typeFilter, setTypeFilter] = useState<"all" | "in" | "out" | "transfer">("all");
   const [sourceFilter, setSourceFilter] = useState<CashboxSourceFilter>("all");
+  const [operatorFilter, setOperatorFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const [isManualTxOpen, setIsManualTxOpen] = useState(false);
@@ -257,6 +260,7 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
         if (sourceFilter === "transfer" && !tx.source.startsWith("transfer")) return false;
         if (sourceFilter !== "transfer" && tx.source !== sourceFilter) return false;
       }
+      if (operatorFilter !== "all" && (tx.performedBy || "النظام") !== operatorFilter) return false;
 
       const txDate = new Date(tx.date);
       if (dateRangeFilter === "today") {
@@ -280,7 +284,7 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
 
       return true;
     });
-  }, [rawLedger, typeFilter, sourceFilter, dateRangeFilter, searchQuery]);
+  }, [rawLedger, typeFilter, sourceFilter, operatorFilter, dateRangeFilter, searchQuery]);
 
   const periodStats = useMemo(() => {
     let inflow = 0;
@@ -625,6 +629,8 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
     setTypeFilter,
     sourceFilter,
     setSourceFilter,
+    operatorFilter,
+    setOperatorFilter,
     searchQuery,
     setSearchQuery,
     trendMode,

@@ -32,10 +32,14 @@ export function LedgerTab() {
     setTypeFilter,
     sourceFilter,
     setSourceFilter,
+    operatorFilter,
+    setOperatorFilter,
     openEditManualTx,
     handlePrintStatement,
     refreshAll,
   } = useCashbox();
+
+  const operators = Array.from(new Set(filteredLedger.map((tx) => tx.performedBy || "النظام")));
 
   const sourceMeta = (source: string) => {
     if (source === "invoice_downpayment") return { label: "فاتورة نقدية", className: "border-sky-500/20 text-sky-600 bg-sky-500/10" };
@@ -112,6 +116,18 @@ export function LedgerTab() {
               <SelectItem value="expense" className="text-xs">المصروفات</SelectItem>
               <SelectItem value="manual" className="text-xs">الحركات اليدوية</SelectItem>
               <SelectItem value="transfer" className="text-xs">التحويلات الداخلية</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={operatorFilter} onValueChange={setOperatorFilter}>
+            <SelectTrigger className="h-9 w-32 rounded-xl text-xs font-semibold">
+              <SelectValue placeholder="منفذ العملية" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" className="text-xs">كل المستخدمين</SelectItem>
+              {operators.map((operator) => (
+                <SelectItem key={operator} value={operator} className="text-xs">{operator}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
 

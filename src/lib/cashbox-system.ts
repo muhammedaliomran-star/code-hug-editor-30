@@ -377,6 +377,7 @@ export interface CashTransactionUnified {
   source: "invoice_downpayment" | "payment_installment" | "payment_voucher" | "expense" | "manual" | "transfer_in" | "transfer_out" | "transfer_fee";
   accountId?: string;
   referenceId?: string;
+  performedBy?: string;
   runningBalance?: number;
 }
 
@@ -518,6 +519,7 @@ export function getUnifiedCashLedger(
         source: "invoice_downpayment",
         accountId: "acc-cash-main",
         referenceId: inv.id,
+        performedBy: "النظام",
       });
     }
   });
@@ -534,6 +536,7 @@ export function getUnifiedCashLedger(
       source: "payment_installment",
       accountId: pay.accountId || "acc-cash-main",
       referenceId: pay.invoiceId,
+      performedBy: "النظام",
     });
   });
 
@@ -550,6 +553,7 @@ export function getUnifiedCashLedger(
       source: "payment_voucher",
       accountId: voucher.accountId || "acc-cash-main",
       referenceId: voucher.id,
+      performedBy: "النظام",
     });
   });
 
@@ -567,6 +571,7 @@ export function getUnifiedCashLedger(
       source: "expense",
       accountId: expAccId,
       referenceId: exp.id,
+      performedBy: "النظام",
     });
   });
 
@@ -582,6 +587,7 @@ export function getUnifiedCashLedger(
       source: "manual",
       accountId: tx.accountId || "acc-cash-main",
       referenceId: tx.id,
+      performedBy: tx.performedBy,
     });
   });
 
@@ -598,6 +604,7 @@ export function getUnifiedCashLedger(
       source: "transfer_out",
       accountId: trf.fromAccountId,
       referenceId: trf.id,
+      performedBy: trf.performedBy,
     });
 
     if (trf.fee > 0) {
@@ -611,6 +618,7 @@ export function getUnifiedCashLedger(
         source: "transfer_fee",
         accountId: trf.fromAccountId,
         referenceId: trf.id,
+        performedBy: trf.performedBy,
       });
     }
 
@@ -625,6 +633,7 @@ export function getUnifiedCashLedger(
       source: "transfer_in",
       accountId: trf.toAccountId,
       referenceId: trf.id,
+      performedBy: trf.performedBy,
     });
   });
 
