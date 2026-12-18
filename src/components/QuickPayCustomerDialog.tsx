@@ -150,19 +150,13 @@ export function QuickPayCustomerDialog({
         if (target) {
           const invRem = Math.max(0, target.total - target.paid);
           const payAmt = Math.min(remainingToAllocate, invRem);
-          const paymentId = await db.recordPayment(target.id, payAmt, {
-            paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
-            paidAt,
-          });
-          await db.addPaymentVoucher({
+          await db.recordInvoicePaymentWithVoucher({
+            invoiceId: target.id,
             customerId: customer.id,
-            supplierId: null,
             amount: payAmt,
-            type: "receipt",
+            paidAt,
             paymentMethod: voucherPaymentMethod,
             description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
-            voucherDate: paymentDate,
-            paymentId,
           });
           recordedAmount += payAmt;
         } else if (selectedInvoiceId.startsWith("legacy:")) {
@@ -187,19 +181,13 @@ export function QuickPayCustomerDialog({
           const invRem = Math.max(0, inv.total - inv.paid);
           if (invRem > 0) {
             const payAmt = Math.min(remainingToAllocate, invRem);
-            const paymentId = await db.recordPayment(inv.id, payAmt, {
-              paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
-              paidAt,
-            });
-            await db.addPaymentVoucher({
+            await db.recordInvoicePaymentWithVoucher({
+              invoiceId: inv.id,
               customerId: customer.id,
-              supplierId: null,
               amount: payAmt,
-              type: "receipt",
+              paidAt,
               paymentMethod: voucherPaymentMethod,
               description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
-              voucherDate: paymentDate,
-              paymentId,
             });
             remainingToAllocate -= payAmt;
             recordedAmount += payAmt;
