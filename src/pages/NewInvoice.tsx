@@ -376,7 +376,8 @@ function NewInvoicePage() {
     const gross = lineMetrics(product).gross;
     const safeAmount = Math.min(gross, Math.max(0, Number(amount) || 0));
     const pct = gross > 0 ? (safeAmount / gross) * 100 : 0;
-    updateProduct(product.id, { discount: safeAmount > 0 ? pct.toFixed(4) : "" });
+      // نحتفظ بدقة كافية حتى يطابق مجموع الأصناف تحقق قاعدة البيانات بالسنت.
+      updateProduct(product.id, { discount: safeAmount > 0 ? pct.toFixed(6) : "" });
   };
 
   // مزامنة الخصم القديم عند فتح مسودة/فاتورة بها صنف واحد.
@@ -1414,10 +1415,10 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                                 }
                                 const amount = Math.min(metrics.gross, Math.max(0, Number(raw) || 0));
                                 const pct = metrics.gross > 0 ? (amount / metrics.gross) * 100 : 0;
-                                updateProduct(p.id, { discount: pct ? pct.toFixed(4) : "" });
+                                updateProduct(p.id, { discount: pct ? pct.toFixed(6) : "" });
                                 if (products.length === 1) {
                                   setDiscountAmt(amount > 0 ? String(Math.round(amount * 100) / 100) : "");
-                                  setDiscountPct(pct > 0 ? pct.toFixed(4) : "");
+                                  setDiscountPct(pct > 0 ? pct.toFixed(6) : "");
                                 }
                               }}
                               className="h-9 text-center font-bold tabular-nums text-warning"
