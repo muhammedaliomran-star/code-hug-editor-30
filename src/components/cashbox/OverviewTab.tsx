@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
+import { useMemo } from "react";
 
 export function OverviewTab() {
   const confirm = useConfirm();
@@ -23,6 +24,7 @@ export function OverviewTab() {
     accounts,
     accountBalances,
     periodStats,
+    rawLedger,
     selectedAccountId,
     setSelectedAccountId,
     setActiveTab,
@@ -31,6 +33,17 @@ export function OverviewTab() {
     setTransferFrom,
     refreshAll,
   } = useCashbox();
+
+  const todayStats = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return rawLedger.reduce((summary, tx) => {
+      if (!String(tx.date).startsWith(today) || tx.source.startsWith("transfer")) return summary;
+      if (tx.type === "in") summary.in += tx.amount;
+      else summary.out += tx.amount;
+      summary.count += 1;
+      return summary;
+    }, { in: 0, out: 0, count: 0 });
+  }, [rawLedger]);
 
   return (
     <div className="space-y-6">
@@ -213,6 +226,27 @@ export function OverviewTab() {
               {periodStats.net >= 0 ? "+" : ""}{fmt(periodStats.net)} {cur}
             </span>
           </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-success/15 bg-success/5 p-4">
+          <span className="text-[10px] text-muted-foreground block">دخل اليوم</span>
+          <strong className="text-lg text-success tabular-nums">+{fmt(todayStats.in)} {cur}</strong>
+        </div>
+        <div className="rounded-2xl border border-danger/15 bg-danger/5 p-4">
+          <span className="text-[10px] text-muted-foreground block">خرج اليوم</span>
+          <strong className="text-lg text-danger tabular-nums">-{fmt(todayStats.out)} {cur}</strong>
+        </div>
+        <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4">
+          <span className="text-[10px] text-muted-foreground block">صافي اليوم</span>
+          <strong className={cn("text-lg tabular-nums", todayStats.in - todayStats.out >= 0 ? "text-success" : "text-danger")}>
+            {todayStats.in - todayStats.out >= 0 ? "+" : ""}{fmt(todayStats.in - todayStats.out)} {cur}
+          </strong>
+        </div>
+        <div className="rounded-2xl border border-foreground/10 bg-card/80 p-4">
+          <span className="text-[10px] text-muted-foreground block">عدد عمليات اليوم</span>
+          <strong className="text-lg tabular-nums">{todayStats.count}</strong>
         </div>
       </div>
     </div>

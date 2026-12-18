@@ -27,6 +27,8 @@ import {
   CashTransactionUnified,
 } from "@/lib/cashbox-system";
 
+type CashboxSourceFilter = "all" | "invoice_downpayment" | "payment_installment" | "payment_voucher" | "expense" | "manual" | "transfer";
+
 interface CashboxContextValue {
   invoices: any[];
   expenses: any[];
@@ -46,6 +48,8 @@ interface CashboxContextValue {
   setDateRangeFilter: (v: "all" | "today" | "week" | "month") => void;
   typeFilter: "all" | "in" | "out" | "transfer";
   setTypeFilter: (v: "all" | "in" | "out" | "transfer") => void;
+  sourceFilter: CashboxSourceFilter;
+  setSourceFilter: (v: CashboxSourceFilter) => void;
   searchQuery: string;
   setSearchQuery: (v: string) => void;
   trendMode: "daily" | "weekly" | "monthly";
@@ -150,6 +154,7 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
   const [selectedAccountId, setSelectedAccountId] = useState<string>("all");
   const [dateRangeFilter, setDateRangeFilter] = useState<"all" | "today" | "week" | "month">("month");
   const [typeFilter, setTypeFilter] = useState<"all" | "in" | "out" | "transfer">("all");
+  const [sourceFilter, setSourceFilter] = useState<CashboxSourceFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const [isManualTxOpen, setIsManualTxOpen] = useState(false);
@@ -248,6 +253,10 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
       if (typeFilter === "in" && tx.type !== "in") return false;
       if (typeFilter === "out" && tx.type !== "out") return false;
       if (typeFilter === "transfer" && !tx.source.startsWith("transfer")) return false;
+      if (sourceFilter !== "all") {
+        if (sourceFilter === "transfer" && !tx.source.startsWith("transfer")) return false;
+        if (sourceFilter !== "transfer" && tx.source !== sourceFilter) return false;
+      }
 
       const txDate = new Date(tx.date);
       if (dateRangeFilter === "today") {
@@ -271,12 +280,14 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
 
       return true;
     });
-  }, [rawLedger, typeFilter, dateRangeFilter, searchQuery]);
+  }, [rawLedger, typeFilter, sourceFilter, dateRangeFilter, searchQuery]);
 
   const periodStats = useMemo(() => {
     let inflow = 0;
     let outflow = 0;
     filteredLedger.forEach((tx) => {
+      // التحويل الداخلي يغيّر الحسابات فقط ولا يُعد إيرادًا أو مصروفًا للمشروع.
+      if (tx.source.startsWith("transfer")) return;
       if (tx.type === "in") inflow += tx.amount;
       else outflow += tx.amount;
     });
@@ -311,21 +322,26 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
   const inflowChartData = useMemo(() => {
     let downPayments = 0;
     let installments = 0;
+    let voucherInflows = 0;
     let manualInflows = 0;
     let transferInflows = 0;
 
     invoices.forEach((i) => (downPayments += i.downPayment || 0));
     payments.forEach((p) => (installments += p.amount || 0));
+    paymentVouchers
+      .filter((v) => v.type === "receipt" && !v.paymentId && (v.status ?? "active") === "active")
+      .forEach((v) => (voucherInflows += v.amount || 0));
     manualTxs.filter((t) => t.type === "in").forEach((t) => (manualInflows += t.amount || 0));
     transfers.forEach((t) => (transferInflows += t.amount || 0));
 
     return [
       { name: "مقدمات ومبيعات كاش", value: downPayments, color: "#10b981" },
       { name: "تحصيلات أقساط", value: installments, color: "#06b6d4" },
+      { name: "سندات قبض مستقلة", value: voucherInflows, color: "#22c55e" },
       { name: "إيداعات يدوية واستثمارات", value: manualInflows, color: "#8b5cf6" },
       { name: "تحويلات واردة", value: transferInflows, color: "#f59e0b" },
     ].filter((i) => i.value > 0);
-  }, [invoices, payments, manualTxs, transfers]);
+  }, [invoices, payments, paymentVouchers, manualTxs, transfers]);
 
   const cashFlowTrendData = useMemo(() => {
     const buckets: Record<string, { dateLabel: string; in: number; out: number }> = {};
@@ -607,6 +623,8 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
     setDateRangeFilter,
     typeFilter,
     setTypeFilter,
+    sourceFilter,
+    setSourceFilter,
     searchQuery,
     setSearchQuery,
     trendMode,

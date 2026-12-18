@@ -31,8 +31,6 @@ import {
   Plus,
   PiggyBank,
   Banknote,
-  Smartphone,
-  CreditCard,
   Layers,
   FileSpreadsheet,
   TrendingUp,
@@ -45,6 +43,7 @@ function CashboxPageContent() {
     cur,
     accounts,
     accountBalances,
+    periodStats,
     totalLiquidity,
     activeTab,
     setActiveTab,
@@ -103,7 +102,18 @@ function CashboxPageContent() {
                   }}
                   icon={<Plus className="h-4 w-4" />}
                 >
-                  تسجيل إيداع / سحب
+                  تسجيل إيداع
+                </ActionButton>
+
+                <ActionButton
+                  tone="surface"
+                  onClick={() => {
+                    setManualTxType("out");
+                    setIsManualTxOpen(true);
+                  }}
+                  icon={<Banknote className="h-4 w-4" />}
+                >
+                  تسجيل سحب
                 </ActionButton>
 
                 <ActionButton
@@ -117,46 +127,33 @@ function CashboxPageContent() {
           />
 
           {/* High-Level Liquidity Summary Cards */}
-          <Reveal className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-4">
+          <Reveal className="grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-3">
             <MetricCard
               className="h-full"
               icon={PiggyBank}
-              label="إجمالي السيولة الكلية (جميع الخزن)"
+              label="إجمالي السيولة"
               value={totalLiquidity}
               format={(n) => `${fmt(n)} ${cur}`}
               masked={privacy}
-              sub={`موزعة على ${accounts.length} حسابات وخزائن`}
+              sub={`إجمالي أرصدة ${accounts.length} حسابات وخزائن`}
             />
             <MetricCard
               className="h-full"
               icon={Banknote}
-              label="الدرج النقدي الرئيسي (الكاش)"
+              label="الدرج الرئيسي (الكاش)"
               value={accountBalances["acc-cash-main"]?.currentBalance || 0}
               format={(n) => `${fmt(n)} ${cur}`}
               masked={privacy}
-              sub="السيولة الحاضرة المتاحة فوراً"
+              sub="النقد المتاح فعليًا الآن"
             />
             <MetricCard
               className="h-full"
-              icon={Smartphone}
-              label="المحافظ الإلكترونية وإنستاباي"
-              value={accounts
-                .filter((a) => a.type === "ewallet")
-                .reduce((s, a) => s + (accountBalances[a.id]?.currentBalance || 0), 0)}
+              icon={TrendingUp}
+              label="صافي حركة الفترة"
+              value={periodStats.net}
               format={(n) => `${fmt(n)} ${cur}`}
               masked={privacy}
-              sub="فودافون كاش، أورانج، InstaPay"
-            />
-            <MetricCard
-              className="h-full"
-              icon={CreditCard}
-              label="الحسابات البنكية وماكينات الدفع"
-              value={accounts
-                .filter((a) => a.type === "bank" || a.type === "pos")
-                .reduce((s, a) => s + (accountBalances[a.id]?.currentBalance || 0), 0)}
-              format={(n) => `${fmt(n)} ${cur}`}
-              masked={privacy}
-              sub="أرصدة البنوك وماكينات POS"
+              sub="الداخل ناقص الخارج خلال الفترة المحددة"
             />
           </Reveal>
 

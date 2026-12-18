@@ -14,6 +14,7 @@ import {
   Trash2,
   Pencil,
   Calendar,
+  Info,
 } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 
@@ -29,10 +30,27 @@ export function LedgerTab() {
     setDateRangeFilter,
     typeFilter,
     setTypeFilter,
+    sourceFilter,
+    setSourceFilter,
     openEditManualTx,
     handlePrintStatement,
     refreshAll,
   } = useCashbox();
+
+  const sourceMeta = (source: string) => {
+    if (source === "invoice_downpayment") return { label: "فاتورة نقدية", className: "border-sky-500/20 text-sky-600 bg-sky-500/10" };
+    if (source === "payment_installment") return { label: "تحصيل قسط", className: "border-cyan-500/20 text-cyan-600 bg-cyan-500/10" };
+    if (source === "payment_voucher") return { label: "سند قبض", className: "border-emerald-500/20 text-emerald-600 bg-emerald-500/10" };
+    if (source === "expense") return { label: "مصروف", className: "border-rose-500/20 text-rose-600 bg-rose-500/10" };
+    if (source === "manual") return { label: "حركة يدوية", className: "border-violet-500/20 text-violet-600 bg-violet-500/10" };
+    return { label: "تحويل داخلي", className: "border-amber-500/20 text-amber-600 bg-amber-500/10" };
+  };
+
+  const showDetails = (tx: (typeof filteredLedger)[number]) => {
+    toast.info(`${tx.category} — ${tx.title}`, {
+      description: `المبلغ: ${fmt(tx.amount)} ${cur}${tx.referenceId ? ` • المرجع: ${tx.referenceId.slice(0, 8)}` : ""}`,
+    });
+  };
 
   const handleDeleteManual = async (id: string) => {
     if (!(await confirm({ description: "هل أنت متأكد من حذف هذه الحركة اليدوية؟", tone: "danger", confirmLabel: "حذف" }))) return;
@@ -82,6 +100,21 @@ export function LedgerTab() {
             </SelectContent>
           </Select>
 
+          <Select value={sourceFilter} onValueChange={(v: any) => setSourceFilter(v)}>
+            <SelectTrigger className="h-9 w-36 rounded-xl text-xs font-semibold">
+              <SelectValue placeholder="مصدر الحركة" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" className="text-xs">كل المصادر</SelectItem>
+              <SelectItem value="invoice_downpayment" className="text-xs">فواتير نقدية</SelectItem>
+              <SelectItem value="payment_installment" className="text-xs">تحصيلات الأقساط</SelectItem>
+              <SelectItem value="payment_voucher" className="text-xs">سندات القبض</SelectItem>
+              <SelectItem value="expense" className="text-xs">المصروفات</SelectItem>
+              <SelectItem value="manual" className="text-xs">الحركات اليدوية</SelectItem>
+              <SelectItem value="transfer" className="text-xs">التحويلات الداخلية</SelectItem>
+            </SelectContent>
+          </Select>
+
           <Button
             variant="outline"
             size="sm"
@@ -119,23 +152,26 @@ export function LedgerTab() {
               </div>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      "text-[10px] font-semibold",
-                      isPositive
-                        ? "border-success/20 text-success bg-success/10"
-                        : "border-danger/20 text-danger bg-danger/10"
-                    )}
-                  >
-                    {tx.category}
+                  <Badge variant="outline" className={cn("text-[10px] font-semibold", sourceMeta(tx.source).className)}>
+                    {sourceMeta(tx.source).label}
                   </Badge>
+                  <span className="text-[10px] text-muted-foreground">{tx.category}</span>
                   <span className="font-mono text-[11px] text-muted-foreground">
                     الرصيد: {fmt(tx.runningBalance || 0)} {cur}
                   </span>
                 </div>
-                {tx.source === "manual" && (
-                  <div className="flex shrink-0 gap-1">
+                <div className="flex shrink-0 gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted"
+                    onClick={() => showDetails(tx)}
+                    title="تفاصيل الحركة"
+                  >
+                    <Info className="h-4 w-4" />
+                  </Button>
+                  {tx.source === "manual" && (
+                    <>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -154,8 +190,9 @@ export function LedgerTab() {
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
-                  </div>
-                )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -190,28 +227,16 @@ export function LedgerTab() {
                 return (
                   <tr key={tx.id} className="hover:bg-muted/20 transition-colors">
                     <td className="p-3.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                      {new Date(tx.date).toLocaleDateString("ar-EG")}
+                      {new Date(tx.date).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })}
                     </td>
                     <td className="p-3.5">
                       <div className="font-bold text-foreground">{tx.title}</div>
-                      {tx.referenceId && (
-                        <span className="text-[10px] text-muted-foreground font-mono">
-                          #{tx.referenceId.slice(0, 8)}
-                        </span>
-                      )}
                     </td>
                     <td className="p-3.5">
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          "text-[10px] font-semibold",
-                          isPositive
-                            ? "border-success/20 text-success bg-success/10"
-                            : "border-danger/20 text-danger bg-danger/10"
-                        )}
-                      >
-                        {tx.category}
+                      <Badge variant="outline" className={cn("text-[10px] font-semibold", sourceMeta(tx.source).className)}>
+                        {sourceMeta(tx.source).label}
                       </Badge>
+                      <div className="text-[10px] text-muted-foreground mt-1">{tx.category}</div>
                     </td>
                     <td className="p-3.5">
                       <span className="font-semibold text-[11px] flex items-center gap-1.5">
@@ -233,8 +258,17 @@ export function LedgerTab() {
                       {fmt(tx.runningBalance || 0)} {cur}
                     </td>
                     <td className="p-3.5 text-center">
-                      {tx.source === "manual" && (
-                        <div className="flex items-center justify-center gap-1">
+                      <div className="flex items-center justify-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-10 w-10 rounded-lg text-muted-foreground hover:bg-muted"
+                          onClick={() => showDetails(tx)}
+                          title="تفاصيل الحركة"
+                        >
+                          <Info className="h-3.5 w-3.5" />
+                        </Button>
+                        {tx.source === "manual" && <>
                           <Button
                             variant="ghost"
                             size="icon"
@@ -253,8 +287,8 @@ export function LedgerTab() {
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
-                        </div>
-                      )}
+                        </>}
+                      </div>
                     </td>
                   </tr>
                 );
