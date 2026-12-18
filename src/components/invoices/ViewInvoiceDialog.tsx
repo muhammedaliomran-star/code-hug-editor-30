@@ -62,12 +62,6 @@ export function ViewInvoiceDialog({
   const paymentStatusMeta = getPaymentStatusMeta(getInvoicePaymentStatus(inv));
   const invItems = items.filter((it) => it.invoiceId === inv.id);
   const invPayments = payments.filter((p) => p.invoiceId === inv.id);
-  const createdAt = new Date(inv.createdAt);
-  const createdTime = createdAt
-    .toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })
-    .replace("AM", "صباحًا")
-    .replace("PM", "مساءً");
-
   const totalCost = invItems.reduce((acc, it) => acc + ((it.cost || 0) * (it.quantity || 1)), 0);
   const totalProfit = inv.total - totalCost;
   const paidPct = Math.min(100, Math.round((inv.paid / Math.max(1, inv.total)) * 100));
@@ -214,12 +208,12 @@ export function ViewInvoiceDialog({
               <span className="text-muted-foreground">تاريخ أول قسط:</span>
             </div>
             <div className="flex justify-between py-0.5">
-              <span className="font-bold tabular-nums" dir="ltr">{format(new Date(inv.createdAt), "dd/MM/yyyy")}</span>
-              <span className="text-muted-foreground">تاريخ إنشاء الفاتورة:</span>
+              <span className="font-bold tabular-nums" dir="ltr">{format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy")}</span>
+              <span className="text-muted-foreground">تاريخ إصدار الفاتورة:</span>
             </div>
             <div className="flex justify-between py-0.5">
-              <span className="font-bold tabular-nums" dir="ltr">{createdTime}</span>
-              <span className="text-muted-foreground">وقت إنشاء الفاتورة:</span>
+              <span className="font-bold tabular-nums" dir="ltr">{format(new Date(inv.date || inv.createdAt), "HH:mm")}</span>
+              <span className="text-muted-foreground">وقت الإصدار:</span>
             </div>
           </div>
 

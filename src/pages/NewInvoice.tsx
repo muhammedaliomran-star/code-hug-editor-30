@@ -514,6 +514,7 @@ function NewInvoicePage() {
     setDown("");
     setMonthly("");
     setCount(String(Math.max(1, shop.defaultInstallmentMonths || 6)));
+    setInvoiceDate(new Date());
     setDate(defaultFirstDue());
     setNotes("");
     setSaleType("installments");
@@ -587,7 +588,10 @@ function NewInvoicePage() {
       );
     }
 
+    const now = new Date();
+    if (invoiceDate.getTime() > now.getTime()) return toast.error("لا يمكن اختيار تاريخ أو وقت مستقبلي للفاتورة");
     const invoiceIso = format(invoiceDate, "yyyy-MM-dd");
+    const invoiceAt = invoiceDate.toISOString();
     const iso = isCash ? invoiceIso : format(date as Date, "yyyy-MM-dd");
     const summary = validProducts
       .map((p) => `${p.name.trim()}${Number(p.quantity) > 1 ? ` ×${p.quantity}` : ""}`)
@@ -616,12 +620,13 @@ function NewInvoicePage() {
       }
       const invoiceInput = {
         customerId,
-        date: invoiceIso,
+        date: invoiceAt,
         total: t,
         downPayment: isCash ? t : d,
         monthlyInstallment: m,
         firstDueDate: iso,
         notes: productNotes,
+        internalNote: notes,
         paid: isCash ? t : d,
         discountPct: Number(discountPct || 0),
         discountAmount: discountValue,
@@ -692,7 +697,10 @@ function NewInvoicePage() {
         })
         : await db.addInvoice(invoiceInput);
       if (!invId) throw new Error("تعذر إنشاء الفاتورة");
-      if (activeDraftId) await db.setInvoiceDate(invId, invoiceIso);
+      if (activeDraftId) {
+        await db.setInvoiceDate(invId, invoiceAt);
+        await db.setInvoiceInternalNote(invId, notes);
+      }
       const savedInvoiceCode = (await db.getInvoiceNumber(invId)) || invoiceCode;
 
       // ختم الفاتورة بالفرع النشط
@@ -725,7 +733,7 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
           brandSub: shop.shopName ? esc(shop.shopName) : undefined,
           meta: [
             { label: "رقم الفاتورة", value: savedInvoiceCode },
-            { label: "التاريخ", value: format(invoiceDate, "yyyy/MM/dd") },
+            { label: "التاريخ والوقت", value: format(invoiceDate, "yyyy/MM/dd HH:mm") },
             ...(shop.taxNumber ? [{ label: "الرقم الضريبي", value: esc(shop.taxNumber) }] : []),
           ],
           kpis: [{ label: "الإجمالي", value: `${fmt(t)} ${cur}`, tone: "brand" }],
@@ -754,9 +762,12 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
   };
 
   const submit = (stay = false, printDirectThermal = false) => {
-    // Check Manager PIN for high discounts
+    // Historical invoice dates require manager approval in cashier mode.
     const pct = Number(discountPct || 0);
-    if (shouldRequireManagerPinForDiscount(pct, shop, isCashierMode)) {
+    const today = format(new Date(), "yyyy-MM-dd");
+    const invoiceDay = format(invoiceDate, "yyyy-MM-dd");
+    const requiresHistoricalDateApproval = isCashierMode && invoiceDay < today;
+    if (shouldRequireManagerPinForDiscount(pct, shop, isCashierMode) || requiresHistoricalDateApproval) {
       setPendingSubmitAction(() => () => executeSubmit(stay, printDirectThermal));
       setPinModalOpen(true);
       return;
@@ -1100,15 +1111,35 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                 <DatePickerField
                   value={format(invoiceDate, "yyyy-MM-dd")}
                   onChange={(value) => {
-                    const next = new Date(`${value}T12:00:00`);
+                    const next = new Date(`${value}T${format(invoiceDate, "HH:mm")}:00`);
                     if (!Number.isNaN(next.getTime())) setInvoiceDate(next);
                   }}
                   placeholder="اختار تاريخ الفاتورة"
                   className="h-11 rounded-xl"
+                  disabledDates={{ after: new Date() }}
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  هذا هو التاريخ الذي سيظهر في الفاتورة والتقارير، ولا يغيّر تاريخ أول قسط.
-                </p>
+                <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="invoice-time" className="text-[10px] text-muted-foreground">وقت الإصدار</Label>
+                    <Input
+                      id="invoice-time"
+                      type="time"
+                      value={format(invoiceDate, "HH:mm")}
+                      max={format(new Date(), "HH:mm")}
+                      onChange={(event) => {
+                        const next = new Date(invoiceDate);
+                        const [hours, minutes] = event.target.value.split(":").map(Number);
+                        next.setHours(hours || 0, minutes || 0, 0, 0);
+                        setInvoiceDate(next);
+                      }}
+                      className="h-11 rounded-xl bg-transparent text-left"
+                      dir="ltr"
+                    />
+                  </div>
+                  <p className="pb-2 text-[11px] text-muted-foreground">
+                    التاريخ والوقت يظهران في الفاتورة والتقارير. التاريخ السابق يحتاج موافقة المدير، ولا يغيّر تاريخ أول قسط.
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -1898,12 +1929,12 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
               {/* ملاحظات */}
               <div className="rounded-[1.75rem] border border-border/30 p-5">
                 <Label className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground mb-2 block">
-                  ملاحظات إضافية
+                  ملاحظة داخلية للفاتورة
                 </Label>
                 <Input
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="ملاحظات..."
+                  placeholder="لا تظهر للعميل — اكتب ملاحظة للمتابعة الداخلية..."
                   maxLength={200}
                   className="bg-transparent border-white/10"
                 />
@@ -2231,8 +2262,10 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
       <ManagerPinModal
         open={pinModalOpen}
         onOpenChange={setPinModalOpen}
-        title="موافقة المدير على الخصم"
-        description={`نسبة الخصم (${discountPct}%) تتجاوز الحد المسموح للكاشير (${shop.maxDiscountWithoutPin ?? 5}%). يرجى إدخال الرقم السري للمدير.`}
+        title="موافقة المدير مطلوبة"
+        description={format(invoiceDate, "yyyy-MM-dd") < format(new Date(), "yyyy-MM-dd")
+          ? "التاريخ السابق يحتاج موافقة المدير قبل إصدار الفاتورة."
+          : `نسبة الخصم (${discountPct}%) تتجاوز الحد المسموح للكاشير (${shop.maxDiscountWithoutPin ?? 5}%).`}
         onSuccess={() => {
           if (pendingSubmitAction) {
             pendingSubmitAction();

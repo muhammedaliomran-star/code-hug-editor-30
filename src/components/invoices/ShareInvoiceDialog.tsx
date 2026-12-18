@@ -47,7 +47,7 @@ export function ShareInvoiceDialog({
     `🧾 *فاتورة مبيعات رقم #${invNo}*\n` +
     `🏢 *${shopName}*\n` +
     `👤 *العميل:* ${customer.name} — كود ${getCustomerCode(customer)}\n` +
-    `📅 *التاريخ:* ${format(new Date(inv.createdAt), "dd/MM/yyyy")}\n` +
+    `📅 *تاريخ الإصدار:* ${format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy HH:mm")}\n` +
     `──────────────────\n` +
     `📦 *المنتجات:*\n` +
     `${itemsText}\n` +

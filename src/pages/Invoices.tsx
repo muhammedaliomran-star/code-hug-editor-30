@@ -169,7 +169,7 @@ function InvoicesPage() {
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px;">
             <div>
               <h3 style="margin: 0; font-size: 16px; color: #0f172a;">فاتورة مبيعات #${invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix)}</h3>
-              <span style="font-size: 11px; color: #64748b;">تاريخ: ${format(new Date(inv.createdAt), "dd/MM/yyyy")}</span>
+              <span style="font-size: 11px; color: #64748b;">تاريخ الإصدار: ${format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy HH:mm")}</span>
             </div>
             <div style="text-align: left;">
               <b style="font-size: 14px; color: #0f172a;">${escapeHtml(cust?.name || "عميل")}</b>
@@ -506,13 +506,13 @@ function InvoicesPage() {
   const findCustomer = (id: string) => data.customers.find((c) => c.id === id);
 
   const exportCSV = () => {
-    const headers = ["رقم الفاتورة", "العميل", "كود العميل", "الهاتف", "الإجمالي", "المسدد", "المتبقي", "القسط الشهري", "تاريخ أول قسط", "تاريخ الإنشاء", "الحالة"];
+    const headers = ["رقم الفاتورة", "العميل", "كود العميل", "الهاتف", "الإجمالي", "المسدد", "المتبقي", "القسط الشهري", "تاريخ أول قسط", "تاريخ ووقت الفاتورة", "تاريخ الإنشاء", "الحالة"];
     const rows = list.map((inv) => {
       const c = findCustomer(inv.customerId);
       const remaining = inv.total - inv.paid;
       const late = daysLate(inv);
       const status = inv.deleted ? "في سلة المحذوفات" : inv.archived ? "مؤرشفة" : inv.status === "cancelled" ? "ملغاة" : remaining === 0 ? "مسددة" : late > 0 ? `متأخرة ${late} يوم` : "نشطة";
-      return [invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix), c?.name ?? "—", c ? getCustomerCode(c) : "—", c?.phone ?? "—", inv.total, inv.paid, remaining, inv.monthlyInstallment, isoToDDMMYYYY(inv.firstDueDate), format(new Date(inv.createdAt), "dd/MM/yyyy"), status];
+      return [invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix), c?.name ?? "—", c ? getCustomerCode(c) : "—", c?.phone ?? "—", inv.total, inv.paid, remaining, inv.monthlyInstallment, isoToDDMMYYYY(inv.firstDueDate), format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy HH:mm"), format(new Date(inv.createdAt), "dd/MM/yyyy HH:mm"), status];
     });
     const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -534,13 +534,13 @@ function InvoicesPage() {
       if (remaining > 0 && late > 0) lateCount++;
       const status = inv.deleted ? "في سلة المحذوفات" : inv.archived ? "مؤرشفة" : inv.status === "cancelled" ? "ملغاة" : remaining === 0 ? "مسددة" : late > 0 ? `متأخرة ${late} يوم` : "نشطة";
       const tag = remaining === 0 ? "payment" : late > 0 ? "purchase" : "opening";
-      return `<tr><td>#${escapeHtml(invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix))}</td><td>${escapeHtml(c?.name ?? "—")}</td><td>${escapeHtml(c ? getCustomerCode(c) : "—")}</td><td class="num">${fmt(inv.total)}</td><td class="num ok">${fmt(inv.paid)}</td><td class="num ${remaining > 0 ? "due" : ""}">${fmt(remaining)}</td><td dir="ltr">${escapeHtml(isoToDDMMYYYY(inv.firstDueDate))}</td><td><span class="tag ${tag}">${escapeHtml(status)}</span></td></tr>`;
+      return `<tr><td>#${escapeHtml(invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix))}</td><td>${escapeHtml(c?.name ?? "—")}</td><td>${escapeHtml(c ? getCustomerCode(c) : "—")}</td><td class="num">${fmt(inv.total)}</td><td class="num ok">${fmt(inv.paid)}</td><td class="num ${remaining > 0 ? "due" : ""}">${fmt(remaining)}</td><td dir="ltr">${escapeHtml(format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy HH:mm"))}</td><td dir="ltr">${escapeHtml(isoToDDMMYYYY(inv.firstDueDate))}</td><td><span class="tag ${tag}">${escapeHtml(status)}</span></td></tr>`;
     }).join("");
     const body = `
 <h2 class="sec">قائمة الفواتير</h2>
-<div class="t-wrap"><table><thead><tr><th>رقم</th><th>العميل</th><th>كود العميل</th><th class="num">الإجمالي</th><th class="num">المسدد</th><th class="num">المتبقي</th><th>الاستحقاق</th><th>الحالة</th></tr></thead>
-<tbody>${rowsHtml || `<tr><td colspan="8" class="empty">لا توجد فواتير</td></tr>`}</tbody>
-<tfoot><tr><td colspan="2">الإجماليات</td><td class="num">${fmt(sumTotal)}</td><td class="num">${fmt(sumPaid)}</td><td class="num">${fmt(sumRemaining)}</td><td colspan="2">—</td></tr></tfoot></table></div>`;
+<div class="t-wrap"><table><thead><tr><th>رقم</th><th>العميل</th><th>كود العميل</th><th class="num">الإجمالي</th><th class="num">المسدد</th><th class="num">المتبقي</th><th>تاريخ ووقت الإصدار</th><th>الاستحقاق</th><th>الحالة</th></tr></thead>
+<tbody>${rowsHtml || `<tr><td colspan="9" class="empty">لا توجد فواتير</td></tr>`}</tbody>
+<tfoot><tr><td colspan="2">الإجماليات</td><td class="num">${fmt(sumTotal)}</td><td class="num">${fmt(sumPaid)}</td><td class="num">${fmt(sumRemaining)}</td><td colspan="3">—</td></tr></tfoot></table></div>`;
     const html = pdfDocument({
       docTitle: "تقرير الفواتير — سِجلّي",
       badge: "تقرير فواتير",
@@ -880,7 +880,7 @@ function InvoicesPage() {
                       <div className="min-w-0 text-right">
                         <div className="font-mono text-xs font-bold text-muted-foreground">#{invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix)}</div>
                         <div className="font-bold truncate">{cust?.name ?? "عميل محذوف"}</div>
-                        <div className="mt-1 text-[10px] text-muted-foreground">تاريخ الفاتورة: {isoToDDMMYYYY((inv.date || inv.createdAt).slice(0, 10))}</div>
+                        <div className="mt-1 text-[10px] text-muted-foreground">إصدار: {format(new Date(inv.date || inv.createdAt), "dd/MM/yyyy HH:mm")}</div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0", isDeleted || isArchived ? "bg-foreground/[0.06] text-muted-foreground border-border/30" : invoiceMeta.className)}>{status}</Badge>
                           {!isDeleted && !isArchived && <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0", paymentMeta.className)}>{paymentMeta.label}</Badge>}

@@ -205,7 +205,7 @@ async function fetchAllInner() {
     invoices: (i.data ?? []).map((r: TableRow<"invoices">) => ({
       id: r.id, customerId: r.customer_id, total: Number(r.total) / 100,
       downPayment: Number(r.down_payment) / 100, monthlyInstallment: Number(r.monthly_installment) / 100,
-      firstDueDate: r.first_due_date, paid: Number(r.paid) / 100, notes: r.notes, createdAt: r.created_at,
+      firstDueDate: r.first_due_date, paid: Number(r.paid) / 100, notes: r.notes, internalNote: (r as any).internal_note ?? null, createdAt: r.created_at,
       discountPct: Number(r.discount_pct ?? 0), discountAmount: Number(r.discount_amount ?? 0) / 100,
       taxPct: Number(r.tax_pct ?? 0), taxAmount: Number(r.tax_amount ?? 0) / 100,
       status: (r.status ?? "pending") as InvoiceStatus, invoiceNumber: r.invoice_number, date: r.date || r.created_at,
@@ -412,7 +412,7 @@ export async function invalidateCache(table?: string) {
       map: (r) => ({
         id: r.id, customerId: r.customer_id, total: Number(r.total) / 100,
         downPayment: Number(r.down_payment) / 100, monthlyInstallment: Number(r.monthly_installment) / 100,
-        firstDueDate: r.first_due_date, paid: Number(r.paid) / 100, notes: r.notes, createdAt: r.created_at,
+        firstDueDate: r.first_due_date, paid: Number(r.paid) / 100, notes: r.notes, internalNote: (r as any).internal_note ?? null, createdAt: r.created_at,
         discountPct: Number(r.discount_pct ?? 0), discountAmount: Number(r.discount_amount ?? 0) / 100,
         taxPct: Number(r.tax_pct ?? 0), taxAmount: Number(r.tax_amount ?? 0) / 100,
         status: r.status ?? "pending", invoiceNumber: r.invoice_number, date: r.date || r.created_at,
@@ -705,7 +705,7 @@ export const db = {
       invoices: (payload.invoices ?? []).map((i: any) => ({
         id: i.id, customerId: i.customer_id, total: Number(i.total ?? 0) / 100, downPayment: Number(i.down_payment ?? 0) / 100,
         monthlyInstallment: Number(i.monthly_installment ?? 0) / 100, firstDueDate: i.first_due_date, paid: Number(i.paid ?? 0) / 100,
-        notes: i.notes ?? null, createdAt: i.created_at, status: i.status ?? "pending", invoiceNumber: i.invoice_number,
+        notes: i.notes ?? null, internalNote: i.internal_note ?? null, createdAt: i.created_at, status: i.status ?? "pending", invoiceNumber: i.invoice_number,
         archived: Boolean(i.archived), deleted: Boolean(i.deleted), date: i.date || i.created_at,
       })),
       payments: (payload.payments ?? []).map((p: any) => ({
@@ -1220,9 +1220,17 @@ export const db = {
     }
   },
   async setInvoiceDate(invoiceId: string, invoiceDate: string) {
-    const { error } = await (supabase.rpc as any)("set_sale_invoice_date", {
+    const { error } = await (supabase.rpc as any)("set_sale_invoice_datetime", {
       p_invoice_id: invoiceId,
-      p_invoice_date: invoiceDate,
+      p_invoice_at: invoiceDate,
+    });
+    if (error) throw error;
+    await fetchAll();
+  },
+  async setInvoiceInternalNote(invoiceId: string, note: string | null) {
+    const { error } = await (supabase.rpc as any)("set_sale_invoice_internal_note", {
+      p_invoice_id: invoiceId,
+      p_internal_note: note?.trim() || null,
     });
     if (error) throw error;
     await fetchAll();
@@ -1252,6 +1260,7 @@ export const db = {
     source?: string | null;
     externalOrderNumber?: string | null;
     attachmentPath?: string | null;
+    internalNote?: string | null;
     workflowInvoiceId?: string;
     shipment?: { carrierId: string; zoneId?: string; trackingNumber?: string; recipientName?: string; recipientPhone?: string; deliveryAddress?: string };
   }): Promise<string | undefined> {
@@ -1297,6 +1306,7 @@ export const db = {
       p_cashier_id: inv.cashierId ?? null,
       p_source: inv.source ?? "pos",
       p_external_order_number: inv.externalOrderNumber ?? null,
+      p_internal_note: inv.internalNote ?? null,
       p_shipment: inv.shipment ? {
         carrier_id: inv.shipment.carrierId,
         zone_id: inv.shipment.zoneId ?? null,
@@ -1313,17 +1323,17 @@ export const db = {
     };
     let data: unknown;
     try {
-      const result = await (supabase.rpc as any)("create_sale_with_workflow_v4", {
+      const result = await (supabase.rpc as any)("create_sale_with_workflow_v5", {
         ...rpcArgs,
-        p_invoice_date: inv.date ?? new Date().toISOString().slice(0, 10),
+        p_invoice_at: inv.date ?? new Date().toISOString(),
       });
       data = result.data;
       if (result.error) throw result.error;
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
-      await enqueueFinancialRpc("create_sale_with_workflow_v4", {
+      await enqueueFinancialRpc("create_sale_with_workflow_v5", {
         ...rpcArgs,
-        p_invoice_date: inv.date ?? new Date().toISOString().slice(0, 10),
+        p_invoice_at: inv.date ?? new Date().toISOString(),
       });
       return invoiceId;
     }
@@ -1384,7 +1394,7 @@ export const db = {
     let query: any = supabase
       .from("invoices")
       .select("*", { count: "exact" })
-      .order("created_at", { ascending: false });
+      .order("date", { ascending: false, nullsFirst: false });
 
     if (tab === "deleted") query = query.eq("deleted", true);
     else if (tab === "archived") query = query.eq("archived", true).eq("deleted", false);
@@ -1401,8 +1411,8 @@ export const db = {
 
     if (filters.customerId && filters.customerId !== "all") query = query.eq("customer_id", filters.customerId);
     if (filters.branchId && filters.branchId !== "all") query = query.eq("branch_id", filters.branchId);
-    if (filters.dateFrom) query = query.gte("created_at", `${filters.dateFrom}T00:00:00`);
-    if (filters.dateTo) query = query.lt("created_at", `${filters.dateTo}T23:59:59.999`);
+    if (filters.dateFrom) query = query.gte("date", `${filters.dateFrom}T00:00:00`);
+    if (filters.dateTo) query = query.lt("date", `${filters.dateTo}T23:59:59.999`);
 
     if (filters.paymentFilter === "installments") query = query.gt("monthly_installment", 0);
     if (filters.paymentFilter === "cash") query = query.lte("monthly_installment", 0).eq("status", "paid");
@@ -1438,6 +1448,7 @@ export const db = {
       firstDueDate: r.first_due_date,
       paid: Number(r.paid) / 100,
       notes: r.notes,
+      internalNote: r.internal_note ?? null,
       createdAt: r.created_at,
       discountPct: Number(r.discount_pct ?? 0),
       discountAmount: Number(r.discount_amount ?? 0) / 100,

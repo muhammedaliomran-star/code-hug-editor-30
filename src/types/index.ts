@@ -130,6 +130,7 @@ export interface Invoice {
   firstDueDate: string;
   paid: number;
   notes: string | null;
+  internalNote?: string | null;
   createdAt: string;
   discountPct?: number;
   discountAmount?: number;
@@ -156,6 +157,7 @@ export interface Invoice {
   splitElectronicMethod?: string | null;
   externalOrderNumber?: string | null;
   attachmentPath?: string | null;
+  internalNote?: string | null;
 }
 
 export interface Payment {
