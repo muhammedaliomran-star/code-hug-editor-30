@@ -54,6 +54,8 @@ export interface DashboardContextValue {
 
   totalDebt: number;
   rangeCollected: number;
+  rangeInvoiceCollections: number;
+  rangeVoucherCollections: number;
   inventoryStats: {
     totalCostValuation: number;
     totalSaleValuation: number;
@@ -184,7 +186,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return sum + invoiceDebt + openingDebt;
   }, 0);
 
-  const rangeCollected = useMemo(() => {
+  const rangeCollections = useMemo(() => {
     const invoicePayments = data.payments
       .filter((p) => isInRange(p.paidAt))
       .reduce((s, p) => s + p.amount, 0);
@@ -192,8 +194,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active")
       .filter((voucher) => isInRange(`${voucher.voucherDate}T12:00:00`))
       .reduce((s, voucher) => s + voucher.amount, 0);
-    return invoicePayments + standaloneReceipts;
+    return {
+      invoicePayments,
+      standaloneReceipts,
+      total: invoicePayments + standaloneReceipts,
+    };
   }, [data.payments, data.paymentVouchers, rangeBounds]);
+  const rangeCollected = rangeCollections.total;
 
   const inventoryStats = useMemo(() => {
     let totalCostValuation = 0;
@@ -792,6 +799,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     rangeLabel,
     totalDebt,
     rangeCollected,
+    rangeInvoiceCollections: rangeCollections.invoicePayments,
+    rangeVoucherCollections: rangeCollections.standaloneReceipts,
     inventoryStats,
     treasuryLiquidityResult,
     treasuryLiquidity,

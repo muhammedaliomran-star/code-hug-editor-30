@@ -19,6 +19,8 @@ export function BentoKPIsSection() {
     expensesTotal,
     incompleteCostCount,
     rangeCollected,
+    rangeInvoiceCollections,
+    rangeVoucherCollections,
     totalSupplierDebt,
     activeCustomers,
     frozenCustomers,
@@ -111,6 +113,32 @@ export function BentoKPIsSection() {
             icon={Banknote}
             series={monthBuckets.payments}
             sub="إجمالي الدفعات المحصلة خلال الفترة المختارة"
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={260}>
+          <MetricCard
+            className="h-full ring-0"
+            label={`تحصيلات الدفعات (${rangeLabel})`}
+            value={rangeVoucherCollections}
+            format={money}
+            masked={privacy}
+            tone={rangeVoucherCollections > 0 ? "positive" : "neutral"}
+            icon={Banknote}
+            sub="سندات القبض المستقلة على حسابات العملاء"
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={275}>
+          <MetricCard
+            className="h-full ring-0"
+            label={`تحصيلات الفواتير (${rangeLabel})`}
+            value={rangeInvoiceCollections}
+            format={money}
+            masked={privacy}
+            tone={rangeInvoiceCollections > 0 ? "positive" : "neutral"}
+            icon={Receipt}
+            sub="دفعات مرتبطة بفواتير العملاء"
           />
         </Reveal>
 
