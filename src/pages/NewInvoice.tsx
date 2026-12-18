@@ -1347,9 +1347,26 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                           </div>
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">قيمة الخصم بالجنيه</Label>
-                            <div className="flex h-9 items-center justify-center rounded-md border border-border/50 bg-muted/30 px-2 text-center text-xs font-bold tabular-nums text-warning" title="تُحسب تلقائيًا من نسبة الخصم وسعر البند">
-                              {metrics.discount > 0 ? `${fmt(metrics.discount)} ج.م` : "—"}
-                            </div>
+                            <Input
+                              type="number"
+                              min="0"
+                              max={metrics.gross}
+                              step="0.01"
+                              value={metrics.discount > 0 ? metrics.discount : ""}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === "") {
+                                  updateProduct(p.id, { discount: "" });
+                                  return;
+                                }
+                                const amount = Math.min(metrics.gross, Math.max(0, Number(raw) || 0));
+                                const pct = metrics.gross > 0 ? (amount / metrics.gross) * 100 : 0;
+                                updateProduct(p.id, { discount: pct ? pct.toFixed(4) : "" });
+                              }}
+                              className="h-9 text-center font-bold tabular-nums text-warning"
+                              placeholder="—"
+                              title="اكتب مبلغ الخصم بالجنيه، وستتحدث نسبة الخصم تلقائيًا"
+                            />
                           </div>
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">ضريبة البند %</Label>
