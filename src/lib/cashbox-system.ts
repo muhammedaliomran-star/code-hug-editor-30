@@ -213,7 +213,9 @@ export function deleteTreasuryAccount(id: string): boolean {
 // ==================== 2. المعاملات اليدوية (Manual Transactions) ====================
 
 export function getManualTransactions(): ManualCashTransaction[] {
-  return readStorage<ManualCashTransaction[]>(STORAGE_KEYS.MANUAL_TRANSACTIONS, []);
+  return readStorage<ManualCashTransaction[]>(STORAGE_KEYS.MANUAL_TRANSACTIONS, []).filter(
+    (tx) => !/^(invoice-payment|payment-voucher):/.test(String(tx.referenceNumber || "")),
+  );
 }
 
 export function saveManualTransactions(txs: ManualCashTransaction[]): void {

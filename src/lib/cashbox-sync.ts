@@ -84,6 +84,13 @@ const rowToManual = (r: any): ManualCashTransaction => ({
   createdAt: r.created_at,
 });
 
+// هذه الحركات لها مصدر أساسي آخر داخل التطبيق (payments / vouchers / purchases)
+// ولا يجب تحويلها إلى حركة يدوية، وإلا ستظهر مرتين في كشف الخزينة.
+const isSystemTreasuryTransaction = (referenceNumber?: string | null) =>
+  /^(invoice-payment|payment-voucher|purchase|purchase-return|invoice-refund|sales-draft|supplier-payment):/.test(
+    String(referenceNumber || ""),
+  );
+
 const transferToRow = (t: InternalTransfer, user_id: string) => ({
   id: t.id,
   user_id,
@@ -265,7 +272,12 @@ export async function pullCashboxFromCloud(): Promise<boolean> {
 
   if (!transactions.error && Array.isArray(transactions.data)) {
     const transfers = transactions.data.filter((r: any) => r.type === "transfer").map(rowToTransfer);
-    const manualTxs = transactions.data.filter((r: any) => r.type === "manual_in" || r.type === "manual_out").map(rowToManual);
+    const manualTxs = transactions.data
+      .filter((r: any) =>
+        (r.type === "manual_in" || r.type === "manual_out") &&
+        !isSystemTreasuryTransaction(r.reference_number),
+      )
+      .map(rowToManual);
     mod.saveInternalTransfers(transfers);
     mod.saveManualTransactions(manualTxs);
   }
