@@ -93,6 +93,45 @@ function AlertsPage() {
 
   const { promises, callLogs, snoozes, setSnooze, clearSnooze } = useCollectionTracker();
 
+  // أرشفة العميل تحتفظ بالفواتير والسجل المالي، لكنها يجب ألا تُبقيه
+  // ظاهرًا في شاشة المنبّه أو في سجل المتابعات النشط.
+  const activeCustomerIds = useMemo(
+    () => new Set(
+      data.customers
+        .filter((customer) => !customer.archived && !(customer as Customer & { deleted?: boolean }).deleted)
+        .map((customer) => customer.id)
+    ),
+    [data.customers]
+  );
+
+  const activeInvoiceIds = useMemo(
+    () => new Set(
+      data.invoices
+        .filter((invoice) => !invoice.archived && !invoice.deleted && activeCustomerIds.has(invoice.customerId))
+        .map((invoice) => invoice.id)
+    ),
+    [data.invoices, activeCustomerIds]
+  );
+
+  const visiblePromises = useMemo(
+    () => Object.fromEntries(
+      Object.entries(promises).filter(([invoiceId, promise]) =>
+        activeInvoiceIds.has(invoiceId) && activeCustomerIds.has(promise.customerId)
+      )
+    ) as typeof promises,
+    [promises, activeInvoiceIds, activeCustomerIds]
+  );
+
+  const visibleCallLogs = useMemo(
+    () => callLogs.filter((log) => activeInvoiceIds.has(log.invoiceId) && activeCustomerIds.has(log.customerId)),
+    [callLogs, activeInvoiceIds, activeCustomerIds]
+  );
+
+  const visibleSnoozes = useMemo(
+    () => Object.fromEntries(Object.entries(snoozes).filter(([invoiceId]) => activeInvoiceIds.has(invoiceId))),
+    [snoozes, activeInvoiceIds]
+  );
+
   // State
   const [activeTab, setActiveTab] = useState<TabType>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -128,6 +167,7 @@ function AlertsPage() {
   // Raw Alert items (all due soon or overdue)
   const allAlertItems = useMemo(() => {
     return data.invoices
+      .filter((inv) => activeInvoiceIds.has(inv.id))
       .filter((inv) => isDueSoonOrOverdue(inv, daysBefore))
       .filter((inv) => {
         const remaining = inv.total - inv.paid;
@@ -136,9 +176,9 @@ function AlertsPage() {
       .map((inv) => {
         const late = daysLate(inv);
         const until = daysUntilDue(inv);
-        const customer = data.customers.find((c) => c.id === inv.customerId);
-        const activePromise = promises[inv.id] || null;
-        const isSnoozed = !!(snoozes[inv.id] && snoozes[inv.id] > now);
+        const customer = data.customers.find((c) => c.id === inv.customerId && activeCustomerIds.has(c.id));
+        const activePromise = visiblePromises[inv.id] || null;
+        const isSnoozed = !!(visibleSnoozes[inv.id] && visibleSnoozes[inv.id] > now);
 
         // Phase 1 (#18): these buckets are lateness-based by design (daysLate),
         // unlike the calendar due-day predicate isDueDay() used by the
@@ -165,7 +205,7 @@ function AlertsPage() {
         };
       })
       .filter((item): item is typeof item & { customer: Customer } => !!item.customer);
-  }, [data.invoices, data.customers, daysBefore, promises, snoozes, now]);
+  }, [data.invoices, data.customers, daysBefore, activeInvoiceIds, activeCustomerIds, visiblePromises, visibleSnoozes, now]);
 
   // نواقص كل فرع على حدة
   const branchAlerts = useMemo(
@@ -374,7 +414,7 @@ function AlertsPage() {
             { value: "critical", label: "متعثر (>30 يوم)", count: stats.criticalCount, icon: <ShieldAlert className="h-3.5 w-3.5" /> },
             { value: "promises", label: "وعود السداد", count: stats.promisesCount, icon: <Handshake className="h-3.5 w-3.5" /> },
             { value: "stock", label: "نواقص المخزن", count: stats.lowStockCount, icon: <Package className="h-3.5 w-3.5" /> },
-            { value: "history", label: "سجل المتابعات", count: callLogs.length, icon: <PhoneCall className="h-3.5 w-3.5" /> },
+            { value: "history", label: "سجل المتابعات", count: visibleCallLogs.length, icon: <PhoneCall className="h-3.5 w-3.5" /> },
           ]}
         />
 
@@ -411,7 +451,7 @@ function AlertsPage() {
 
         {/* Content based on Active Tab */}
         {activeTab === "history" ? (
-          <CallLogsViewer logs={callLogs} customers={data.customers} />
+          <CallLogsViewer logs={visibleCallLogs} customers={data.customers.filter((customer) => activeCustomerIds.has(customer.id))} />
         ) : activeTab === "stock" ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -784,7 +824,7 @@ function AlertsPage() {
           onOpenChange={(o) => !o && setPromiseModalTarget(null)}
           invoice={promiseModalTarget.inv}
           customer={promiseModalTarget.customer}
-          existingPromise={promises[promiseModalTarget.inv.id]}
+          existingPromise={visiblePromises[promiseModalTarget.inv.id]}
         />
       )}
 
