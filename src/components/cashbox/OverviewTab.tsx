@@ -28,6 +28,10 @@ export function OverviewTab() {
     selectedAccountId,
     setSelectedAccountId,
     setActiveTab,
+    setDateRangeFilter,
+    setTypeFilter,
+    setSourceFilter,
+    setSearchQuery,
     setIsAccountManageOpen,
     setIsTransferOpen,
     setTransferFrom,
@@ -44,6 +48,14 @@ export function OverviewTab() {
       return summary;
     }, { in: 0, out: 0, count: 0 });
   }, [rawLedger]);
+
+  const showTodayOperations = () => {
+    setDateRangeFilter("today");
+    setTypeFilter("all");
+    setSourceFilter("all");
+    setSearchQuery("");
+    setActiveTab("ledger");
+  };
 
   return (
     <div className="space-y-6">
@@ -244,10 +256,16 @@ export function OverviewTab() {
             {todayStats.in - todayStats.out >= 0 ? "+" : ""}{fmt(todayStats.in - todayStats.out)} {cur}
           </strong>
         </div>
-        <div className="rounded-2xl border border-foreground/10 bg-card/80 p-4">
+        <button
+          type="button"
+          onClick={showTodayOperations}
+          className="rounded-2xl border border-foreground/10 bg-card/80 p-4 text-right transition-colors hover:border-primary/40 hover:bg-primary/5"
+          title="عرض كل عمليات اليوم"
+        >
           <span className="text-[10px] text-muted-foreground block">عدد عمليات اليوم</span>
           <strong className="text-lg tabular-nums">{todayStats.count}</strong>
-        </div>
+          <span className="block text-[10px] text-primary mt-1">عرض عمليات اليوم ←</span>
+        </button>
       </div>
     </div>
   );
