@@ -1342,7 +1342,6 @@ export const db = {
       });
       return invoiceId;
     }
-    if (error) throw error;
     if (inv.attachmentPath) {
       const { error: attachmentError } = await (supabase.from("invoices") as any)
         .update({ invoice_attachment_path: inv.attachmentPath })
