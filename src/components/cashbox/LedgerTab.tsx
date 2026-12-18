@@ -93,6 +93,11 @@ export function LedgerTab() {
     return tx.title;
   };
 
+  const transactionCustomerName = (tx: (typeof filteredLedger)[number]) => {
+    const { voucher, customer } = transactionDetails(tx);
+    return customer?.name || voucher?.partyName || "";
+  };
+
   const sourceMeta = (source: string) => {
     if (source === "invoice_downpayment") return { label: "فاتورة نقدية", className: "border-sky-500/20 text-sky-600 bg-sky-500/10" };
     if (source === "payment_installment") return { label: "تحصيل قسط", className: "border-cyan-500/20 text-cyan-600 bg-cyan-500/10" };
@@ -239,6 +244,9 @@ export function LedgerTab() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-foreground">{transactionTitle(tx)}</p>
+                  {transactionCustomerName(tx) && (
+                    <p className="mt-1 truncate text-xs font-bold text-primary">العميل: {transactionCustomerName(tx)}</p>
+                  )}
                   <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                     {new Date(tx.date).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })} • {acc?.name || "الدرج الرئيسي"}
                   </p>
@@ -333,6 +341,9 @@ export function LedgerTab() {
                     </td>
                     <td className="p-4">
                       <div className="font-bold text-foreground">{transactionTitle(tx)}</div>
+                      {transactionCustomerName(tx) && (
+                        <div className="mt-1 text-xs font-bold text-primary">العميل: {transactionCustomerName(tx)}</div>
+                      )}
                     </td>
                     <td className="p-4">
                       <Badge variant="outline" className={cn("text-[10px] font-semibold", sourceMeta(tx.source).className)}>
