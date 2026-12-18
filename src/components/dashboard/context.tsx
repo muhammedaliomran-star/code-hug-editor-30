@@ -6,7 +6,6 @@ import {
   daysLate,
   isDueDay,
   fmt,
-  customerBalance,
   expenseCategoryLabel,
   supplierBalance,
 } from "@/lib/store";
@@ -137,6 +136,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const m = (s: string) => (privacy ? "•••••" : s);
 
   const today = new Date();
+  const isActiveCustomer = (customer: any) => Boolean(customer) && !customer.archived;
+  const isActiveInvoice = (invoice: any) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled";
 
   const rangeBounds = useMemo(() => {
     const now = new Date();
@@ -178,9 +179,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return totals;
   }, [data.paymentVouchers]);
 
-  const totalDebt = data.customers.reduce((sum, customer) => {
+  const totalDebt = data.customers.filter(isActiveCustomer).reduce((sum, customer) => {
     const invoiceDebt = data.invoices
-      .filter((invoice) => invoice.customerId === customer.id && invoice.status !== "cancelled")
+      .filter((invoice) => invoice.customerId === customer.id && isActiveInvoice(invoice))
       .reduce((subtotal, invoice) => subtotal + Math.max(0, invoice.total - invoice.paid), 0);
     const openingDebt = Math.max(0, (customer.openingBalance || 0) - (standaloneReceiptsByCustomer.get(customer.id) ?? 0));
     return sum + invoiceDebt + openingDebt;
@@ -297,7 +298,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
     for (const item of data.invoiceItems) {
       const inv = data.invoices.find((i) => i.id === item.invoiceId);
-      if (!inv || inv.status === "cancelled" || !isInRange(inv.createdAt)) continue;
+      if (!inv || !isActiveInvoice(inv) || !isActiveCustomer(data.customers.find((customer) => customer.id === inv.customerId)) || !isInRange(inv.createdAt)) continue;
 
       const curr = salesMap.get(item.name) || {
         name: item.name,
@@ -322,7 +323,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return Array.from(salesMap.values())
       .sort((a, b) => topProductsSort === "quantity" ? b.quantity - a.quantity : b.revenue - a.revenue)
       .slice(0, 5);
-  }, [data.invoiceItems, data.invoices, rangeBounds, topProductsSort]);
+  }, [data.invoiceItems, data.invoices, data.customers, rangeBounds, topProductsSort]);
 
   const { netProfit, grossProfit, expensesTotal, cashPurchasesTotal, incompleteCostCount } = useMemo(() => {
     const expenses = data.expenses
@@ -333,9 +334,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       .filter((p) => p.paymentType === "cash" && isInRange(p.purchaseDate))
       .reduce((s, p) => s + p.total, 0);
 
-    const rangeInvoices = data.invoices.filter((invoice) => {
-      return invoice.status !== "cancelled" && isInRange(invoice.createdAt);
-    });
+    const rangeInvoices = data.invoices.filter((invoice) => isActiveInvoice(invoice) && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId)) && isInRange(invoice.createdAt));
 
     const invoiceIds = new Set(rangeInvoices.map((invoice) => invoice.id));
     const sales = rangeInvoices.reduce((sum, invoice) => sum + invoice.total - (invoice.taxAmount ?? 0), 0);
@@ -368,7 +367,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       cashPurchasesTotal: cashPurchases,
       incompleteCostCount: incomplete.length,
     };
-  }, [data.expenses, data.purchases, data.invoices, data.invoiceItems, data.returns, rangeBounds]);
+  }, [data.expenses, data.purchases, data.invoices, data.customers, data.invoiceItems, data.returns, rangeBounds]);
 
   const rangeLabel = {
     today: "اليوم",
@@ -392,8 +391,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const money = (n: number) => (privacy ? "•••••" : `${fmt(n)} ج.م`);
   const plain = (n: number) => (privacy ? "•••" : fmt(n));
 
-  const activeCustomers = data.customers.filter((c) => !c.frozen).length;
-  const frozenCustomers = data.customers.length - activeCustomers;
+  const activeCustomers = data.customers.filter((c) => isActiveCustomer(c) && !c.frozen).length;
+  const frozenCustomers = data.customers.filter((c) => isActiveCustomer(c) && c.frozen).length;
 
   const monthBuckets = useMemo(() => {
     const keys: string[] = [];
@@ -421,7 +420,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     const invoiceIdsByMonth = keys.map(() => new Set<string>());
     for (const inv of data.invoices) {
       const i = idxOf(inv.createdAt);
-      if (i >= 0 && inv.status !== "cancelled") {
+      if (i >= 0 && isActiveInvoice(inv) && isActiveCustomer(data.customers.find((customer) => customer.id === inv.customerId))) {
         invoiced[i] += inv.total - (inv.taxAmount ?? 0);
         invoiceIdsByMonth[i].add(inv.id);
       }
@@ -445,7 +444,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       if (i >= 0) supplierPaid[i] += sp.amount;
     }
     const joins = zero();
-    for (const c of data.customers) {
+    for (const c of data.customers.filter(isActiveCustomer)) {
       const i = idxOf(c.joiningDate || c.createdAt);
       if (i >= 0) joins[i] += 1;
     }
@@ -454,10 +453,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const [year, month] = key.split("-").map(Number);
       const end = new Date(year, month + 1, 1).getTime();
       const opening = data.customers
-        .filter((customer) => new Date(customer.createdAt).getTime() < end)
+        .filter((customer) => isActiveCustomer(customer) && new Date(customer.createdAt).getTime() < end)
         .reduce((sum, customer) => sum + (customer.openingBalance || 0), 0);
       const outstanding = data.invoices
-        .filter((invoice) => invoice.status !== "cancelled" && new Date(invoice.createdAt).getTime() < end)
+        .filter((invoice) => isActiveInvoice(invoice) && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId)) && new Date(invoice.createdAt).getTime() < end)
         .reduce((sum, invoice) => {
           const paidByEnd = data.payments
             .filter((payment) => payment.invoiceId === invoice.id && new Date(payment.paidAt).getTime() < end)
@@ -570,6 +569,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
     let expected = 0;
     for (const inv of data.invoices) {
+      if (!isActiveInvoice(inv) || !isActiveCustomer(data.customers.find((customer) => customer.id === inv.customerId))) continue;
       const remaining = inv.total - inv.paid;
       if (remaining <= 0) continue;
       const due = new Date(inv.firstDueDate);
@@ -592,7 +592,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     });
     return months;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.payments, data.paymentVouchers, data.invoices]);
+  }, [data.payments, data.paymentVouchers, data.invoices, data.customers]);
 
   const hasTrendData = data.payments.length > 0 || data.paymentVouchers.some((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active");
 
@@ -612,11 +612,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     ];
   }, [data.customers]);
 
-  const hasStatusData = data.customers.length > 0;
+  const hasStatusData = data.customers.some(isActiveCustomer);
 
   const dueToday = useMemo(() => {
     return data.invoices
-      .filter((i) => i.total > i.paid)
+      .filter((i) => isActiveInvoice(i) && isActiveCustomer(data.customers.find((customer) => customer.id === i.customerId)) && i.total > i.paid)
       .filter((i) => {
         const c = data.customers.find((cc) => cc.id === i.customerId);
         if (!c) return false;
@@ -637,16 +637,21 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const atRiskCustomers = useMemo(() => {
     return data.customers
+      .filter(isActiveCustomer)
       .map((c) => {
-        const bal = customerBalance(data.invoices, c.id, c.openingBalance);
-        const overdueInvs = data.invoices.filter((i) => i.customerId === c.id && daysLate(i) > 0);
+        const invoiceDebt = data.invoices
+          .filter((i) => i.customerId === c.id && isActiveInvoice(i))
+          .reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.paid), 0);
+        const openingDebt = Math.max(0, (c.openingBalance || 0) - (standaloneReceiptsByCustomer.get(c.id) ?? 0));
+        const bal = invoiceDebt + openingDebt;
+        const overdueInvs = data.invoices.filter((i) => i.customerId === c.id && isActiveInvoice(i) && daysLate(i) > 0);
         const maxLate = overdueInvs.reduce((mx, i) => Math.max(mx, daysLate(i)), 0);
         return { customer: c, balance: bal, maxLate, overdueCount: overdueInvs.length };
       })
       .filter((x) => x.maxLate > 0 && x.balance > 0)
       .sort((a, b) => b.balance - a.balance)
       .slice(0, 5);
-  }, [data.customers, data.invoices]);
+  }, [data.customers, data.invoices, data.paymentVouchers]);
 
   const insights = useMemo(() => {
     const out: {
@@ -706,7 +711,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       out.push({ text: `${dueTodayCount} فاتورة تستحق التحصيل اليوم حسب الموعد المحدد`, tone: "warning" });
     }
 
-    const defaulters = data.customers.filter((c) => c.status === "defaulter").length;
+    const defaulters = data.customers.filter((c) => isActiveCustomer(c) && c.status === "defaulter").length;
     if (defaulters > 0) {
       out.push({
         text: `يوجد ${defaulters} عميل في حالة تعثر — راجع قائمة المتابعة والتحصيل`,
@@ -728,7 +733,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const totalSalesRevenue = data.invoices
-      .filter((i) => (i as any).status !== "cancelled" && isInRange(i.createdAt))
+      .filter((i) => isActiveInvoice(i) && isActiveCustomer(data.customers.find((customer) => customer.id === i.customerId)) && isInRange(i.createdAt))
       .reduce((s, i) => s + (i.total || 0), 0);
 
     const totalCollections = data.payments
