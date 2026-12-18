@@ -219,8 +219,15 @@ function NewInvoicePage() {
     return { gross: lf.gross, discount: lf.discountAmount, tax: lf.taxAmount, total: lf.lineTotal };
   };
   const subtotal = products.reduce((s, p) => s + lineMetrics(p).total, 0);
-  const discountValue = Math.min(subtotal, Math.max(0, Number(discountAmt || 0)));
-  const afterDiscount = Math.max(0, subtotal - discountValue);
+  const lineGrossSubtotal = products.reduce((s, p) => s + lineMetrics(p).gross, 0);
+  const discountValue = Math.min(
+    products.length === 1 ? lineGrossSubtotal : subtotal,
+    Math.max(0, Number(discountAmt || 0)),
+  );
+  // عند وجود صنف واحد، الخصم الموجود في الكارت هو نفسه الخصم الظاهر في الملخص.
+  // لا نرسله مرة ثانية كخصم فاتورة حتى لا يُخصم مرتين في قاعدة البيانات.
+  const invoiceDiscountValue = products.length === 1 ? 0 : discountValue;
+  const afterDiscount = Math.max(0, subtotal - invoiceDiscountValue);
   const taxValue = Math.max(0, (afterDiscount * Number(taxPct || 0)) / 100);
   const totalPrice = afterDiscount + taxValue;
   const remaining = Math.max(0, totalPrice - Number(down || 0));
@@ -346,15 +353,44 @@ function NewInvoicePage() {
     return { balance, limit, wouldExceed };
   }, [customer, data.invoices, remaining]);
 
-  const addProduct = () =>
+  const addProduct = () => {
+    // عند الانتقال من صنف واحد إلى عدة أصناف، يبقى خصم الصنف على الصنف
+    // نفسه ولا يتحول بالخطأ إلى خصم عام على الفاتورة كلها.
+    if (products.length === 1 && lineMetrics(products[0]).discount > 0) {
+      setDiscountPct("");
+      setDiscountAmt("");
+    }
     setProducts((p) => [
       ...p,
       { id: crypto.randomUUID(), name: "", cost: "", price: "", quantity: "1" },
     ]);
+  };
   const removeProduct = (id: string) =>
     setProducts((p) => (p.length > 1 ? p.filter((x) => x.id !== id) : p));
   const updateProduct = (id: string, patch: Partial<ProductRow>) =>
     setProducts((p) => p.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+
+  const syncSingleProductDiscount = (amount: number) => {
+    if (products.length !== 1) return;
+    const product = products[0];
+    const gross = lineMetrics(product).gross;
+    const safeAmount = Math.min(gross, Math.max(0, Number(amount) || 0));
+    const pct = gross > 0 ? (safeAmount / gross) * 100 : 0;
+    updateProduct(product.id, { discount: safeAmount > 0 ? pct.toFixed(4) : "" });
+  };
+
+  // مزامنة الخصم القديم عند فتح مسودة/فاتورة بها صنف واحد.
+  useEffect(() => {
+    if (products.length !== 1) return;
+    const amount = lineMetrics(products[0]).discount;
+    const globalAmount = Number(discountAmt || 0);
+    if (amount > 0 && Math.abs(globalAmount - amount) > 0.009) {
+      setDiscountAmt(String(amount));
+      setDiscountPct(String(((amount / Math.max(0.01, lineMetrics(products[0]).gross)) * 100).toFixed(4)));
+    } else if (amount <= 0 && globalAmount > 0) {
+      syncSingleProductDiscount(globalAmount);
+    }
+  }, [products.length, products[0]?.id, products[0]?.discount, discountAmt]);
 
   const requestPriceOverride = () => {
     if (!isCashierMode || priceOverrideUnlocked) return;
@@ -425,8 +461,8 @@ function NewInvoicePage() {
         id: activeDraftId ?? undefined,
         customerId,
         total: totalPrice,
-        discountPct: Number(discountPct || 0),
-        discountAmount: discountValue,
+        discountPct: products.length === 1 ? 0 : Number(discountPct || 0),
+        discountAmount: invoiceDiscountValue,
         taxPct: Number(taxPct || 0),
         taxAmount: taxValue,
         notes,
@@ -628,8 +664,8 @@ function NewInvoicePage() {
         notes: productNotes,
         internalNote: notes,
         paid: isCash ? t : d,
-        discountPct: Number(discountPct || 0),
-        discountAmount: discountValue,
+        discountPct: products.length === 1 ? 0 : Number(discountPct || 0),
+        discountAmount: invoiceDiscountValue,
         taxPct: Number(taxPct || 0),
         taxAmount: taxValue,
         status: isCash ? "paid" : status,
@@ -670,8 +706,8 @@ function NewInvoicePage() {
           monthlyInstallment: m,
           firstDueDate: iso,
           notes: productNotes,
-          discountPct: Number(discountPct || 0),
-          discountAmount: discountValue,
+          discountPct: products.length === 1 ? 0 : Number(discountPct || 0),
+          discountAmount: invoiceDiscountValue,
           taxPct: Number(taxPct || 0),
           taxAmount: taxValue,
           status: isCash ? "paid" : status,
@@ -1343,7 +1379,24 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                         <div className="mt-2 grid grid-cols-1 gap-2 border-t border-border/30 pt-3 sm:grid-cols-[110px_140px_110px_minmax(0,1fr)]">
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">خصم البند %</Label>
-                            <Input type="number" min="0" max="100" value={p.discount || ""} onChange={(e) => updateProduct(p.id, { discount: e.target.value })} className="h-9 text-center" placeholder="—" />
+                            <Input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={p.discount || ""}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                updateProduct(p.id, { discount: value });
+                                if (products.length === 1) {
+                                  const pct = Math.min(100, Math.max(0, Number(value || 0)));
+                                  const amount = lineMetrics(p).gross * pct / 100;
+                                  setDiscountPct(value);
+                                  setDiscountAmt(value === "" ? "" : String(Math.round(amount * 100) / 100));
+                                }
+                              }}
+                              className="h-9 text-center"
+                              placeholder="—"
+                            />
                           </div>
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">قيمة الخصم بالجنيه</Label>
@@ -1362,6 +1415,10 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                                 const amount = Math.min(metrics.gross, Math.max(0, Number(raw) || 0));
                                 const pct = metrics.gross > 0 ? (amount / metrics.gross) * 100 : 0;
                                 updateProduct(p.id, { discount: pct ? pct.toFixed(4) : "" });
+                                if (products.length === 1) {
+                                  setDiscountAmt(amount > 0 ? String(Math.round(amount * 100) / 100) : "");
+                                  setDiscountPct(pct > 0 ? pct.toFixed(4) : "");
+                                }
                               }}
                               className="h-9 text-center font-bold tabular-nums text-warning"
                               placeholder="—"
@@ -1431,7 +1488,10 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                         const v = e.target.value;
                         setDiscountPct(v);
                         const pct = Math.min(100, Math.max(0, Number(v || 0)));
-                        setDiscountAmt(v === "" ? "" : String(Math.round((subtotal * pct) / 100)));
+                        const base = products.length === 1 ? lineGrossSubtotal : subtotal;
+                        const amount = v === "" ? 0 : Math.min(base, (base * pct) / 100);
+                        setDiscountAmt(v === "" ? "" : String(Math.round(amount * 100) / 100));
+                        if (products.length === 1) syncSingleProductDiscount(amount);
                       }}
                       className="h-11 rounded-2xl border-white/10 bg-white/[0.04] text-center"
                     />
@@ -1447,8 +1507,11 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                         const v = e.target.value;
                         setDiscountAmt(v);
                         const amt = Math.max(0, Number(v || 0));
+                        if (products.length === 1) syncSingleProductDiscount(amt);
                         setDiscountPct(
-                          v === "" || subtotal <= 0 ? "" : ((amt / subtotal) * 100).toFixed(1),
+                          v === "" || (products.length === 1 ? lineGrossSubtotal : subtotal) <= 0
+                            ? ""
+                            : ((amt / (products.length === 1 ? lineGrossSubtotal : subtotal)) * 100).toFixed(4),
                         );
                       }}
                       className="h-11 rounded-2xl border-white/10 bg-white/[0.04] text-center"
@@ -1461,8 +1524,11 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                       key={n}
                       type="button"
                       onClick={() => {
+                        const base = products.length === 1 ? lineGrossSubtotal : subtotal;
+                        const amount = Math.min(base, (base * n) / 100);
                         setDiscountPct(String(n));
-                        setDiscountAmt(String(Math.round((subtotal * n) / 100)));
+                        setDiscountAmt(String(Math.round(amount * 100) / 100));
+                        if (products.length === 1) syncSingleProductDiscount(amount);
                       }}
                       className="rounded-xl bg-white/[0.05] px-4 py-2 text-[10px] font-black tracking-widest text-muted-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground active:scale-95"
                     >
@@ -1474,6 +1540,7 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                     onClick={() => {
                       setDiscountPct("");
                       setDiscountAmt("");
+                      if (products.length === 1) syncSingleProductDiscount(0);
                     }}
                     className="rounded-xl bg-white/[0.05] px-4 py-2 text-[10px] font-black tracking-widest text-muted-foreground/80 hover:bg-danger/10 hover:text-danger active:scale-95"
                   >
