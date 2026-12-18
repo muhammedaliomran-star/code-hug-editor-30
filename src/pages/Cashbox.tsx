@@ -149,7 +149,7 @@ function CashboxPageContent() {
             <MetricCard
               className="h-full"
               icon={TrendingUp}
-              label="صافي حركة الفترة"
+              label="صافي التدفق خلال الفترة"
               value={periodStats.net}
               format={(n) => `${fmt(n)} ${cur}`}
               masked={privacy}
