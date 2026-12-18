@@ -370,7 +370,7 @@ function InvoicesPage() {
       if (remaining > 0) activeSalesTotal += remaining;
       if (remaining > 0 && daysLate(i) > 0) overdueCount++;
       
-      const invDate = new Date(i.createdAt);
+      const invDate = new Date(i.date || i.createdAt);
       if (invDate >= monthStart && invDate <= monthEnd) {
         monthSales += i.total;
       }
@@ -449,12 +449,12 @@ function InvoicesPage() {
       })
       .filter((i) => {
         if (!fromTs && !toTs) return true;
-        const t = new Date(i.createdAt).getTime();
+        const t = new Date(i.date || i.createdAt).getTime();
         if (fromTs && t < fromTs) return false;
         if (toTs && t > toTs) return false;
         return true;
       })
-      .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+      .sort((a, b) => +new Date(b.date || b.createdAt) - +new Date(a.date || a.createdAt));
   }, [data, q, tab, dateFrom, dateTo, customerFilter, paymentFilter, invoicePaymentStatusFilter, branchFilter, isAllBranches, activeBranchId, mainBranchId, shopSettings.invoicePrefix]);
 
   const serverPagingEligible = true;
@@ -880,6 +880,7 @@ function InvoicesPage() {
                       <div className="min-w-0 text-right">
                         <div className="font-mono text-xs font-bold text-muted-foreground">#{invoiceNumber(data.invoices, inv.id, shopSettings.invoicePrefix)}</div>
                         <div className="font-bold truncate">{cust?.name ?? "عميل محذوف"}</div>
+                        <div className="mt-1 text-[10px] text-muted-foreground">تاريخ الفاتورة: {isoToDDMMYYYY((inv.date || inv.createdAt).slice(0, 10))}</div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0", isDeleted || isArchived ? "bg-foreground/[0.06] text-muted-foreground border-border/30" : invoiceMeta.className)}>{status}</Badge>
                           {!isDeleted && !isArchived && <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0", paymentMeta.className)}>{paymentMeta.label}</Badge>}

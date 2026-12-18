@@ -131,6 +131,7 @@ function NewInvoicePage() {
   const [down, setDown] = useState("");
   const [monthly, setMonthly] = useState("");
   const [count, setCount] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState<Date>(new Date());
   const [date, setDate] = useState<Date | undefined>(undefined);
   const [notes, setNotes] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
@@ -586,7 +587,8 @@ function NewInvoicePage() {
       );
     }
 
-    const iso = isCash ? format(new Date(), "yyyy-MM-dd") : format(date as Date, "yyyy-MM-dd");
+    const invoiceIso = format(invoiceDate, "yyyy-MM-dd");
+    const iso = isCash ? invoiceIso : format(date as Date, "yyyy-MM-dd");
     const summary = validProducts
       .map((p) => `${p.name.trim()}${Number(p.quantity) > 1 ? ` ×${p.quantity}` : ""}`)
       .join("، ");
@@ -614,6 +616,7 @@ function NewInvoicePage() {
       }
       const invoiceInput = {
         customerId,
+        date: invoiceIso,
         total: t,
         downPayment: isCash ? t : d,
         monthlyInstallment: m,
@@ -689,6 +692,7 @@ function NewInvoicePage() {
         })
         : await db.addInvoice(invoiceInput);
       if (!invId) throw new Error("تعذر إنشاء الفاتورة");
+      if (activeDraftId) await db.setInvoiceDate(invId, invoiceIso);
       const savedInvoiceCode = (await db.getInvoiceNumber(invId)) || invoiceCode;
 
       // ختم الفاتورة بالفرع النشط
@@ -721,7 +725,7 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
           brandSub: shop.shopName ? esc(shop.shopName) : undefined,
           meta: [
             { label: "رقم الفاتورة", value: savedInvoiceCode },
-            { label: "التاريخ", value: format(new Date(), "yyyy/MM/dd HH:mm") },
+            { label: "التاريخ", value: format(invoiceDate, "yyyy/MM/dd") },
             ...(shop.taxNumber ? [{ label: "الرقم الضريبي", value: esc(shop.taxNumber) }] : []),
           ],
           kpis: [{ label: "الإجمالي", value: `${fmt(t)} ${cur}`, tone: "brand" }],
@@ -1087,6 +1091,24 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="rounded-[1.75rem] border border-border/30 p-5 space-y-2">
+                <Label className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
+                  تاريخ الفاتورة
+                </Label>
+                <DatePickerField
+                  value={format(invoiceDate, "yyyy-MM-dd")}
+                  onChange={(value) => {
+                    const next = new Date(`${value}T12:00:00`);
+                    if (!Number.isNaN(next.getTime())) setInvoiceDate(next);
+                  }}
+                  placeholder="اختار تاريخ الفاتورة"
+                  className="h-11 rounded-xl"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  هذا هو التاريخ الذي سيظهر في الفاتورة والتقارير، ولا يغيّر تاريخ أول قسط.
+                </p>
               </div>
             </div>
           )}

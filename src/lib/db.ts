@@ -1219,6 +1219,14 @@ export const db = {
       return input.invoiceId;
     }
   },
+  async setInvoiceDate(invoiceId: string, invoiceDate: string) {
+    const { error } = await (supabase.rpc as any)("set_sale_invoice_date", {
+      p_invoice_id: invoiceId,
+      p_invoice_date: invoiceDate,
+    });
+    if (error) throw error;
+    await fetchAll();
+  },
   async revertInvoiceToSalesDraft(invoiceId: string) {
     const draftId = crypto.randomUUID();
     const { data, error } = await (supabase.rpc as any)("revert_sale_invoice_to_draft", {
@@ -1305,12 +1313,18 @@ export const db = {
     };
     let data: unknown;
     try {
-      const result = await (supabase.rpc as any)("create_sale_with_workflow_v3", rpcArgs);
+      const result = await (supabase.rpc as any)("create_sale_with_workflow_v4", {
+        ...rpcArgs,
+        p_invoice_date: inv.date ?? new Date().toISOString().slice(0, 10),
+      });
       data = result.data;
       if (result.error) throw result.error;
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
-      await enqueueFinancialRpc("create_sale_with_workflow_v3", rpcArgs);
+      await enqueueFinancialRpc("create_sale_with_workflow_v4", {
+        ...rpcArgs,
+        p_invoice_date: inv.date ?? new Date().toISOString().slice(0, 10),
+      });
       return invoiceId;
     }
     if (error) throw error;
