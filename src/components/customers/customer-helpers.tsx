@@ -59,11 +59,11 @@ export function SortChip({
   );
 }
 
-export function customerMetrics(invoices: Invoice[], c: Customer) {
+export function customerMetrics(invoices: Invoice[], c: Customer, standaloneReceipts = 0) {
   const mine = invoices.filter((i) => i.customerId === c.id);
   const totalCharged = mine.reduce((s, i) => s + i.total, 0) + (c.openingBalance || 0);
-  const totalPaid = mine.reduce((s, i) => s + i.paid, 0);
-  const balance = totalCharged - totalPaid;
+  const totalPaid = mine.reduce((s, i) => s + i.paid, 0) + standaloneReceipts;
+  const balance = Math.max(0, totalCharged - totalPaid);
   const worstLate = Math.max(0, ...mine.map(daysLate));
   const paidPct =
     totalCharged > 0 ? Math.min(100, Math.round((totalPaid / totalCharged) * 100)) : 0;
@@ -139,7 +139,9 @@ export function buildTimeline(c: Customer, invoices: Invoice[], payments: Paymen
       id: `pay-${p.id}`,
       date: p.paidAt,
       kind: "payment",
-      description: `سداد على فاتورة ${inv?.notes ? `«${inv.notes}»` : inv ? `#${invoiceNumber(invoices, inv.id)}` : "—"}`,
+      description: inv
+        ? `سداد على فاتورة ${inv.notes ? `«${inv.notes}»` : `#${invoiceNumber(invoices, inv.id)}`}`
+        : "سند قبض مستقل على حساب العميل",
       amount: p.amount,
     });
   }

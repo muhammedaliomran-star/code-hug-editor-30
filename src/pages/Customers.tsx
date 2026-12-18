@@ -162,10 +162,13 @@ function CustomersPage() {
     }
   }, [location.search]);
 
-  const enriched = useMemo(
-    () => data.customers.map((c) => ({ c, m: customerMetrics(data.invoices, c) })),
-    [data.customers, data.invoices],
-  );
+  const enriched = useMemo(() => data.customers.map((c) => {
+    const standaloneReceipts = data.paymentVouchers
+      .filter((voucher) => voucher.customerId === c.id && voucher.type === "receipt")
+      .filter((voucher) => (voucher.status ?? "active") === "active" && !voucher.paymentId)
+      .reduce((sum, voucher) => sum + voucher.amount, 0);
+    return { c, m: customerMetrics(data.invoices, c, standaloneReceipts) };
+  }), [data.customers, data.invoices, data.paymentVouchers]);
 
   const counts = useMemo(() => {
     let overdue = 0,
@@ -212,6 +215,13 @@ function CustomersPage() {
       if (now - t <= week) thisWeek += p.amount;
       else if (now - t <= 2 * week) prevWeek += p.amount;
       if (t >= monthStart && t <= now) thisMonth += p.amount;
+    }
+    for (const voucher of data.paymentVouchers) {
+      if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      const t = new Date(`${voucher.voucherDate}T12:00:00`).getTime();
+      if (now - t <= week) thisWeek += voucher.amount;
+      else if (now - t <= 2 * week) prevWeek += voucher.amount;
+      if (t >= monthStart && t <= now) thisMonth += voucher.amount;
     }
     const debtors = enriched.filter((x) => x.m.balance > 0).length;
     dueTodayAmount = enriched

@@ -495,6 +495,11 @@ export async function invalidateCache(table?: string) {
         amount: Number(r.amount) / 100, type: r.type, paymentMethod: r.payment_method,
         description: r.description, voucherDate: r.voucher_date, createdAt: r.created_at,
         partyName: r.party_name, partyPhone: r.party_phone,
+        paymentId: (r as any).payment_id ?? null,
+        accountId: (r as any).account_id ?? null,
+        status: ((r as any).status ?? "active") as "active" | "voided",
+        voidedAt: (r as any).voided_at ?? null,
+        voidReason: (r as any).void_reason ?? null,
       }),
     },
     stock_items: {

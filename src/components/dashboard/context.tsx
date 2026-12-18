@@ -167,15 +167,33 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return t >= rangeBounds.start.getTime() && t <= rangeBounds.end.getTime();
   };
 
-  const totalDebt =
-    data.invoices.reduce((s, i) => s + (i.total - i.paid), 0) +
-    data.customers.reduce((s, c) => s + (c.openingBalance || 0), 0);
+  const standaloneReceiptsByCustomer = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const voucher of data.paymentVouchers) {
+      if (voucher.type !== "receipt" || !voucher.customerId || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      totals.set(voucher.customerId, (totals.get(voucher.customerId) ?? 0) + voucher.amount);
+    }
+    return totals;
+  }, [data.paymentVouchers]);
+
+  const totalDebt = data.customers.reduce((sum, customer) => {
+    const invoiceDebt = data.invoices
+      .filter((invoice) => invoice.customerId === customer.id && invoice.status !== "cancelled")
+      .reduce((subtotal, invoice) => subtotal + Math.max(0, invoice.total - invoice.paid), 0);
+    const openingDebt = Math.max(0, (customer.openingBalance || 0) - (standaloneReceiptsByCustomer.get(customer.id) ?? 0));
+    return sum + invoiceDebt + openingDebt;
+  }, 0);
 
   const rangeCollected = useMemo(() => {
-    return data.payments
+    const invoicePayments = data.payments
       .filter((p) => isInRange(p.paidAt))
       .reduce((s, p) => s + p.amount, 0);
-  }, [data.payments, rangeBounds]);
+    const standaloneReceipts = data.paymentVouchers
+      .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active")
+      .filter((voucher) => isInRange(`${voucher.voucherDate}T12:00:00`))
+      .reduce((s, voucher) => s + voucher.amount, 0);
+    return invoicePayments + standaloneReceipts;
+  }, [data.payments, data.paymentVouchers, rangeBounds]);
 
   const inventoryStats = useMemo(() => {
     let totalCostValuation = 0;
@@ -387,6 +405,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const i = idxOf(p.paidAt);
       if (i >= 0) payments[i] += p.amount;
     }
+    for (const voucher of data.paymentVouchers) {
+      if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      const i = idxOf(`${voucher.voucherDate}T12:00:00`);
+      if (i >= 0) payments[i] += voucher.amount;
+    }
     const invoiced = zero();
     const invoiceIdsByMonth = keys.map(() => new Set<string>());
     for (const inv of data.invoices) {
@@ -494,6 +517,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     data.customers,
     data.invoiceItems,
     data.returns,
+    data.paymentVouchers,
   ]);
 
   const expenseBreakdown = useMemo(() => {
@@ -527,6 +551,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const slot = months.find((mm) => mm.key === key);
       if (slot) slot.total = (slot.total ?? 0) + p.amount;
     }
+    for (const voucher of data.paymentVouchers) {
+      if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      const d = new Date(`${voucher.voucherDate}T12:00:00`);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const slot = months.find((mm) => mm.key === key);
+      if (slot) slot.total = (slot.total ?? 0) + voucher.amount;
+    }
 
     const next = new Date(today.getFullYear(), today.getMonth() + 1, 1);
     const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
@@ -554,9 +585,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     });
     return months;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.payments, data.invoices]);
+  }, [data.payments, data.paymentVouchers, data.invoices]);
 
-  const hasTrendData = data.payments.length > 0;
+  const hasTrendData = data.payments.length > 0 || data.paymentVouchers.some((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active");
 
   const statusData = useMemo(() => {
     let committed = 0,
