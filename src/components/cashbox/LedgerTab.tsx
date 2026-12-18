@@ -15,6 +15,9 @@ import {
   Pencil,
   Calendar,
   Info,
+  ChevronDown,
+  ChevronUp,
+  Layers,
 } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { useMemo, useState } from "react";
@@ -53,6 +56,8 @@ export function LedgerTab() {
 
   const operators = Array.from(new Set(filteredLedger.map((tx) => tx.performedBy || "النظام")));
   const [selectedTransaction, setSelectedTransaction] = useState<(typeof filteredLedger)[number] | null>(null);
+  const [groupedView, setGroupedView] = useState(true);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   const dateGroups = useMemo(() => {
     const groups = new Map<string, { label: string; in: number; out: number; count: number }>();
@@ -98,6 +103,23 @@ export function LedgerTab() {
     return customer?.name || voucher?.partyName || "";
   };
 
+  const customerGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; customer: string; date: string; entries: (typeof filteredLedger)[number][]; inflow: number; outflow: number }>();
+    filteredLedger.forEach((tx) => {
+      const customer = transactionCustomerName(tx) || "حركات عامة";
+      const date = new Date(tx.date);
+      const dateKey = date.toISOString().slice(0, 10);
+      const dateLabel = date.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+      const key = `${customer}|${dateKey}`;
+      const group = groups.get(key) || { key, customer, date: dateLabel, entries: [], inflow: 0, outflow: 0 };
+      group.entries.push(tx);
+      if (tx.type === "in") group.inflow += tx.amount;
+      else group.outflow += tx.amount;
+      groups.set(key, group);
+    });
+    return Array.from(groups.values());
+  }, [filteredLedger]);
+
   const sourceMeta = (source: string) => {
     if (source === "invoice_downpayment") return { label: "فاتورة نقدية", className: "border-sky-500/20 text-sky-600 bg-sky-500/10" };
     if (source === "payment_installment") return { label: "تحصيل قسط", className: "border-cyan-500/20 text-cyan-600 bg-cyan-500/10" };
@@ -116,6 +138,15 @@ export function LedgerTab() {
     deleteManualTransaction(id.replace("man-", ""));
     toast.success("تم حذف المعاملة اليدوية");
     refreshAll();
+  };
+
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   return (
@@ -187,6 +218,16 @@ export function LedgerTab() {
           </Select>
 
           <Button
+            variant={groupedView ? "secondary" : "outline"}
+            size="sm"
+            onClick={() => setGroupedView((value) => !value)}
+            className="h-9 rounded-xl text-xs font-semibold gap-1.5"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            {groupedView ? "عرض مفصل" : "تجميع حسب العميل"}
+          </Button>
+
+          <Button
             variant="outline"
             size="sm"
             onClick={handlePrintStatement}
@@ -234,6 +275,75 @@ export function LedgerTab() {
         </div>
       )}
 
+      {groupedView && (
+        <div className="space-y-3">
+          {customerGroups.map((group) => {
+            const expanded = expandedGroups.has(group.key);
+            return (
+              <section key={group.key} className="overflow-hidden rounded-2xl border border-foreground/10 bg-card">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.key)}
+                  className="flex w-full items-center justify-between gap-4 p-4 text-right transition-colors hover:bg-primary/5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-black text-foreground">{group.customer}</div>
+                    <div className="mt-1 text-[11px] text-muted-foreground">{group.date} • {group.entries.length} عملية</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-4">
+                    <span className="hidden text-left text-[11px] sm:block">
+                      <span className="block text-success">داخل +{fmt(group.inflow)} {cur}</span>
+                      <span className="block text-danger">خارج -{fmt(group.outflow)} {cur}</span>
+                    </span>
+                    <span className={cn("text-base font-black tabular-nums", group.inflow - group.outflow >= 0 ? "text-success" : "text-danger")}>
+                      {group.inflow - group.outflow >= 0 ? "+" : ""}{fmt(group.inflow - group.outflow)} {cur}
+                    </span>
+                    {expanded ? <ChevronUp className="h-4 w-4 text-primary" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                  </div>
+                </button>
+                {expanded && (
+                  <div className="border-t border-foreground/10 divide-y divide-foreground/10">
+                    {group.entries.map((tx) => {
+                      const isPositive = tx.type === "in";
+                      return (
+                        <div key={tx.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="font-bold">{transactionTitle(tx)}</div>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                              <span>{new Date(tx.date).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })}</span>
+                              <span>•</span>
+                              <span>{accounts.find((a) => a.id === tx.accountId)?.name || "الدرج الرئيسي"}</span>
+                              <Badge variant="outline" className={cn("text-[10px]", sourceMeta(tx.source).className)}>{sourceMeta(tx.source).label}</Badge>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 sm:justify-end">
+                            <div className="text-left">
+                              <div className={cn("text-lg font-black tabular-nums", isPositive ? "text-success" : "text-danger")}>
+                                {isPositive ? "+" : "-"}{fmt(tx.amount)} {cur}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">الرصيد: {fmt(tx.runningBalance || 0)} {cur}</div>
+                            </div>
+                            <Button variant="outline" size="sm" className="h-9 rounded-xl text-xs" onClick={() => showDetails(tx)}>
+                              تفاصيل
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+          {customerGroups.length === 0 && (
+            <p className="rounded-2xl border border-foreground/10 bg-card py-12 text-center text-xs text-muted-foreground">
+              لا توجد حركات مسجلة تطابق محددات البحث الحالية.
+            </p>
+          )}
+        </div>
+      )}
+
+      {!groupedView && <>
       {/* Mobile cards (Phase 4) */}
       <div className="flex flex-col gap-2 md:hidden">
         {filteredLedger.map((tx) => {
@@ -419,6 +529,7 @@ export function LedgerTab() {
           </table>
         </div>
       </div>
+      </>}
 
       <Dialog open={!!selectedTransaction} onOpenChange={(open) => !open && setSelectedTransaction(null)}>
         <DialogContent dir="rtl" className="max-w-md">
