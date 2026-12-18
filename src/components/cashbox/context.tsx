@@ -31,8 +31,10 @@ type CashboxSourceFilter = "all" | "invoice_downpayment" | "payment_installment"
 
 interface CashboxContextValue {
   invoices: any[];
+  customers: any[];
   expenses: any[];
   payments: any[];
+  paymentVouchers: any[];
   loading: boolean;
   cur: string;
   shopSettings: any;
@@ -142,7 +144,7 @@ export function useCashbox() {
 }
 
 export function CashboxProvider({ children }: { children: ReactNode }) {
-  const { invoices, expenses, payments, paymentVouchers, loading } = useDB();
+  const { invoices, customers, expenses, payments, paymentVouchers, loading } = useDB();
   const { settings: shopSettings } = useShopSettings();
   const cur = shopSettings.currency || "ج.م";
 
@@ -610,8 +612,10 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
 
   const value: CashboxContextValue = {
     invoices,
+    customers,
     expenses,
     payments,
+    paymentVouchers,
     loading,
     cur,
     shopSettings,

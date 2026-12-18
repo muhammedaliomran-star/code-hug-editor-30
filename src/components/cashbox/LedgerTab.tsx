@@ -17,12 +17,24 @@ import {
   Info,
 } from "lucide-react";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
+import { useMemo, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export function LedgerTab() {
   const confirm = useConfirm();
   const {
     cur,
     accounts,
+    invoices,
+    customers,
+    paymentVouchers,
+    periodStats,
     filteredLedger,
     searchQuery,
     setSearchQuery,
@@ -40,6 +52,46 @@ export function LedgerTab() {
   } = useCashbox();
 
   const operators = Array.from(new Set(filteredLedger.map((tx) => tx.performedBy || "النظام")));
+  const [selectedTransaction, setSelectedTransaction] = useState<(typeof filteredLedger)[number] | null>(null);
+
+  const dateGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; in: number; out: number; count: number }>();
+    filteredLedger.forEach((tx) => {
+      const date = new Date(tx.date);
+      const key = date.toISOString().slice(0, 10);
+      const current = groups.get(key) || { label: date.toLocaleDateString("ar-EG", { day: "numeric", month: "long" }), in: 0, out: 0, count: 0 };
+      if (tx.source.startsWith("transfer")) return;
+      if (tx.type === "in") current.in += tx.amount;
+      else current.out += tx.amount;
+      current.count += 1;
+      groups.set(key, current);
+    });
+    return Array.from(groups.values());
+  }, [filteredLedger]);
+
+  const transactionDetails = (tx: (typeof filteredLedger)[number]) => {
+    const invoice = tx.referenceId ? invoices.find((item: any) => item.id === tx.referenceId) : undefined;
+    const voucher = tx.source === "payment_voucher" && tx.referenceId
+      ? paymentVouchers.find((item: any) => item.id === tx.referenceId)
+      : undefined;
+    const customerId = invoice?.customerId || voucher?.customerId;
+    const customer = customerId ? customers.find((item: any) => item.id === customerId) : undefined;
+    return { invoice, voucher, customer };
+  };
+
+  const transactionTitle = (tx: (typeof filteredLedger)[number]) => {
+    const { invoice, voucher, customer } = transactionDetails(tx);
+    if (tx.source === "payment_installment") {
+      return `تحصيل قسط${customer?.name ? ` من ${customer.name}` : ""}${invoice?.invoiceNumber ? ` — فاتورة #${invoice.invoiceNumber}` : ""}`;
+    }
+    if (tx.source === "invoice_downpayment") {
+      return `مقدم فاتورة${customer?.name ? ` من ${customer.name}` : ""}${invoice?.invoiceNumber ? ` — فاتورة #${invoice.invoiceNumber}` : ""}`;
+    }
+    if (tx.source === "payment_voucher" && (voucher?.partyName || customer?.name)) {
+      return `سند قبض من ${voucher?.partyName || customer?.name}`;
+    }
+    return tx.title;
+  };
 
   const sourceMeta = (source: string) => {
     if (source === "invoice_downpayment") return { label: "فاتورة نقدية", className: "border-sky-500/20 text-sky-600 bg-sky-500/10" };
@@ -51,9 +103,7 @@ export function LedgerTab() {
   };
 
   const showDetails = (tx: (typeof filteredLedger)[number]) => {
-    toast.info(`${tx.category} — ${tx.title}`, {
-      description: `المبلغ: ${fmt(tx.amount)} ${cur}${tx.referenceId ? ` • المرجع: ${tx.referenceId.slice(0, 8)}` : ""}`,
-    });
+    setSelectedTransaction(tx);
   };
 
   const handleDeleteManual = async (id: string) => {
@@ -143,6 +193,42 @@ export function LedgerTab() {
         </div>
       </div>
 
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-foreground/10 bg-card p-4">
+          <span className="block text-[10px] text-muted-foreground">عدد العمليات</span>
+          <strong className="text-xl tabular-nums">{filteredLedger.length}</strong>
+        </div>
+        <div className="rounded-2xl border border-success/20 bg-success/5 p-4">
+          <span className="block text-[10px] text-muted-foreground">إجمالي الداخل</span>
+          <strong className="text-xl text-success tabular-nums">+{fmt(periodStats.inflow)} {cur}</strong>
+        </div>
+        <div className="rounded-2xl border border-danger/20 bg-danger/5 p-4">
+          <span className="block text-[10px] text-muted-foreground">إجمالي الخارج</span>
+          <strong className="text-xl text-danger tabular-nums">-{fmt(periodStats.outflow)} {cur}</strong>
+        </div>
+        <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+          <span className="block text-[10px] text-muted-foreground">صافي الحركة</span>
+          <strong className={cn("text-xl tabular-nums", periodStats.net >= 0 ? "text-success" : "text-danger")}>
+            {periodStats.net >= 0 ? "+" : ""}{fmt(periodStats.net)} {cur}
+          </strong>
+        </div>
+      </div>
+
+      {dateGroups.length > 1 && (
+        <div className="flex gap-3 overflow-x-auto pb-1">
+          {dateGroups.map((group) => (
+            <div key={group.label} className="min-w-[170px] rounded-xl border border-foreground/10 bg-card/70 px-4 py-3">
+              <strong className="block text-xs">{group.label}</strong>
+              <span className="text-[10px] text-muted-foreground">{group.count} عملية</span>
+              <div className="mt-1 flex gap-3 text-[10px] tabular-nums">
+                <span className="text-success">+{fmt(group.in)}</span>
+                <span className="text-danger">-{fmt(group.out)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Mobile cards (Phase 4) */}
       <div className="flex flex-col gap-2 md:hidden">
         {filteredLedger.map((tx) => {
@@ -152,9 +238,9 @@ export function LedgerTab() {
             <div key={tx.id} className="rounded-2xl border border-foreground/10 bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-foreground">{tx.title}</p>
+                  <p className="truncate text-sm font-bold text-foreground">{transactionTitle(tx)}</p>
                   <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                    {new Date(tx.date).toLocaleDateString("ar-EG")} • {acc?.name || "الدرج الرئيسي"}
+                    {new Date(tx.date).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })} • {acc?.name || "الدرج الرئيسي"}
                   </p>
                 </div>
                 <span
@@ -227,11 +313,11 @@ export function LedgerTab() {
             <thead>
               <tr className="border-b border-[var(--hairline)] bg-muted/40 text-muted-foreground font-bold">
                 <th className="p-3.5 w-24">التاريخ والوقت</th>
-                <th className="p-3.5">البيان / المعاملة</th>
+                <th className="p-4">نوع العملية والبيان</th>
                 <th className="p-3.5">التصنيف والمصدر</th>
                 <th className="p-3.5">الحساب / الخزينة</th>
                 <th className="p-3.5 text-left">المبلغ</th>
-                <th className="p-3.5 text-left">الرصيد التراكمي</th>
+                <th className="p-4 text-left">الرصيد بعد العملية</th>
                 <th className="p-3.5 text-center w-16">إجراء</th>
               </tr>
             </thead>
@@ -242,25 +328,25 @@ export function LedgerTab() {
 
                 return (
                   <tr key={tx.id} className="hover:bg-muted/20 transition-colors">
-                    <td className="p-3.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                    <td className="p-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
                       {new Date(tx.date).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })}
                     </td>
-                    <td className="p-3.5">
-                      <div className="font-bold text-foreground">{tx.title}</div>
+                    <td className="p-4">
+                      <div className="font-bold text-foreground">{transactionTitle(tx)}</div>
                     </td>
-                    <td className="p-3.5">
+                    <td className="p-4">
                       <Badge variant="outline" className={cn("text-[10px] font-semibold", sourceMeta(tx.source).className)}>
                         {sourceMeta(tx.source).label}
                       </Badge>
                       <div className="text-[10px] text-muted-foreground mt-1">{tx.category}</div>
                     </td>
-                    <td className="p-3.5">
+                    <td className="p-4">
                       <span className="font-semibold text-[11px] flex items-center gap-1.5">
                         <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                         {acc?.name || "الدرج الرئيسي"}
                       </span>
                     </td>
-                    <td className="p-3.5 text-left whitespace-nowrap">
+                    <td className="p-4 text-left whitespace-nowrap">
                       <span
                         className={cn(
                           "text-sm font-black tabular-nums",
@@ -270,10 +356,11 @@ export function LedgerTab() {
                         {isPositive ? "+" : "-"}{fmt(tx.amount)} {cur}
                       </span>
                     </td>
-                    <td className="p-3.5 text-left whitespace-nowrap font-bold font-mono text-foreground">
-                      {fmt(tx.runningBalance || 0)} {cur}
+                    <td className="p-4 text-left whitespace-nowrap font-bold font-mono text-foreground">
+                      <span className="block text-sm">{fmt(tx.runningBalance || 0)} {cur}</span>
+                      <span className="text-[10px] text-muted-foreground">الرصيد بعد العملية</span>
                     </td>
-                    <td className="p-3.5 text-center">
+                    <td className="p-4 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <Button
                           variant="ghost"
@@ -321,6 +408,40 @@ export function LedgerTab() {
           </table>
         </div>
       </div>
+
+      <Dialog open={!!selectedTransaction} onOpenChange={(open) => !open && setSelectedTransaction(null)}>
+        <DialogContent dir="rtl" className="max-w-md">
+          {selectedTransaction && (() => {
+            const details = transactionDetails(selectedTransaction);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>تفاصيل الحركة</DialogTitle>
+                  <DialogDescription>{transactionTitle(selectedTransaction)}</DialogDescription>
+                </DialogHeader>
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div className="col-span-2 rounded-xl border border-foreground/10 bg-muted/30 p-4">
+                    <span className="block text-[10px] text-muted-foreground">المبلغ</span>
+                    <strong className={cn("text-2xl", selectedTransaction.type === "in" ? "text-success" : "text-danger")}>
+                      {selectedTransaction.type === "in" ? "+" : "-"}{fmt(selectedTransaction.amount)} {cur}
+                    </strong>
+                  </div>
+                  <div><span className="block text-[10px] text-muted-foreground">المصدر</span><strong>{sourceMeta(selectedTransaction.source).label}</strong></div>
+                  <div><span className="block text-[10px] text-muted-foreground">الحساب</span><strong>{accounts.find((a) => a.id === selectedTransaction.accountId)?.name || "الدرج الرئيسي"}</strong></div>
+                  <div><span className="block text-[10px] text-muted-foreground">التاريخ والوقت</span><strong>{new Date(selectedTransaction.date).toLocaleString("ar-EG")}</strong></div>
+                  <div><span className="block text-[10px] text-muted-foreground">منفذ العملية</span><strong>{selectedTransaction.performedBy || "النظام"}</strong></div>
+                  {details.customer && <div><span className="block text-[10px] text-muted-foreground">العميل</span><strong>{details.customer.name}</strong></div>}
+                  {details.invoice && <div><span className="block text-[10px] text-muted-foreground">رقم الفاتورة</span><strong>#{details.invoice.invoiceNumber || selectedTransaction.referenceId?.slice(0, 8)}</strong></div>}
+                  {selectedTransaction.referenceId && <div><span className="block text-[10px] text-muted-foreground">رقم المرجع</span><strong className="font-mono text-xs">{selectedTransaction.referenceId}</strong></div>}
+                  {(details.voucher?.description || details.invoice?.internalNote || details.invoice?.notes) && (
+                    <div className="col-span-2"><span className="block text-[10px] text-muted-foreground">الملاحظات</span><p className="mt-1 text-xs">{details.voucher?.description || details.invoice?.internalNote || details.invoice?.notes}</p></div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
