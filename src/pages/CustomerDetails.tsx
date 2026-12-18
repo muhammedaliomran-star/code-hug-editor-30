@@ -101,7 +101,10 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     voided: false,
     independentVoucher: true,
   }));
-  const payments = [
+  const payments = [...customerPayments, ...independentPayments]
+    .filter((payment) => !payment.voided)
+    .sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  const displayPayments = [
     ...invoices
       .filter((invoice) => Number(invoice.downPayment ?? 0) > 0)
       .map((invoice) => ({
@@ -115,10 +118,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
         voided: false,
         downPayment: true,
       })),
-    ...customerPayments,
-    ...independentPayments,
+    ...payments,
   ]
-    .filter((payment) => !payment.voided)
     .sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   const matchesDate = (value: string) => {
     const date = value.slice(0, 10);
@@ -134,16 +135,17 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   };
   const filteredInvoices = invoices.filter((invoice) => matchesDate(invoice.date || invoice.createdAt) && (statusFilter === "all" || invoiceStatus(invoice) === statusFilter));
   const filteredInvoiceIds = new Set(filteredInvoices.map((invoice) => invoice.id));
-  const filteredPayments = payments.filter((payment) => matchesDate(payment.paidAt) && (statusFilter === "all" || filteredInvoiceIds.has(payment.invoiceId) || Boolean((payment as any).independentVoucher)));
+  const filteredPayments = displayPayments.filter((payment) => matchesDate(payment.paidAt) && (statusFilter === "all" || filteredInvoiceIds.has(payment.invoiceId) || Boolean((payment as any).independentVoucher)));
   const legacyInstallments = remoteDetails?.legacyInstallments ?? [];
   const paperPayments = remoteDetails?.paperPayments ?? [];
   const filteredLegacyInstallments = legacyInstallments.filter((row) => matchesDate(row.dueDate) && (statusFilter === "all" || statusFilter === row.status));
-  const timeline = buildTimeline(c, filteredInvoices, filteredPayments);
+  const timelinePayments = filteredPayments.filter((payment) => !(payment as any).downPayment);
+  const timeline = buildTimeline(c, filteredInvoices, timelinePayments);
   const installmentRows = invoices.flatMap((invoice) => calculateInstallmentSchedule(invoice, payments).map((row) => ({ invoice, row })));
   const nextInvoiceInstallment = installmentRows.filter(({ row }) => row.status !== "paid").sort((a, b) => a.row.dueDate.getTime() - b.row.dueDate.getTime())[0];
   const nextLegacyInstallment = legacyInstallments.filter((row) => row.remainingAmount > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
   const nextInstallment = nextLegacyInstallment || nextInvoiceInstallment;
-  const lastPayment = payments[0];
+  const lastPayment = displayPayments[0];
   const initials = c.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("") || "؟";
   const paperStats = (() => {
     const paidMonths = new Set(paperPayments.map((payment) => String(payment.paperMonth).slice(0, 7)));
