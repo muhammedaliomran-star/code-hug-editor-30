@@ -103,6 +103,15 @@ export default function PaymentsPage() {
     [invoices, dialogPartyId],
   );
 
+  const selectedPaymentRemaining = useMemo(() => {
+    if (dialogType !== "receipt" || editingVoucher || dialogInvoiceId === "independent") return null;
+    if (dialogInvoiceId.startsWith("legacy:")) {
+      return dialogLegacyInstallments.find((item) => `legacy:${item.id}` === dialogInvoiceId)?.remainingAmount ?? null;
+    }
+    const invoice = dialogInvoices.find((item) => item.id === dialogInvoiceId);
+    return invoice ? Math.max(0, invoice.total - invoice.paid) : null;
+  }, [dialogType, editingVoucher, dialogInvoiceId, dialogLegacyInstallments, dialogInvoices]);
+
   useEffect(() => {
     if (dialogType !== "receipt" || !dialogPartyId || editingVoucher) {
       setDialogLegacyInstallments([]);
@@ -129,6 +138,11 @@ export default function PaymentsPage() {
       ? current
       : dialogInvoices[0]?.id ?? (dialogLegacyInstallments.find((row) => row.remainingAmount > 0)?.id ? `legacy:${dialogLegacyInstallments.find((row) => row.remainingAmount > 0).id}` : "independent"));
   }, [dialogInvoices, dialogLegacyInstallments, dialogPartyId, dialogType, editingVoucher]);
+
+  useEffect(() => {
+    if (dialogType !== "receipt" || editingVoucher) return;
+    setDialogAmount(selectedPaymentRemaining === null ? "" : String(selectedPaymentRemaining));
+  }, [dialogType, editingVoucher, selectedPaymentRemaining]);
 
   const refreshOfflineQueue = () => setOfflineQueue(getOfflineQueue());
   const openAudit = () => {
@@ -305,6 +319,10 @@ export default function PaymentsPage() {
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       toast.error("أدخل مبلغاً أكبر من صفر");
+      return;
+    }
+    if (selectedPaymentRemaining !== null && amount > selectedPaymentRemaining) {
+      toast.error(`المبلغ أكبر من المتبقي (${fmt(selectedPaymentRemaining)} ج.م)`);
       return;
     }
     if (!voucherDateValue) {
@@ -1113,14 +1131,17 @@ export default function PaymentsPage() {
               <section className="space-y-3 border-t border-foreground/10 pt-5">
                 <h3 className="text-sm font-bold text-foreground">البيانات المالية</h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label className="pr-1 text-xs font-bold text-muted-foreground">المبلغ</Label>
+                  <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="pr-1 text-xs font-bold text-muted-foreground">المبلغ</Label>
+                    {selectedPaymentRemaining !== null && <span className="text-[11px] font-bold text-success">متبقي القسط: {fmt(selectedPaymentRemaining)} ج.م</span>}
+                  </div>
                   <div className="relative">
                     <Banknote className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-foreground" />
                     <Input 
                       id="amount" 
                       name="amount" 
-                       type="number" min="0.01" step="0.01" inputMode="decimal"
+                       type="number" min="0.01" max={selectedPaymentRemaining ?? undefined} step="0.01" inputMode="decimal"
                       required 
                       placeholder="0.00"
                       value={dialogAmount}
