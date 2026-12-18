@@ -9,7 +9,7 @@
  */
 
 import { pdfDocument, openPdfDocument, esc } from "@/lib/pdf-doc";
-import { fmt, invoiceNumber, Invoice, Expense, Payment } from "@/lib/store";
+import { fmt, invoiceNumber, Invoice, Expense, Payment, PaymentVoucher } from "@/lib/store";
 
 export type AccountType = "cash" | "ewallet" | "bank" | "pos" | "petty";
 
@@ -374,7 +374,7 @@ export interface CashTransactionUnified {
   category: string;
   title: string;
   amount: number;
-  source: "invoice_downpayment" | "payment_installment" | "expense" | "manual" | "transfer_in" | "transfer_out" | "transfer_fee";
+  source: "invoice_downpayment" | "payment_installment" | "payment_voucher" | "expense" | "manual" | "transfer_in" | "transfer_out" | "transfer_fee";
   accountId?: string;
   referenceId?: string;
   runningBalance?: number;
@@ -416,7 +416,8 @@ export function calculateAccountBalance(
   payments: Payment[],
   expenses: Expense[],
   manualTxs: ManualCashTransaction[],
-  transfers: InternalTransfer[]
+  transfers: InternalTransfer[],
+  paymentVouchers: PaymentVoucher[] = [],
 ): {
   initial: number;
   inflows: number;
@@ -444,6 +445,11 @@ export function calculateAccountBalance(
     if (targetAccount === account.id && (pay.paymentMethod ?? "cash") !== "none") {
       inflows += pay.amount || 0;
     }
+  });
+  paymentVouchers.forEach((voucher) => {
+    if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") return;
+    const targetAccount = voucher.accountId || "acc-cash-main";
+    if (targetAccount === account.id) inflows += voucher.amount || 0;
   });
 
   // Expenses deducted from specific treasury account
@@ -491,7 +497,8 @@ export function getUnifiedCashLedger(
   expenses: Expense[],
   manualTxs: ManualCashTransaction[],
   transfers: InternalTransfer[],
-  filterAccountId?: string
+  filterAccountId?: string,
+  paymentVouchers: PaymentVoucher[] = [],
 ): CashTransactionUnified[] {
   const ledger: CashTransactionUnified[] = [];
 
@@ -527,6 +534,22 @@ export function getUnifiedCashLedger(
       source: "payment_installment",
       accountId: pay.accountId || "acc-cash-main",
       referenceId: pay.invoiceId,
+    });
+  });
+
+  // سندات القبض المستقلة (السند المرتبط بفاتورة مستبعد حتى لا يتكرر مع الدفعة)
+  paymentVouchers.forEach((voucher) => {
+    if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") return;
+    ledger.push({
+      id: `voucher-${voucher.id}`,
+      date: voucher.voucherDate || voucher.createdAt,
+      type: "in",
+      category: "سند قبض مستقل",
+      title: voucher.description || `سند قبض #${voucher.voucherNumber || voucher.id.slice(0, 6)}`,
+      amount: voucher.amount,
+      source: "payment_voucher",
+      accountId: voucher.accountId || "acc-cash-main",
+      referenceId: voucher.id,
     });
   });
 

@@ -136,7 +136,7 @@ export function useCashbox() {
 }
 
 export function CashboxProvider({ children }: { children: ReactNode }) {
-  const { invoices, expenses, payments, loading } = useDB();
+  const { invoices, expenses, payments, paymentVouchers, loading } = useDB();
   const { settings: shopSettings } = useShopSettings();
   const cur = shopSettings.currency || "ج.م";
 
@@ -223,10 +223,10 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
   const accountBalances = useMemo(() => {
     const map: Record<string, { initial: number; inflows: number; outflows: number; currentBalance: number }> = {};
     accounts.forEach((acc) => {
-      map[acc.id] = calculateAccountBalance(acc, invoices, payments, expenses, manualTxs, transfers);
+      map[acc.id] = calculateAccountBalance(acc, invoices, payments, expenses, manualTxs, transfers, paymentVouchers);
     });
     return map;
-  }, [accounts, invoices, payments, expenses, manualTxs, transfers]);
+  }, [accounts, invoices, payments, paymentVouchers, expenses, manualTxs, transfers]);
 
   const totalLiquidity = useMemo(() => {
     let total = 0;
@@ -237,8 +237,8 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
   }, [accountBalances]);
 
   const rawLedger = useMemo(() => {
-    return getUnifiedCashLedger(invoices, payments, expenses, manualTxs, transfers, selectedAccountId);
-  }, [invoices, payments, expenses, manualTxs, transfers, selectedAccountId]);
+    return getUnifiedCashLedger(invoices, payments, expenses, manualTxs, transfers, selectedAccountId, paymentVouchers);
+  }, [invoices, payments, paymentVouchers, expenses, manualTxs, transfers, selectedAccountId]);
 
   const filteredLedger = useMemo(() => {
     const now = new Date();

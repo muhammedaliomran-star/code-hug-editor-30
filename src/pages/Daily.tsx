@@ -597,7 +597,7 @@ function DailyPage() {
     // رصيد الخزينة (الحالي) — من نظام الخزينة (مصدر الحقيقة)
     const mainAccount = getTreasuryAccounts().find((a) => a.isDefault || a.id === "acc-cash-main");
     const cashboxBalance = mainAccount
-      ? calculateAccountBalance(mainAccount, invoices, payments, expenses, manualTxs, transfers).currentBalance
+      ? calculateAccountBalance(mainAccount, invoices, payments, expenses, manualTxs, transfers, paymentVouchers).currentBalance
       : null;
 
     // مقدم (down payment) على فواتير الفترة — يُحصَّل عند إنشاء الفاتورة (لا يوجد له صف في payments).
