@@ -1287,10 +1287,16 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
                           </div>
                         )}
 
-                        <div className="mt-2 grid grid-cols-1 gap-2 border-t border-border/30 pt-3 sm:grid-cols-[110px_110px_minmax(0,1fr)]">
+                        <div className="mt-2 grid grid-cols-1 gap-2 border-t border-border/30 pt-3 sm:grid-cols-[110px_140px_110px_minmax(0,1fr)]">
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">خصم البند %</Label>
                             <Input type="number" min="0" max="100" value={p.discount || ""} onChange={(e) => updateProduct(p.id, { discount: e.target.value })} className="h-9 text-center" placeholder="—" />
+                          </div>
+                          <div>
+                            <Label className="mb-1 block text-[10px] text-muted-foreground">قيمة الخصم بالجنيه</Label>
+                            <div className="flex h-9 items-center justify-center rounded-md border border-border/50 bg-muted/30 px-2 text-center text-xs font-bold tabular-nums text-warning" title="تُحسب تلقائيًا من نسبة الخصم وسعر البند">
+                              {metrics.discount > 0 ? `${fmt(metrics.discount)} ج.م` : "—"}
+                            </div>
                           </div>
                           <div>
                             <Label className="mb-1 block text-[10px] text-muted-foreground">ضريبة البند %</Label>
