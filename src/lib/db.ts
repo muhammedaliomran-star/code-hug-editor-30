@@ -2175,11 +2175,12 @@ export const db = {
     }
     await fetchAll();
   },
-  async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null }): Promise<string> {
+  async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null; paidAt?: string }): Promise<string> {
     const rpcArgs = {
       p_invoice_id: invoiceId,
       p_amount: (amount ?? 0) * 100,
       p_payment_id: crypto.randomUUID(),
+      p_paid_at: details?.paidAt ?? new Date().toISOString(),
       p_payment_method: details?.paymentMethod ?? "cash",
       p_account_id: details?.accountId ?? null,
       p_reference_number: details?.referenceNumber ?? null,

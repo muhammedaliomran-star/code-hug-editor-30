@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import {
   Dialog,
@@ -26,12 +26,20 @@ import {
   Receipt,
   Sparkles,
   ArrowDownLeft,
+  CalendarDays,
+  Clock3,
 } from "lucide-react";
 import { db, fmt, type Customer, type Invoice, type DBState } from "@/lib/store";
 import { getCustomerCode } from "@/lib/customer-utils";
 import { toArabicDigits } from "@/lib/arabic-digits";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { DatePickerField } from "@/components/DatePickerField";
+
+const localDateValue = (date: Date) => {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
 
 interface QuickPayCustomerDialogProps {
   customer: Customer | null;
@@ -65,7 +73,16 @@ export function QuickPayCustomerDialog({
   const [amount, setAmount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<string>("cash");
   const [notes, setNotes] = useState<string>("");
+  const [paymentDate, setPaymentDate] = useState(() => localDateValue(new Date()));
+  const [paymentTime, setPaymentTime] = useState(() => new Date().toTimeString().slice(0, 5));
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const now = new Date();
+    setPaymentDate(localDateValue(now));
+    setPaymentTime(now.toTimeString().slice(0, 5));
+  }, [open]);
 
   // Derive suggested installment amount if available
   const suggestedMonthly = useMemo(() => {
@@ -77,6 +94,10 @@ export function QuickPayCustomerDialog({
 
   const numAmount = Number(amount) || 0;
   const newBalance = Math.max(0, balance - numAmount);
+  const paidAt = useMemo(() => {
+    const localDate = new Date(`${paymentDate}T${paymentTime}:00`);
+    return Number.isNaN(localDate.getTime()) ? new Date().toISOString() : localDate.toISOString();
+  }, [paymentDate, paymentTime]);
 
   const handleQuickAmount = (val: number) => {
     setAmount(String(Math.round(val)));
@@ -100,6 +121,7 @@ export function QuickPayCustomerDialog({
           const payAmt = Math.min(remainingToAllocate, invRem);
           const paymentId = await db.recordPayment(target.id, payAmt, {
             paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
+            paidAt,
           });
           await db.addPaymentVoucher({
             customerId: customer.id,
@@ -108,7 +130,7 @@ export function QuickPayCustomerDialog({
             type: "receipt",
             paymentMethod: paymentMethod === "cash" ? "cash" : paymentMethod === "vodafone" ? "vodafone_cash" : paymentMethod === "instapay" ? "bank_transfer" : "bank_transfer",
             description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
-            voucherDate: new Date().toISOString().slice(0, 10),
+            voucherDate: paymentDate,
             paymentId,
           });
         }
@@ -121,6 +143,7 @@ export function QuickPayCustomerDialog({
             const payAmt = Math.min(remainingToAllocate, invRem);
             const paymentId = await db.recordPayment(inv.id, payAmt, {
               paymentMethod: paymentMethod === "cash" ? "cash" : "electronic",
+              paidAt,
             });
             await db.addPaymentVoucher({
               customerId: customer.id,
@@ -129,7 +152,7 @@ export function QuickPayCustomerDialog({
               type: "receipt",
               paymentMethod: paymentMethod === "cash" ? "cash" : paymentMethod === "vodafone" ? "vodafone_cash" : paymentMethod === "instapay" ? "bank_transfer" : "bank_transfer",
               description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
-              voucherDate: new Date().toISOString().slice(0, 10),
+              voucherDate: paymentDate,
               paymentId,
             });
             remainingToAllocate -= payAmt;
@@ -269,6 +292,36 @@ export function QuickPayCustomerDialog({
                   </Button>
                 </>
               )}
+            </div>
+          </div>
+
+          {/* Payment date and time */}
+          <div className="space-y-2 rounded-2xl border border-primary/15 bg-primary/[0.035] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="flex items-center gap-2 text-sm font-bold">
+                <CalendarDays className="h-4 w-4 text-primary" />
+                تاريخ ووقت السداد
+              </Label>
+              <span className="text-[10px] font-bold text-muted-foreground">تلقائي وقابل للتعديل</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <DatePickerField
+                value={paymentDate}
+                onChange={setPaymentDate}
+                className="h-11 rounded-xl bg-background/60 text-sm font-bold"
+                aria-label="تاريخ السداد"
+              />
+              <label className="relative flex h-11 items-center gap-2 rounded-xl border border-foreground/10 bg-background/60 px-3 focus-within:border-primary/50">
+                <Clock3 className="h-4 w-4 shrink-0 text-primary" />
+                <span className="sr-only">وقت السداد</span>
+                <input
+                  type="time"
+                  value={paymentTime}
+                  onChange={(event) => setPaymentTime(event.target.value)}
+                  className="w-full bg-transparent text-center text-sm font-bold outline-none"
+                  aria-label="وقت السداد"
+                />
+              </label>
             </div>
           </div>
 
