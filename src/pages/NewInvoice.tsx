@@ -689,16 +689,37 @@ function NewInvoicePage() {
           recipientPhone: customer?.phone,
           deliveryAddress: shippingAddress || customer?.address || undefined,
         } : undefined,
-        items: validProducts.map((p) => ({
-          name: p.name.trim(),
-          cost: Number(p.cost || 0),
-          price: Number(p.price || 0),
-          quantity: Math.max(1, Number(p.quantity || 1)),
-          discountPct: Math.min(100, Math.max(0, Number(p.discount || 0))),
-          taxPct: Math.max(0, Number(p.taxPct || 0)),
-          serialNumbers: (p.serialNumbers || "").split(/[\\n,]+/).map((value) => value.trim()).filter(Boolean),
-          stockId: p.stockId,
-        })),
+        items: (() => {
+          const itemBases = validProducts.map((p) => ({
+            product: p,
+            metrics: lineMetrics(p),
+            quantity: Math.max(1, Number(p.quantity || 1)),
+            taxPct: Math.max(0, Number(p.taxPct || 0)),
+          }));
+          let discountRemaining = invoiceDiscountValue;
+          return itemBases.map(({ product: p, metrics, quantity, taxPct }, index) => {
+            const allocatedDiscount = invoiceDiscountValue > 0 && subtotal > 0
+              ? index === itemBases.length - 1
+                ? Math.min(metrics.total, Math.max(0, discountRemaining))
+                : Math.min(metrics.total, Math.max(0, Math.round((invoiceDiscountValue * metrics.total / subtotal) * 100) / 100))
+              : 0;
+            discountRemaining = Math.max(0, discountRemaining - allocatedDiscount);
+            const targetTaxable = Math.max(0, (metrics.total - allocatedDiscount) / (1 + taxPct / 100));
+            const effectiveDiscountPct = metrics.gross > 0
+              ? Math.min(100, Math.max(0, ((metrics.gross - targetTaxable) / metrics.gross) * 100))
+              : 0;
+            return {
+              name: p.name.trim(),
+              cost: Number(p.cost || 0),
+              price: Number(p.price || 0),
+              quantity,
+              discountPct: Number(effectiveDiscountPct.toFixed(6)),
+              taxPct,
+              serialNumbers: (p.serialNumbers || "").split(/[\\n,]+/).map((value) => value.trim()).filter(Boolean),
+              stockId: p.stockId,
+            };
+          });
+        })(),
       };
       const invId = activeDraftId
         ? await db.convertSalesDraft(activeDraftId, {
