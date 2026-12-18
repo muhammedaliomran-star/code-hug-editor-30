@@ -90,14 +90,15 @@ export function QuickPayCustomerDialog({
     return activeInv ? activeInv.monthlyInstallment : 0;
   }, [openInvoices]);
 
-  if (!customer) return null;
-
-  const numAmount = Number(amount) || 0;
-  const newBalance = Math.max(0, balance - numAmount);
   const paidAt = useMemo(() => {
     const localDate = new Date(`${paymentDate}T${paymentTime}:00`);
     return Number.isNaN(localDate.getTime()) ? new Date().toISOString() : localDate.toISOString();
   }, [paymentDate, paymentTime]);
+
+  if (!customer) return null;
+
+  const numAmount = Number(amount) || 0;
+  const newBalance = Math.max(0, balance - numAmount);
 
   const handleQuickAmount = (val: number) => {
     setAmount(String(Math.round(val)));
