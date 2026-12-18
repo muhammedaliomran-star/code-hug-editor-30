@@ -40,6 +40,7 @@ const localDateValue = (date: Date) => {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
+const LEGACY_MONTHLY_INSTALLMENT = 500;
 
 interface QuickPayCustomerDialogProps {
   customer: Customer | null;
@@ -75,6 +76,7 @@ export function QuickPayCustomerDialog({
   const [notes, setNotes] = useState<string>("");
   const [paymentDate, setPaymentDate] = useState(() => localDateValue(new Date()));
   const [paymentTime, setPaymentTime] = useState(() => new Date().toTimeString().slice(0, 5));
+  const [legacyInstallments, setLegacyInstallments] = useState<any[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -82,7 +84,27 @@ export function QuickPayCustomerDialog({
     const now = new Date();
     setPaymentDate(localDateValue(now));
     setPaymentTime(now.toTimeString().slice(0, 5));
+    setSelectedInvoiceId("auto");
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !customerId) {
+      setLegacyInstallments([]);
+      return;
+    }
+    let cancelled = false;
+    db.getCustomerAccountDetails(customerId)
+      .then(async (details) => {
+        let rows = details.legacyInstallments ?? [];
+        if (details.customer.openingBalance > 0 && rows.length === 0) {
+          await db.ensureCustomerLegacyInstallmentSchedule(customerId, LEGACY_MONTHLY_INSTALLMENT);
+          rows = (await db.getCustomerAccountDetails(customerId)).legacyInstallments ?? [];
+        }
+        if (!cancelled) setLegacyInstallments(rows.filter((row: any) => row.remainingAmount > 0));
+      })
+      .catch(() => { if (!cancelled) setLegacyInstallments([]); });
+    return () => { cancelled = true; };
+  }, [open, customerId]);
 
   // Derive suggested installment amount if available
   const suggestedMonthly = useMemo(() => {
@@ -104,6 +126,14 @@ export function QuickPayCustomerDialog({
     setAmount(String(Math.round(val)));
   };
 
+  const voucherPaymentMethod = paymentMethod === "cash"
+    ? "cash"
+    : paymentMethod === "vodafone"
+      ? "vodafone_cash"
+      : paymentMethod === "instapay"
+        ? "bank_transfer"
+        : "bank_transfer";
+
   const handleSubmit = async () => {
     if (!numAmount || numAmount <= 0) {
       toast.error("يرجى إدخال مبلغ دفع صحيح");
@@ -113,9 +143,9 @@ export function QuickPayCustomerDialog({
     setIsSubmitting(true);
     try {
       let remainingToAllocate = numAmount;
+      let recordedAmount = 0;
 
       if (selectedInvoiceId !== "auto") {
-        // Pay specific invoice
         const target = openInvoices.find((i) => i.id === selectedInvoiceId);
         if (target) {
           const invRem = Math.max(0, target.total - target.paid);
@@ -129,11 +159,26 @@ export function QuickPayCustomerDialog({
             supplierId: null,
             amount: payAmt,
             type: "receipt",
-            paymentMethod: paymentMethod === "cash" ? "cash" : paymentMethod === "vodafone" ? "vodafone_cash" : paymentMethod === "instapay" ? "bank_transfer" : "bank_transfer",
+            paymentMethod: voucherPaymentMethod,
             description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
             voucherDate: paymentDate,
             paymentId,
           });
+          recordedAmount += payAmt;
+        } else if (selectedInvoiceId.startsWith("legacy:")) {
+          const installmentId = selectedInvoiceId.slice("legacy:".length);
+          const installment = legacyInstallments.find((row) => row.id === installmentId);
+          if (!installment) throw new Error("القسط القديم غير موجود أو تم سداده");
+          const payAmt = Math.min(remainingToAllocate, installment.remainingAmount);
+          await db.recordLegacyInstallmentPaymentWithVoucher({
+            installmentId,
+            customerId: customer.id,
+            amount: payAmt,
+            paidDate: paymentDate,
+            paymentMethod: voucherPaymentMethod,
+            notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
+          });
+          recordedAmount += payAmt;
         }
       } else if (openInvoices.length > 0) {
         // Auto distribute across oldest unpaid invoices
@@ -151,14 +196,52 @@ export function QuickPayCustomerDialog({
               supplierId: null,
               amount: payAmt,
               type: "receipt",
-              paymentMethod: paymentMethod === "cash" ? "cash" : paymentMethod === "vodafone" ? "vodafone_cash" : paymentMethod === "instapay" ? "bank_transfer" : "bank_transfer",
+              paymentMethod: voucherPaymentMethod,
               description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
               voucherDate: paymentDate,
               paymentId,
             });
             remainingToAllocate -= payAmt;
+            recordedAmount += payAmt;
           }
         }
+        if (remainingToAllocate > 0) {
+          for (const installment of legacyInstallments) {
+            if (remainingToAllocate <= 0) break;
+            const payAmt = Math.min(remainingToAllocate, installment.remainingAmount);
+            if (payAmt <= 0) continue;
+            await db.recordLegacyInstallmentPaymentWithVoucher({
+              installmentId: installment.id,
+              customerId: customer.id,
+              amount: payAmt,
+              paidDate: paymentDate,
+              paymentMethod: voucherPaymentMethod,
+              notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
+            });
+            remainingToAllocate -= payAmt;
+            recordedAmount += payAmt;
+          }
+        }
+      } else if (legacyInstallments.length > 0) {
+        for (const installment of legacyInstallments) {
+          if (remainingToAllocate <= 0) break;
+          const payAmt = Math.min(remainingToAllocate, installment.remainingAmount);
+          if (payAmt <= 0) continue;
+          await db.recordLegacyInstallmentPaymentWithVoucher({
+            installmentId: installment.id,
+            customerId: customer.id,
+            amount: payAmt,
+            paidDate: paymentDate,
+            paymentMethod: voucherPaymentMethod,
+            notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
+          });
+          remainingToAllocate -= payAmt;
+          recordedAmount += payAmt;
+        }
+      }
+
+      if (recordedAmount <= 0) {
+        throw new Error("لا توجد فاتورة أو أقساط قديمة مفتوحة لتسجيل الدفعة عليها");
       }
 
       toast.success(`تم تسجيل دفعة بقيمة ${fmt(numAmount)} ج.م بنجاح`);
@@ -327,7 +410,7 @@ export function QuickPayCustomerDialog({
           </div>
 
           {/* Invoice allocation */}
-          {openInvoices.length > 0 && (
+          {(openInvoices.length > 0 || legacyInstallments.length > 0) && (
             <div className="space-y-1.5">
               <Label className="text-xs font-medium text-muted-foreground">توزيع الدفعة على</Label>
               <Select value={selectedInvoiceId} onValueChange={setSelectedInvoiceId}>
@@ -339,6 +422,11 @@ export function QuickPayCustomerDialog({
                   {openInvoices.map((inv) => (
                     <SelectItem key={inv.id} value={inv.id}>
                       {inv.notes || "فاتورة تقسيط"} — متبقي {fmt(inv.total - inv.paid)} ج.م
+                    </SelectItem>
+                  ))}
+                  {legacyInstallments.map((installment) => (
+                    <SelectItem key={`legacy:${installment.id}`} value={`legacy:${installment.id}`}>
+                      حساب قديم · قسط #{installment.installmentNumber} — متبقي {fmt(installment.remainingAmount)} ج.م
                     </SelectItem>
                   ))}
                 </SelectContent>
