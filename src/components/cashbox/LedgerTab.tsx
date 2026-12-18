@@ -104,20 +104,29 @@ export function LedgerTab() {
   };
 
   const customerGroups = useMemo(() => {
-    const groups = new Map<string, { key: string; customer: string; date: string; entries: (typeof filteredLedger)[number][]; inflow: number; outflow: number }>();
-    filteredLedger.forEach((tx) => {
+    const groups = new Map<string, { key: string; customer: string; date: string; latestDate: string; entries: (typeof filteredLedger)[number][]; inflow: number; outflow: number }>();
+    const orderedLedger = [...filteredLedger].sort((a, b) => {
+      const timeDifference = new Date(b.date).getTime() - new Date(a.date).getTime();
+      return timeDifference || b.id.localeCompare(a.id);
+    });
+
+    orderedLedger.forEach((tx) => {
       const customer = transactionCustomerName(tx) || "حركات عامة";
       const date = new Date(tx.date);
       const dateKey = date.toISOString().slice(0, 10);
       const dateLabel = date.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
       const key = `${customer}|${dateKey}`;
-      const group = groups.get(key) || { key, customer, date: dateLabel, entries: [], inflow: 0, outflow: 0 };
+      const group = groups.get(key) || { key, customer, date: dateLabel, latestDate: tx.date, entries: [], inflow: 0, outflow: 0 };
       group.entries.push(tx);
+      if (new Date(tx.date).getTime() > new Date(group.latestDate).getTime()) group.latestDate = tx.date;
       if (tx.type === "in") group.inflow += tx.amount;
       else group.outflow += tx.amount;
       groups.set(key, group);
     });
-    return Array.from(groups.values());
+    return Array.from(groups.values()).sort((a, b) => {
+      const timeDifference = new Date(b.latestDate).getTime() - new Date(a.latestDate).getTime();
+      return timeDifference || a.customer.localeCompare(b.customer, "ar");
+    });
   }, [filteredLedger]);
 
   const sourceMeta = (source: string) => {
@@ -288,7 +297,10 @@ export function LedgerTab() {
                 >
                   <div className="min-w-0">
                     <div className="truncate text-sm font-black text-foreground">{group.customer}</div>
-                    <div className="mt-1 text-[11px] text-muted-foreground">{group.date} • {group.entries.length} عملية</div>
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      {group.date} • {group.entries.length} عملية
+                      <span className="mr-2 text-primary">آخر حركة {new Date(group.latestDate).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}</span>
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-4">
                     <span className="hidden text-left text-[11px] sm:block">

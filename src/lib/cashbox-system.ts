@@ -547,7 +547,7 @@ export function getUnifiedCashLedger(
     if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") return;
     ledger.push({
       id: `voucher-${voucher.id}`,
-      date: voucher.voucherDate || voucher.createdAt,
+      date: voucher.createdAt || voucher.voucherDate,
       type: "in",
       category: "سند قبض مستقل",
       title: voucher.description || `سند قبض #${voucher.voucherNumber || voucher.id.slice(0, 6)}`,
@@ -565,7 +565,7 @@ export function getUnifiedCashLedger(
     const cleanNotes = (exp.notes || "").replace(/<!--seg_meta:.*?-->/gs, "").trim();
     ledger.push({
       id: `exp-${exp.id}`,
-      date: exp.expenseDate || exp.createdAt,
+      date: exp.createdAt || exp.expenseDate,
       type: "out",
       category: exp.category || "مصروف عام",
       title: cleanNotes || "مصروف عام",
@@ -581,7 +581,7 @@ export function getUnifiedCashLedger(
   manualTxs.forEach((tx) => {
     ledger.push({
       id: `man-${tx.id}`,
-      date: tx.date || tx.createdAt,
+      date: tx.createdAt || tx.date,
       type: tx.type,
       category: tx.category || (tx.type === "in" ? "إيداع يدوي" : "سحب يدوي"),
       title: tx.title,
@@ -598,7 +598,7 @@ export function getUnifiedCashLedger(
     // Out from source
     ledger.push({
       id: `trf-out-${trf.id}`,
-      date: trf.date || trf.createdAt,
+      date: trf.createdAt || trf.date,
       type: "out",
       category: "تحويل مالي بين الحسابات",
       title: `تحويل صادر (${trf.transferNumber})`,
@@ -612,7 +612,7 @@ export function getUnifiedCashLedger(
     if (trf.fee > 0) {
       ledger.push({
         id: `trf-fee-${trf.id}`,
-        date: trf.date || trf.createdAt,
+        date: trf.createdAt || trf.date,
         type: "out",
         category: "عمولة تحويل وسحب",
         title: `عمولة تحويل (${trf.transferNumber})`,
@@ -627,7 +627,7 @@ export function getUnifiedCashLedger(
     // In to destination
     ledger.push({
       id: `trf-in-${trf.id}`,
-      date: trf.date || trf.createdAt,
+      date: trf.createdAt || trf.date,
       type: "in",
       category: "تحويل مالي بين الحسابات",
       title: `تحويل وارد (${trf.transferNumber})`,
