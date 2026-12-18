@@ -137,7 +137,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const today = new Date();
   const isActiveCustomer = (customer: any) => Boolean(customer) && !customer.archived;
-  const isActiveInvoice = (invoice: any) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled";
+  const isActiveInvoice = (invoice: any) => Boolean(invoice) && !invoice.deleted && !invoice.archived && invoice.status !== "cancelled";
 
   const rangeBounds = useMemo(() => {
     const now = new Date();
@@ -189,7 +189,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const rangeCollections = useMemo(() => {
     const invoicePayments = data.payments
-      .filter((p) => isInRange(p.paidAt))
+      .filter((p) => {
+        if (!isInRange(p.paidAt)) return false;
+        const invoice = data.invoices.find((candidate) => candidate.id === p.invoiceId);
+        return Boolean(invoice) && isActiveInvoice(invoice) && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId));
+      })
       .reduce((s, p) => s + p.amount, 0);
     const standaloneReceipts = data.paymentVouchers
       .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active")
@@ -200,7 +204,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       standaloneReceipts,
       total: invoicePayments + standaloneReceipts,
     };
-  }, [data.payments, data.paymentVouchers, rangeBounds]);
+  }, [data.payments, data.paymentVouchers, data.invoices, data.customers, rangeBounds]);
   const rangeCollected = rangeCollections.total;
 
   const inventoryStats = useMemo(() => {
@@ -408,6 +412,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
     const payments = zero();
     for (const p of data.payments) {
+      const invoice = data.invoices.find((candidate) => candidate.id === p.invoiceId);
+      if (!invoice || !isActiveInvoice(invoice) || !isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId))) continue;
       const i = idxOf(p.paidAt);
       if (i >= 0) payments[i] += p.amount;
     }
