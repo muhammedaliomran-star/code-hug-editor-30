@@ -7,25 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Printer, FileText, QrCode, ShieldCheck, Check, Store } from "lucide-react";
+import { Printer, FileText, QrCode, Check, Store } from "lucide-react";
 import { pdfDocument, openPdfDocument, esc, pdfCss } from "@/lib/pdf-doc";
-import { calculateInstallmentSchedule } from "@/components/InstallmentScheduleMatrix";
 import { toArabicDigits } from "@/lib/arabic-digits";
 import { useDB } from "@/lib/store";
 import { getInvoiceBranchId, getBranchProfile } from "@/lib/branch-system";
-
-function isoToDDMMYYYY(iso: string): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  if (!y || !m || !d) return "";
-  return `${d}/${m}/${y}`;
-}
 
 export function InvoicePrintCustomizerDialog({
   inv,
   customer,
   items,
-  payments,
   allInvoices,
   shopSettings,
   onClose,
@@ -42,8 +33,6 @@ export function InvoicePrintCustomizerDialog({
   const [paperFormat, setPaperFormat] = useState<"thermal" | "a4">("thermal");
   const [showBranchInfo, setShowBranchInfo] = useState(true);
   const [showQr, setShowQr] = useState(true);
-  const [showWarranty, setShowWarranty] = useState(true);
-  const [showSchedule, setShowSchedule] = useState(true);
   const [showShopInfo, setShowShopInfo] = useState(true);
   const [showSignatures, setShowSignatures] = useState(true);
 
@@ -51,11 +40,6 @@ export function InvoicePrintCustomizerDialog({
     if (!inv) return [];
     return items.filter((it) => it.invoiceId === inv.id);
   }, [inv, items]);
-
-  const schedule = useMemo(() => {
-    if (!inv) return [];
-    return calculateInstallmentSchedule(inv, payments);
-  }, [inv, payments]);
 
   const invoiceBranch = useMemo(() => {
     if (!inv) return null;
@@ -110,46 +94,6 @@ export function InvoicePrintCustomizerDialog({
       </div>`
       : `<div class="info"><div class="box" style="grid-column:1/-1"><b>السلعة</b> ${esc(inv.notes || "مشتريات")}</div></div>`;
 
-    const scheduleHtml = (showSchedule && inv.monthlyInstallment > 0 && schedule.length > 0)
-      ? `
-      <h2 class="sec">جدول الأقساط الشهرية</h2>
-      <div class="t-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:30px; text-align:center">#</th>
-              <th>تاريخ الاستحقاق</th>
-              <th>قيمة القسط</th>
-              <th style="text-align:center">الحالة</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${schedule.map((s) => `
-              <tr>
-                <td style="text-align:center" class="num">${s.index}</td>
-                <td dir="ltr" class="num">${format(s.dueDate, "dd/MM/yyyy")}</td>
-                <td class="num">${fmt(s.dueAmount)} ${esc(cur)}</td>
-                <td style="text-align:center">
-                  <span class="tag ${s.status === "paid" ? "ok" : s.status === "overdue" ? "purchase" : ""}">
-                    ${s.status === "paid" ? "مسدد ✓" : s.status === "overdue" ? "متأخر ⚠" : "مستحق"}
-                  </span>
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>`
-      : "";
-
-    const warrantyHtml = showWarranty
-      ? `
-      <div style="margin-top:${isThermal ? 8 : 16}px; padding:${isThermal ? "7px 9px" : "10px 12px"}; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; font-size:${isThermal ? 9 : 10}px; color:#475569; line-height:1.5;">
-        <b style="color:#0f172a; display:block; margin-bottom:2px;">سياسة الاستبدال والضمان:</b>
-        • الاستبدال خلال 14 يومًا مع الفاتورة وبحالة المنتج الأصلية.<br/>
-        • الضمان لا يشمل سوء الاستخدام أو الكسر أو السوائل.${!isThermal ? "<br/>• استمرار التقسيط مرتبط بالسداد في مواعيده." : ""}
-      </div>`
-      : "";
-
     const qrHtml = showQr
       ? `
       <div style="margin-top:16px; text-align:center; padding:10px; background:#fff; border-radius:12px; border:1px dashed #cbd5e1; display:inline-block; width:100%;">
@@ -190,11 +134,6 @@ export function InvoicePrintCustomizerDialog({
         <table>
           <tbody>
             ${isThermal ? `<tr><th>الإجمالي</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td></tr>` : `<tr><th>إجمالي الفاتورة</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع / المقدم</th><td class="num ok">${fmt(inv.downPayment || inv.paid)} ${esc(cur)}</td></tr>`}
-            ${inv.monthlyInstallment > 0 ? `
-            <tr>
-              <th>القسط الشهري</th><td class="num">${fmt(inv.monthlyInstallment)} ${esc(cur)}</td>
-              <th>تاريخ أول قسط</th><td class="num" dir="ltr">${esc(isoToDDMMYYYY(inv.firstDueDate))}</td>
-            </tr>` : ""}
             ${!isThermal ? `<tr><th>المسدد حتى الآن</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td><th>المتبقي المستحق</th><td class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>` : `<tr><th>المتبقي</th><td colspan="3" class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>`}
           </tbody>
         </table>
@@ -205,8 +144,6 @@ export function InvoicePrintCustomizerDialog({
         <span class="v" style="font-size:18px; font-weight:800; color:#34d399;">${fmt(remaining)} ${esc(cur)}</span>
       </div>` : ""}
 
-      ${scheduleHtml}
-      ${warrantyHtml}
       ${qrHtml}
       ${signaturesHtml}
     `;
@@ -306,23 +243,6 @@ export function InvoicePrintCustomizerDialog({
                 تضمين باركود QR للتحقق السريع
               </Label>
             </div>
-
-            <div className="flex items-center justify-between py-1">
-              <Switch checked={showWarranty} onCheckedChange={setShowWarranty} id="sw-war" />
-              <Label htmlFor="sw-war" className="cursor-pointer text-xs flex items-center gap-2">
-                <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                شروط الضمان وسياسة الاستبدال (14 يوم)
-              </Label>
-            </div>
-
-            {inv.monthlyInstallment > 0 && (
-              <div className="flex items-center justify-between py-1">
-                <Switch checked={showSchedule} onCheckedChange={setShowSchedule} id="sw-sch" />
-                <Label htmlFor="sw-sch" className="cursor-pointer text-xs flex items-center gap-2">
-                  جدول مواعيد الأقساط الشهرية
-                </Label>
-              </div>
-            )}
 
             <div className="flex items-center justify-between py-1">
               <Switch checked={showShopInfo} onCheckedChange={setShowShopInfo} id="sw-shp" />
