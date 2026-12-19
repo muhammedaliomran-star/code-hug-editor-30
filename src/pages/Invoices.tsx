@@ -88,7 +88,10 @@ function InvoicesPage() {
   const { activeBranchId, activeBranch, mainBranchId, isAllBranches } = useActiveBranch();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<Tab>("active");
+  // The invoices screen opens on today's completed sales by default. The
+  // payment-type filter remains "all", so both cash and installment invoices
+  // are included.
+  const [tab, setTab] = useState<Tab>("settled");
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [viewInv, setViewInv] = useState<Invoice | null>(null);
   const [editInv, setEditInv] = useState<Invoice | null>(null);
@@ -98,9 +101,15 @@ function InvoicesPage() {
   const { privacy, toggle } = usePrivacy();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
   const { settings: shopSettings } = useShopSettings();
-  const [dateFrom, setDateFrom] = useState<Date | undefined>(undefined);
-  const [dateTo, setDateTo] = useState<Date | undefined>(undefined);
-  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [dateFrom, setDateFrom] = useState<Date | undefined>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
+  const [dateTo, setDateTo] = useState<Date | undefined>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
+  const [datePreset, setDatePreset] = useState<DatePreset>("today");
   const [customerFilter, setCustomerFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState<"all" | "cash" | "installments">("all");
   const [invoicePaymentStatusFilter, setInvoicePaymentStatusFilter] = useState<"all" | InvoicePaymentStatus>("all");
@@ -627,7 +636,7 @@ function InvoicesPage() {
           options={[
             { value: "active", label: "فواتير نشطة", count: counts.active },
             { value: "overdue", label: "متأخرة", count: counts.overdue },
-            { value: "settled", label: "تم التحصيل", count: counts.settled },
+            { value: "settled", label: "فواتير مكتملة", count: counts.settled },
             { value: "cancelled", label: "ملغاة", count: counts.cancelled },
             { value: "archived", label: "مؤرشفة", count: counts.archived },
             { value: "deleted", label: "سلة المحذوفات", count: counts.deleted },
