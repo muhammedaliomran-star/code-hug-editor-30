@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { LogOut, MoreHorizontal, Search, ChevronDown, Crown, AlertTriangle, RefreshCw, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
-import { useDB, lowStockCount, useShopSettings, isDueSoonOrOverdue } from "@/lib/store";
+import { useDB, useShopSettings, isDueSoonOrOverdue } from "@/lib/store";
 import { UserChip } from "@/components/UserChip";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BranchSwitcher } from "@/components/BranchSwitcher";
@@ -17,6 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useCurrentLicense } from "@/lib/licensing";
 import { useStaffAndShifts } from "@/lib/staff";
 import { useDeploymentHealth } from "@/lib/health";
+import { invoiceAlertKey, stockAlertKey, useAlertReadState } from "@/lib/alert-read-state";
 import {
   navGroups,
   isNavVisible,
@@ -169,22 +170,33 @@ function MobileMoreSheet({
   );
 }
 
-function dueOrOverdueCount(
-  invoices: Array<{ firstDueDate: string; paid: number; total: number }>,
-  daysBefore: number,
-) {
-  return invoices.filter((inv) => isDueSoonOrOverdue(inv, daysBefore)).length;
-}
-
 export function AppShell({ children, hideMobileNavigation = false }: { children: ReactNode; hideMobileNavigation?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { invoices, stockItems, fetchErrors } = useDB();
+  const { invoices, stockItems, customers, fetchErrors } = useDB();
   const { settings } = useShopSettings();
   useEffect(() => { applyTheme(settings.theme); }, [settings.theme]);
+  const activeCustomerIds = useMemo(
+    () => new Set(customers.filter((customer) => !customer.archived).map((customer) => customer.id)),
+    [customers]
+  );
+  const alertKeys = useMemo(
+    () => [
+      ...invoices
+        .filter((invoice) => !invoice.archived && !invoice.deleted && invoice.status !== "cancelled")
+        .filter((invoice) => activeCustomerIds.has(invoice.customerId))
+        .filter((invoice) => invoice.total - invoice.paid > 0.01)
+        .filter((invoice) => isDueSoonOrOverdue(invoice, settings.reminderDaysBefore))
+        .map((invoice) => invoiceAlertKey(invoice.id, invoice.total - invoice.paid, invoice.firstDueDate)),
+      ...stockItems
+        .filter((item) => !item.archived && item.quantity < settings.lowStockThreshold)
+        .map((item) => stockAlertKey(item.id, item.quantity, settings.lowStockThreshold)),
+    ],
+    [invoices, stockItems, activeCustomerIds, settings.reminderDaysBefore, settings.lowStockThreshold]
+  );
+  const { readKeys } = useAlertReadState(alertKeys);
   const overdueCount = settings.alertsEnabled
-    ? dueOrOverdueCount(invoices, settings.reminderDaysBefore) +
-      lowStockCount(stockItems, settings.lowStockThreshold)
+    ? alertKeys.filter((key) => !readKeys.has(key)).length
     : 0;
   // Phase 2: hide nav items the current license / staff role may not access.
   const { license } = useCurrentLicense();

@@ -39,6 +39,7 @@ import {
   ArrowUpDown,
   Layers,
   RefreshCw,
+  CheckCheck,
 } from "lucide-react";
 import { StatTabs } from "@/components/StatTabs";
 import { ActionButton } from "@/components/ActionButton";
@@ -65,6 +66,7 @@ import { SmartReminderModal } from "@/components/alerts/SmartReminderModal";
 import { CallLogsViewer } from "@/components/alerts/CallLogsViewer";
 import { useCollectionTracker } from "@/lib/collection-store";
 import { printDemandLetterA4, printCollectorSheetA4, CollectorSheetItem } from "@/lib/collection-docs";
+import { invoiceAlertKey, markAlertRead, markAlertsRead, stockAlertKey, useAlertReadState } from "@/lib/alert-read-state";
 
 export default function Page() {
   return (
@@ -209,6 +211,7 @@ function AlertsPage() {
           isSnoozed,
           remaining,
           totalBal,
+          alertKey: invoiceAlertKey(inv.id, remaining, inv.firstDueDate),
         };
       })
       .filter((item): item is typeof item & { customer: Customer } => !!item.customer);
@@ -226,6 +229,29 @@ function AlertsPage() {
       .filter((it) => !it.archived && it.quantity < lowStockLimit)
       .sort((a, b) => a.quantity - b.quantity);
   }, [data.stockItems, lowStockLimit]);
+
+  const alertKeys = useMemo(
+    () => [
+      ...allAlertItems.map((item) => item.alertKey),
+      ...lowStock.map((item) => stockAlertKey(item.id, item.quantity, lowStockLimit)),
+    ],
+    [allAlertItems, lowStock, lowStockLimit]
+  );
+  const { readKeys } = useAlertReadState(alertKeys);
+  const unreadAlertCount = alertKeys.filter((key) => !readKeys.has(key)).length;
+
+  const markAllVisibleAlertsRead = async () => {
+    try {
+      await markAlertsRead(alertKeys);
+      toast.success("تم تحديد كل التنبيهات الحالية كمقروءة");
+    } catch (error: any) {
+      toast.error(error?.message ?? "تعذر تحديث حالة التنبيهات");
+    }
+  };
+
+  const markOneAlertRead = (key: string) => {
+    if (!readKeys.has(key)) void markAlertRead(key).catch(() => undefined);
+  };
 
   // Statistics calculation for KPIs
   const stats = useMemo(() => {
@@ -404,6 +430,16 @@ function AlertsPage() {
             </ActionButton>
             <ActionButton
               tone="surface"
+              onClick={markAllVisibleAlertsRead}
+              disabled={unreadAlertCount === 0}
+              title="تحديد كل التنبيهات الحالية كمقروءة"
+              icon={<CheckCheck className="h-4 w-4" />}
+            >
+              <span className="hidden sm:inline">تحديد الكل كمقروء</span>
+              {unreadAlertCount > 0 && <span className="text-[10px]">({unreadAlertCount})</span>}
+            </ActionButton>
+            <ActionButton
+              tone="surface"
               onClick={handlePrintCollectorSheet}
               title="طباعة كشف خطة التحصيل الميداني للمحصلين"
               icon={<Printer className="h-4 w-4" />}
@@ -549,6 +585,7 @@ function AlertsPage() {
                     <Link
                       key={it.id}
                       to="/inventory"
+                      onClick={() => markOneAlertRead(stockAlertKey(it.id, it.quantity, lowStockLimit))}
                       className={cn(
                         "flex items-center justify-between gap-3 rounded-2xl border p-4 transition-[border-color,box-shadow,background-color] duration-200 hover:shadow-xs",
                         out
@@ -588,7 +625,7 @@ function AlertsPage() {
           /* Invoices List */
           <div className="space-y-3.5">
             <AnimatePresence initial={false}>
-              {displayItems.map(({ inv, customer, late, until, bracket, activePromise, isSnoozed, remaining, totalBal }, idx) => {
+              {displayItems.map(({ inv, customer, late, until, bracket, activePromise, isSnoozed, remaining, totalBal, alertKey }, idx) => {
                 const upcoming = until > 0;
                 const dueAmount = Math.min(inv.monthlyInstallment || remaining, remaining);
 
@@ -627,6 +664,7 @@ function AlertsPage() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95 }}
                     transition={{ duration: 0.25, delay: Math.min(idx * 0.03, 0.3) }}
+                    onClick={() => markOneAlertRead(alertKey)}
                     className={cn(
                       "rounded-2xl border p-4 sm:p-5 transition-all shadow-2xs hover:shadow-xs",
                       cardStyles.border,
@@ -666,6 +704,9 @@ function AlertsPage() {
                           <span className={cn("text-[11px] px-2.5 py-0.5 rounded-full font-bold border", cardStyles.badgeBg)}>
                             {cardStyles.label}
                           </span>
+                          {!readKeys.has(alertKey) && (
+                            <span className="h-2 w-2 rounded-full bg-danger shadow-[0_0_0_3px_rgba(239,68,68,0.12)]" title="تنبيه غير مقروء" />
+                          )}
                           <Link
                             to={`/customers?id=${customer.id}`}
                             className="text-base sm:text-lg font-black text-foreground hover:text-primary transition-colors hover:underline"
