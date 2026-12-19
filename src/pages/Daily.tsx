@@ -634,6 +634,7 @@ function DailyPage() {
       totalCollectedActual,
       customerPaymentsTotal,
       independentReceiptVouchersTotal: independentReceiptVouchers.reduce((s, v) => s + v.amount, 0),
+      independentReceiptVouchersCount: independentReceiptVouchers.length,
       periodDownPayments,
       cashPaid, instPaid,
       remaining: useServerSummary ? serverDailySummary.remainingTotal : Math.max(0, sales - paidFromNewInvoices),
@@ -1191,7 +1192,7 @@ function DailyPage() {
           tone="positive"
           masked={masked}
           format={money}
-          sub={`${fmt(periodPayments.length + independentReceiptVouchers.length)} دفعة/سند قبض`}
+          sub={`${fmt(periodPayments.length + stats.independentReceiptVouchersCount)} دفعة/سند قبض`}
         />
 
         <MetricCard
