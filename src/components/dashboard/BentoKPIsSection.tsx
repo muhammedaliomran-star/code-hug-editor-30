@@ -1,4 +1,4 @@
-import { Wallet, Boxes, PiggyBank, Banknote, Truck, Users, ShieldCheck, TrendingUp, Receipt, FileText } from "lucide-react";
+import { Wallet, Boxes, PiggyBank, Banknote, Truck, Users, ShieldCheck, TrendingUp, Receipt, FileText, CalendarClock, Activity, CircleDollarSign } from "lucide-react";
 import { fmt } from "@/lib/store";
 import { Reveal } from "@/components/Reveal";
 import { MetricCard } from "@/components/MetricCard";
@@ -28,9 +28,27 @@ export function BentoKPIsSection() {
     reconciliationSummary,
     monthBuckets,
     data,
+    dueToday,
+    totalDueToday,
+    today,
+    isInRange,
   } = useDashboard();
   const activeInvoiceCount = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled").length;
   const registeredActiveCustomers = data.customers.filter((customer) => !customer.archived).length;
+  const unpaidInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && invoice.total > invoice.paid);
+  const unpaidAmount = unpaidInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.paid), 0);
+  const activeInvoicesInRange = data.invoices.filter((invoice) =>
+    !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && isInRange(invoice.createdAt),
+  );
+  const averageInvoiceValue = activeInvoicesInRange.length
+    ? activeInvoicesInRange.reduce((sum, invoice) => sum + invoice.total, 0) / activeInvoicesInRange.length
+    : 0;
+  const isToday = (value: string) => new Date(value).toDateString() === today.toDateString();
+  const todayOperations =
+    data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && isToday(invoice.createdAt)).length +
+    data.payments.filter((payment) => isToday(payment.paidAt)).length +
+    data.expenses.filter((expense) => isToday(expense.expenseDate)).length +
+    data.paymentVouchers.filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active" && isToday(`${voucher.voucherDate}T12:00:00`)).length;
 
   return (
     <section className="mb-14">
@@ -155,6 +173,57 @@ export function BentoKPIsSection() {
             icon={Truck}
             series={monthBuckets.supplierTrend}
             sub={`${data.suppliers.length} مورد مسجل`}
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={480}>
+          <MetricCard
+            className="h-full ring-0"
+            icon={Receipt}
+            label="الفواتير غير المسددة"
+            value={unpaidAmount}
+            format={money}
+            masked={privacy}
+            tone={unpaidAmount > 0 ? "danger" : "positive"}
+            sub={`${unpaidInvoices.length} فاتورة متبقية السداد`}
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={495}>
+          <MetricCard
+            className="h-full ring-0"
+            icon={CalendarClock}
+            label="مستحق التحصيل اليوم"
+            value={totalDueToday}
+            format={money}
+            masked={privacy}
+            tone={totalDueToday > 0 ? "warning" : "positive"}
+            sub={`${dueToday.length} فاتورة مستحقة اليوم`}
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={510}>
+          <MetricCard
+            className="h-full ring-0"
+            icon={CircleDollarSign}
+            label="متوسط قيمة الفاتورة"
+            value={averageInvoiceValue}
+            format={money}
+            masked={privacy}
+            tone="info"
+            sub="من الفواتير النشطة خلال الفترة المختارة"
+          />
+        </Reveal>
+
+        <Reveal className="h-full ring-0" delay={525}>
+          <MetricCard
+            className="h-full ring-0"
+            icon={Activity}
+            label="عمليات اليوم"
+            value={todayOperations}
+            format={(n) => String(Math.round(n))}
+            tone="neutral"
+            sub="فواتير ودفعات ومصروفات وسندات قبض"
           />
         </Reveal>
 
