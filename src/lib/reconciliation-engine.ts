@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { pdfDocument, openPdfDocument, esc } from "@/lib/pdf-doc";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
-import { recordCarrierSettlementInTreasury } from "@/lib/shipping-finance";
+import { recordAuditLog } from "@/lib/audit";
 
 // ==========================================
 // سجل جولات التدقيق (Audit Runs History)
@@ -17,8 +17,51 @@ export interface AuditRunRecord {
   warningCount: number;
   noticeCount: number;
   autoFixableCount: number;
+  financialIntegrityScore: number;
+  dataQualityScore: number;
   findingsCount: number;
   triggerSource: string;
+  scannerVersion?: string;
+}
+
+export const RECONCILIATION_SCANNER_VERSION = "2026.12.19.1";
+
+export interface ServerReconciliationSnapshot {
+  generatedAt: string;
+  activeInvoices: number;
+  activePayments: number;
+  activeCustomers: number;
+  activeSuppliers: number;
+  activeStockItems: number;
+  activeShipments: number;
+  activeReturns: number;
+  invoicePaymentMismatches: number;
+  stockItemsWithNegativeQuantity: number;
+}
+
+/**
+ * Reads the same reconciliation boundary directly from Postgres. The local
+ * scanner remains useful for rich, human-readable findings, while this RPC
+ * proves the snapshot was also verified against the current server state.
+ */
+export async function getServerReconciliationSnapshot(): Promise<ServerReconciliationSnapshot | null> {
+  const { data, error } = await (supabase.rpc as any)("get_reconciliation_server_snapshot");
+  if (error || !data) {
+    console.error("getServerReconciliationSnapshot", error);
+    return null;
+  }
+  return {
+    generatedAt: String(data.generated_at ?? new Date().toISOString()),
+    activeInvoices: Number(data.active_invoices ?? 0),
+    activePayments: Number(data.active_payments ?? 0),
+    activeCustomers: Number(data.active_customers ?? 0),
+    activeSuppliers: Number(data.active_suppliers ?? 0),
+    activeStockItems: Number(data.active_stock_items ?? 0),
+    activeShipments: Number(data.active_shipments ?? 0),
+    activeReturns: Number(data.active_returns ?? 0),
+    invoicePaymentMismatches: Number(data.invoice_payment_mismatches ?? 0),
+    stockItemsWithNegativeQuantity: Number(data.stock_items_with_negative_quantity ?? 0),
+  };
 }
 
 export async function saveAuditRun(
@@ -28,7 +71,7 @@ export async function saveAuditRun(
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id;
   if (!userId) return null;
-  const { data: row, error } = await supabase.from("reconciliation_audit_runs")
+  const { data: row, error } = await (supabase as any).from("reconciliation_audit_runs")
     .insert({
       user_id: userId,
       health_score: summary.healthScore,
@@ -38,8 +81,12 @@ export async function saveAuditRun(
       notice_count: summary.noticeCount,
       auto_fixable_count: summary.autoFixableCount,
       findings_count: summary.findings.length,
+      financial_integrity_score: summary.financialIntegrityScore,
+      data_quality_score: summary.dataQualityScore,
       category_counts: summary.categoryCounts,
       trigger_source: triggerSource,
+      findings: summary.findings,
+      scanner_version: RECONCILIATION_SCANNER_VERSION,
     })
     .select("*")
     .single();
@@ -59,10 +106,6 @@ export async function getAuditRuns(limit = 30): Promise<AuditRunRecord[]> {
   return rows.map(mapAuditRun);
 }
 
-export async function deleteAuditRun(id: string): Promise<void> {
-  await supabase.from("reconciliation_audit_runs").delete().eq("id", id);
-}
-
 function mapAuditRun(r: any): AuditRunRecord {
   return {
     id: r.id,
@@ -73,8 +116,11 @@ function mapAuditRun(r: any): AuditRunRecord {
     warningCount: Number(r.warning_count ?? 0),
     noticeCount: Number(r.notice_count ?? 0),
     autoFixableCount: Number(r.auto_fixable_count ?? 0),
+    financialIntegrityScore: Number(r.financial_integrity_score ?? r.health_score ?? 0),
+    dataQualityScore: Number(r.data_quality_score ?? r.health_score ?? 0),
     findingsCount: Number(r.findings_count ?? 0),
     triggerSource: r.trigger_source ?? "manual",
+    scannerVersion: r.scanner_version ?? undefined,
   };
 }
 
@@ -122,6 +168,8 @@ export interface ReconciliationSummary {
   warningCount: number;
   noticeCount: number;
   autoFixableCount: number;
+  financialIntegrityScore: number;
+  dataQualityScore: number;
   categoryCounts: Record<ReconciliationCategory, number>;
   totalAuditedRecords: {
     invoices: number;
@@ -140,11 +188,20 @@ export function runComprehensiveReconciliation(
 ): ReconciliationSummary {
   const findings: ReconciliationFinding[] = [];
 
+  // Every rule below uses the same active-record boundary. This prevents
+  // archived, deleted, cancelled, or voided history from being reported as a
+  // live accounting discrepancy.
+  const activeInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled");
+  const activePayments = data.payments.filter((payment) => !payment.voided);
+  const activePurchases = data.purchases.filter((purchase) => !purchase.deleted && !purchase.archived);
+  const activeSupplierPayments = data.supplierPayments.filter((payment) => !payment.voided);
+  const activeVouchers = data.paymentVouchers.filter((voucher) => voucher.status !== "voided");
+
   // ==========================================
   // 1. تدقيق الفواتير والدفعات (Invoices & Payments)
   // ==========================================
   const paymentsByInvoice = new Map<string, number>();
-  for (const payment of data.payments) {
+  for (const payment of activePayments) {
     paymentsByInvoice.set(
       payment.invoiceId,
       (paymentsByInvoice.get(payment.invoiceId) ?? 0) + Number(payment.amount || 0)
@@ -154,7 +211,7 @@ export function runComprehensiveReconciliation(
   const customerMap = new Map<string, Customer>();
   for (const c of data.customers) customerMap.set(c.id, c);
 
-  for (const invoice of data.invoices) {
+  for (const invoice of activeInvoices) {
     const customer = customerMap.get(invoice.customerId);
     const customerName = customer?.name || "عميل غير معروف";
     const displayInvoiceNo = invoiceNumber(data.invoices, invoice.id);
@@ -167,7 +224,7 @@ export function runComprehensiveReconciliation(
     const invoiceTotal = Number(invoice.total || 0);
 
     // فرق تحصيل المبلغ المسدد
-    if (invoice.status !== "cancelled" && Math.abs(recordedPaid - expectedPaid) > 0.01) {
+    if (Math.abs(recordedPaid - expectedPaid) > 0.01) {
       const diff = Math.abs(recordedPaid - expectedPaid);
       findings.push({
         id: `inv-paid-mismatch-${invoice.id}`,
@@ -194,7 +251,6 @@ export function runComprehensiveReconciliation(
 
     // عدم تطابق حالة الفاتورة (مدفوعة بالكامل لكن حالتها pending)
     if (
-      invoice.status !== "cancelled" &&
       recordedPaid >= invoiceTotal &&
       invoiceTotal > 0 &&
       invoice.status !== "paid"
@@ -217,7 +273,6 @@ export function runComprehensiveReconciliation(
 
     // عدم تطابق حالة الفاتورة (متبقي عليها مبالغ لكن حالتها paid)
     if (
-      invoice.status !== "cancelled" &&
       recordedPaid < invoiceTotal &&
       invoice.status === "paid"
     ) {
@@ -240,7 +295,7 @@ export function runComprehensiveReconciliation(
     }
 
     // تحصيل فائض أكبر من الإجمالي
-    if (invoice.status !== "cancelled" && recordedPaid > invoiceTotal + 0.05) {
+    if (recordedPaid > invoiceTotal + 0.05) {
       const overpaid = recordedPaid - invoiceTotal;
       findings.push({
         id: `inv-overpaid-${invoice.id}`,
@@ -260,7 +315,7 @@ export function runComprehensiveReconciliation(
 
     // بنود الفاتورة وفحص التكلفة
     const items = data.invoiceItems.filter((it) => it.invoiceId === invoice.id);
-    if (invoice.status !== "cancelled") {
+    {
       if (items.length === 0) {
         findings.push({
           id: `inv-no-items-${invoice.id}`,
@@ -303,15 +358,17 @@ export function runComprehensiveReconciliation(
   today.setHours(23, 59, 59, 999);
   const in30Days = new Date(today.getTime() + 30 * 86400000);
 
-  for (const customer of data.customers) {
-    const custInvoices = data.invoices.filter(
-      (inv) => inv.customerId === customer.id && inv.status !== "cancelled"
-    );
+  const activeCustomers = data.customers.filter((customer) => !customer.archived);
+  for (const customer of activeCustomers) {
+    const custInvoices = activeInvoices.filter((inv) => inv.customerId === customer.id);
     const totalInvoiced = custInvoices.reduce((sum, inv) => sum + Number(inv.total || 0), 0);
     const totalPaid = custInvoices.reduce((sum, inv) => sum + Number(inv.paid || 0), 0);
+    const standaloneReceipts = activeVouchers
+      .filter((voucher) => voucher.type === "receipt" && voucher.customerId === customer.id && !voucher.paymentId)
+      .reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
     const openingBalance = Number(customer.openingBalance || 0);
     // إجمالي التعرض الائتماني = كل ما لم يُسدد (يشمل الأقساط المستقبلية)
-    const currentDebt = Math.max(0, openingBalance + totalInvoiced - totalPaid);
+    const currentDebt = Math.max(0, openingBalance + totalInvoiced - totalPaid - standaloneReceipts);
 
     // تفكيك المديونية: مستحق حتى اليوم / أقساط خلال 30 يوم / أقساط مستقبلية
     let maturedDebt = Math.max(0, openingBalance);
@@ -435,21 +492,16 @@ export function runComprehensiveReconciliation(
   // ==========================================
   // 3. تدقيق الموردين والمشتريات (Suppliers)
   // ==========================================
-  const supplierPaymentsMap = new Map<string, number>();
-  for (const sp of data.supplierPayments) {
-    supplierPaymentsMap.set(
-      sp.supplierId,
-      (supplierPaymentsMap.get(sp.supplierId) ?? 0) + Number(sp.amount || 0)
-    );
-  }
-
-  for (const supplier of data.suppliers) {
-    const suppPurchases = data.purchases.filter((p) => p.supplierId === supplier.id);
+  const activeSuppliers = data.suppliers.filter((supplier) => !supplier.archived);
+  for (const supplier of activeSuppliers) {
+    const suppPurchases = activePurchases.filter((p) => p.supplierId === supplier.id);
     const creditPurchasesTotal = suppPurchases
       .filter((p) => p.paymentType === "credit")
-      .reduce((sum, p) => sum + Number(p.total || 0), 0);
+      .reduce((sum, p) => sum + Math.max(0, Number(p.total || 0) - Number(p.paidAmount || 0)), 0);
     const openingBalance = Number(supplier.openingBalance || 0);
-    const totalPayments = supplierPaymentsMap.get(supplier.id) ?? 0;
+    const totalPayments = activeSupplierPayments
+      .filter((payment) => payment.supplierId === supplier.id && !payment.purchaseId)
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const balanceDue = openingBalance + creditPurchasesTotal - totalPayments;
 
     // رصيد سالب للمورد (تم سداد مبالغ أكبر من المشتريات الآجلة)
@@ -477,7 +529,8 @@ export function runComprehensiveReconciliation(
   // ==========================================
   const barcodeTracker = new Map<string, string[]>();
 
-  for (const item of data.stockItems) {
+  const activeStockItems = data.stockItems.filter((item) => !item.archived);
+  for (const item of activeStockItems) {
     const itemCost = Number(item.lastUnitCost || 0);
     const itemQty = Number(item.quantity || 0);
 
@@ -574,7 +627,7 @@ export function runComprehensiveReconciliation(
         (movementTotals.get(mov.stock_item_id) ?? 0) + mov.quantity
       );
     }
-    for (const item of data.stockItems) {
+    for (const item of activeStockItems) {
       const movTotal = movementTotals.get(item.id);
       if (movTotal !== undefined && Math.abs(item.quantity - movTotal) > 0.001) {
         findings.push({
@@ -627,7 +680,7 @@ export function runComprehensiveReconciliation(
   // ==========================================
   // 6. تدقيق المرتجعات (Returns)
   // ==========================================
-  for (const ret of data.returns) {
+  for (const ret of data.returns.filter((returnRecord) => returnRecord.status !== "voided")) {
     const hasItems = data.returnItems.some((it) => it.returnId === ret.id);
     if (!hasItems) {
       findings.push({
@@ -654,10 +707,14 @@ export function runComprehensiveReconciliation(
   const noticeCount = findings.filter((f) => f.severity === "notice").length;
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
 
-  const totalDiscrepancyAmount = findings.reduce(
-    (sum, f) => sum + (f.differenceAmount || 0),
-    0
-  );
+  // Several rules can describe the same underlying record. Report the largest
+  // difference once per target instead of inflating the headline amount.
+  const discrepancyByTarget = new Map<string, number>();
+  for (const finding of findings) {
+    const key = `${finding.category}:${finding.targetId}`;
+    discrepancyByTarget.set(key, Math.max(discrepancyByTarget.get(key) ?? 0, finding.differenceAmount || 0));
+  }
+  const totalDiscrepancyAmount = [...discrepancyByTarget.values()].reduce((sum, amount) => sum + amount, 0);
 
   const categoryCounts: Record<ReconciliationCategory, number> = {
     all: findings.length,
@@ -673,6 +730,9 @@ export function runComprehensiveReconciliation(
   // تبدأ من 100% ويخصم 7% لكل خطأ حرج، 3% لكل تحذير، 1% لكل تنبيه
   const deductions = criticalCount * 7 + warningCount * 3 + noticeCount * 1;
   const healthScore = Math.max(0, Math.min(100, Math.round(100 - deductions)));
+  const financialFindings = findings.filter((finding) => ["invoices", "customers", "suppliers", "shipments", "returns"].includes(finding.category));
+  const dataFindings = findings.filter((finding) => finding.category === "stock");
+  const scoreFor = (items: ReconciliationFinding[]) => Math.max(0, Math.min(100, Math.round(100 - items.reduce((sum, item) => sum + (item.severity === "critical" ? 7 : item.severity === "warning" ? 3 : 1), 0))));
 
   return {
     findings,
@@ -683,14 +743,16 @@ export function runComprehensiveReconciliation(
     noticeCount,
     autoFixableCount,
     categoryCounts,
+    financialIntegrityScore: scoreFor(financialFindings),
+    dataQualityScore: scoreFor(dataFindings),
     totalAuditedRecords: {
-      invoices: data.invoices.length,
-      payments: data.payments.length,
-      customers: data.customers.length,
-      suppliers: data.suppliers.length,
-      stockItems: data.stockItems.length,
+      invoices: activeInvoices.length,
+      payments: activePayments.length,
+      customers: activeCustomers.length,
+      suppliers: activeSuppliers.length,
+      stockItems: activeStockItems.length,
       shipments: data.shipments.length,
-      returns: data.returns.length,
+      returns: data.returns.filter((returnRecord) => returnRecord.status !== "voided").length,
     },
   };
 }
@@ -700,49 +762,53 @@ export function runComprehensiveReconciliation(
  */
 export async function executeReconciliationFix(finding: ReconciliationFinding): Promise<boolean> {
   try {
+    const recordFixAudit = () => {
+      void recordAuditLog({
+        action: "RECONCILIATION_FIX",
+        module: "settings",
+        title: "إصلاح تلقائي من مركز المطابقة",
+        entityId: finding.targetId,
+        entityName: finding.targetLabel,
+        details: finding.title,
+        severity: finding.severity === "critical" ? "critical" : finding.severity === "warning" ? "warning" : "info",
+      });
+    };
+
     if (finding.fixType === "recompute_invoice_paid") {
       await db.reconcileInvoicePaid(finding.targetId);
+      recordFixAudit();
       toast.success("تمت إعادة مزامنة وتصحيح رصيد الفاتورة بنجاح");
       return true;
     }
 
     if (finding.fixType === "set_invoice_status_paid") {
       await db.updateInvoiceStatus(finding.targetId, "paid");
+      recordFixAudit();
       toast.success("تم تحديث حالة الفاتورة إلى «مسددة» بنجاح");
       return true;
     }
 
     if (finding.fixType === "set_invoice_status_pending") {
       await db.updateInvoiceStatus(finding.targetId, "pending");
+      recordFixAudit();
       toast.success("تم تحديث حالة الفاتورة إلى «معلقة» بنجاح");
       return true;
     }
 
     if (finding.fixType === "settle_shipment") {
       const settledAt = new Date().toISOString();
-      const { error } = await supabase.from("shipments")
-        .update({ collection_status: "settled", settled_at: settledAt })
-        .eq("id", finding.targetId);
-      if (error) throw error;
       const payload = finding.fixPayload ?? {};
       const amount = Number(payload.codAmount ?? finding.differenceAmount ?? 0);
-      let accountName: string | null = null;
-      if (amount > 0) {
-        accountName = recordCarrierSettlementInTreasury({
-          carrierName: payload.carrierName ?? "مندوب/شركة شحن",
-          amount,
-          paymentMethod: "cash",
-          referenceNumber: payload.trackingNumber ?? finding.targetId.slice(0, 8),
-          notes: `تسوية من مركز المطابقة — شحنة ${payload.trackingNumber ?? finding.targetId.slice(0, 8)}`,
-          date: settledAt,
-        });
-      }
+      const { error } = await (supabase.rpc as any)("reconcile_settle_shipment", {
+        p_shipment_id: finding.targetId,
+        p_amount: amount,
+        p_reference_number: payload.trackingNumber ?? finding.targetId.slice(0, 8),
+        p_settled_at: settledAt,
+      });
+      if (error) throw error;
       await db.invalidate();
-      toast.success(
-        accountName
-          ? `تمت تسوية الشحنة وتسجيل ${fmt(amount)} ج.م كوارد في «${accountName}»`
-          : "تمت تسوية الشحنة (لم يُسجَّل وارد: لا توجد حسابات خزينة نشطة)"
-      );
+      recordFixAudit();
+      toast.success(`تمت تسوية الشحنة وتسجيل ${fmt(amount)} ج.م كوارد في الخزينة`);
       return true;
     }
 
@@ -760,35 +826,33 @@ export async function executeReconciliationFix(finding: ReconciliationFinding): 
 export async function executeAutoFixAll(findings: ReconciliationFinding[]): Promise<{
   successCount: number;
   failCount: number;
+  failures: Array<{ findingId: string; title: string; reason: string }>;
 }> {
   const fixables = findings.filter((f) => f.autoFixable);
   let successCount = 0;
   let failCount = 0;
+  const failures: Array<{ findingId: string; title: string; reason: string }> = [];
 
   for (const finding of fixables) {
     try {
-      if (finding.fixType === "recompute_invoice_paid") {
-        await db.reconcileInvoicePaid(finding.targetId);
-        successCount++;
-      } else if (finding.fixType === "set_invoice_status_paid") {
-        await db.updateInvoiceStatus(finding.targetId, "paid");
-        successCount++;
-      } else if (finding.fixType === "set_invoice_status_pending") {
-        await db.updateInvoiceStatus(finding.targetId, "pending");
-        successCount++;
-      } else if (finding.fixType === "settle_shipment") {
-        await supabase.from("shipments")
-          .update({ collection_status: "settled", settled_at: new Date().toISOString() })
-          .eq("id", finding.targetId);
-        successCount++;
+      const fixed = await executeReconciliationFix(finding);
+      if (fixed) successCount++;
+      else {
+        failCount++;
+        failures.push({ findingId: finding.id, title: finding.title, reason: "لم تُرجع عملية الإصلاح نتيجة نجاح" });
       }
     } catch (err) {
       failCount++;
+      failures.push({
+        findingId: finding.id,
+        title: finding.title,
+        reason: err instanceof Error ? err.message : "خطأ غير معروف",
+      });
     }
   }
 
   await db.invalidate();
-  return { successCount, failCount };
+  return { successCount, failCount, failures };
 }
 
 /**

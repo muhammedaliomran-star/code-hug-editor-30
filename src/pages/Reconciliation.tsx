@@ -18,8 +18,9 @@ import {
   ReconciliationFinding,
   saveAuditRun,
   getAuditRuns,
-  deleteAuditRun,
   type AuditRunRecord,
+  getServerReconciliationSnapshot,
+  type ServerReconciliationSnapshot,
 } from "@/lib/reconciliation-engine";
 import { AuditRunsHistory } from "@/components/reconciliation/AuditRunsHistory";
 import {
@@ -74,6 +75,7 @@ export default function Reconciliation() {
 
   const [movements, setMovements] = useState<Array<{ stock_item_id: string; quantity: number }>>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [serverSnapshot, setServerSnapshot] = useState<ServerReconciliationSnapshot | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [activeCategory, setActiveCategory] = useState<ReconciliationCategory>("all");
   const [selectedSeverity, setSelectedSeverity] = useState<"all" | ReconciliationSeverity>("all");
@@ -113,12 +115,22 @@ export default function Reconciliation() {
 
   useEffect(() => {
     loadMovements();
+    getServerReconciliationSnapshot().then(setServerSnapshot);
   }, []);
+
+  const refreshServerSnapshot = async () => {
+    const snapshot = await getServerReconciliationSnapshot();
+    if (snapshot) setServerSnapshot(snapshot);
+  };
 
   // Audit runs history
   const [auditRuns, setAuditRuns] = useState<AuditRunRecord[]>([]);
+  const [auditRunsLoaded, setAuditRunsLoaded] = useState(false);
   const [pendingRunSave, setPendingRunSave] = useState<"manual" | "auto" | "after_fix" | null>(null);
-  const loadAuditRuns = async () => setAuditRuns(await getAuditRuns(30));
+  const loadAuditRuns = async () => {
+    setAuditRuns(await getAuditRuns(30));
+    setAuditRunsLoaded(true);
+  };
   useEffect(() => {
     loadAuditRuns();
   }, []);
@@ -127,16 +139,12 @@ export default function Reconciliation() {
     setIsScanning(true);
     await db.invalidate();
     await loadMovements();
+    await refreshServerSnapshot();
     setTimeout(() => {
       setIsScanning(false);
       setPendingRunSave("manual");
       toast.success("تم الانتهاء من الفحص والتدقيق الشامل وتحديث النتائج");
     }, 400);
-  };
-
-  const handleDeleteRun = async (id: string) => {
-    await deleteAuditRun(id);
-    setAuditRuns((prev) => prev.filter((r) => r.id !== id));
   };
 
   // Run comprehensive reconciliation
@@ -157,13 +165,13 @@ export default function Reconciliation() {
   // Auto-record a daily snapshot on first visit each day
   useEffect(() => {
     if (loadingMovements || data.loading) return;
-    const key = "segilly_recon_last_auto_run";
     const todayKey = new Date().toISOString().slice(0, 10);
-    if (localStorage.getItem(key) === todayKey) return;
-    localStorage.setItem(key, todayKey);
+    if (!auditRunsLoaded) return;
+    const hasTodayAutoRun = auditRuns.some((run) => run.triggerSource === "auto" && run.createdAt.slice(0, 10) === todayKey);
+    if (hasTodayAutoRun) return;
     setPendingRunSave("auto");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingMovements, data.loading]);
+  }, [loadingMovements, data.loading, auditRunsLoaded, auditRuns]);
 
   // Filtered findings
   const filteredFindings = useMemo(() => {
@@ -221,7 +229,11 @@ export default function Reconciliation() {
     setIsBatchFixing(true);
     try {
       const res = await executeAutoFixAll(summary.findings);
-      toast.success(`تم بنجاح إصلاح وتصحيح ${res.successCount} مشكلة حسابية ومزامنة القيود`);
+      if (res.failCount > 0) {
+        toast.warning(`تم إصلاح ${res.successCount} مشكلة، وتعذر إصلاح ${res.failCount} — راجع التفاصيل وأعد التدقيق`);
+      } else {
+        toast.success(`تم بنجاح إصلاح وتصحيح ${res.successCount} مشكلة حسابية ومزامنة القيود`);
+      }
       setBatchDialogOpen(false);
       setPendingRunSave("after_fix");
     } catch (err: any) {
@@ -280,6 +292,18 @@ export default function Reconciliation() {
             icon={<ClipboardCheck className="h-7 w-7 text-primary" />}
           />
 
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <Badge variant="outline" className="gap-1.5 border-success/30 text-success">
+              <CheckCircle2 className="h-3 w-3" />
+              {serverSnapshot ? "تم التحقق من قاعدة البيانات" : "جاري التحقق من قاعدة البيانات"}
+            </Badge>
+            {serverSnapshot && (
+              <span>
+                آخر تحقق: {new Date(serverSnapshot.generatedAt).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" })}
+              </span>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <ActionButton
               id="reconcile-scan-btn"
@@ -322,7 +346,7 @@ export default function Reconciliation() {
         </div>
 
         {/* Top KPI Metrics */}
-        <div className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
           <MetricCard
             className="h-full"
             icon={ShieldCheck}
@@ -370,10 +394,28 @@ export default function Reconciliation() {
               )
             }
           />
+          <MetricCard
+            className="h-full"
+            icon={DollarSign}
+            label="سلامة الحسابات المالية"
+            value={summary.financialIntegrityScore}
+            tone={summary.financialIntegrityScore >= 90 ? "positive" : "danger"}
+            format={(n) => `%${Math.round(n)}`}
+            sub="فواتير، عملاء، موردون، شحنات ومرتجعات"
+          />
+          <MetricCard
+            className="h-full"
+            icon={Boxes}
+            label="جودة بيانات المخزون"
+            value={summary.dataQualityScore}
+            tone={summary.dataQualityScore >= 90 ? "positive" : "warning"}
+            format={(n) => `%${Math.round(n)}`}
+            sub="كميات، تكاليف، باركود وحركات"
+          />
         </div>
 
         {/* Audit Runs History */}
-        <AuditRunsHistory runs={auditRuns} currentScore={summary.healthScore} onDelete={handleDeleteRun} />
+        <AuditRunsHistory runs={auditRuns} currentScore={summary.healthScore} />
 
         {/* Filter Tabs & Search Controls */}
         <div className="space-y-4">

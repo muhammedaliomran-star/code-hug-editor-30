@@ -26,7 +26,8 @@ export type AuditActionType =
   | "BACKUP_EXPORT"
   | "BACKUP_RESTORE"
   | "DATA_WIPE"
-  | "DATA_RESET";
+  | "DATA_RESET"
+  | "RECONCILIATION_FIX";
 
 export type AuditModule =
   | "invoices"
@@ -359,6 +360,7 @@ export const ACTION_TYPE_META: Record<
   BACKUP_RESTORE: { label: "استرجاع نسخة احتياطية", module: "settings", severity: "warning", iconName: "Upload" },
   DATA_WIPE: { label: "مسح كافة البيانات نهائياً", module: "settings", severity: "critical", iconName: "Trash2" },
   DATA_RESET: { label: "تصفير انتقائي للبيانات", module: "settings", severity: "warning", iconName: "RotateCcw" },
+  RECONCILIATION_FIX: { label: "إصلاح من مركز المطابقة", module: "settings", severity: "warning", iconName: "ClipboardCheck" },
 };
 
 export const MODULE_META: Record<AuditModule, { label: string; color: string }> = {

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { fmt } from "@/lib/store";
 import type { AuditRunRecord } from "@/lib/reconciliation-engine";
-import { History, TrendingUp, TrendingDown, Minus, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
+import { History, TrendingUp, TrendingDown, Minus, ChevronDown, ChevronUp } from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -18,7 +18,6 @@ import {
 interface Props {
   runs: AuditRunRecord[];
   currentScore: number;
-  onDelete: (id: string) => void;
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -33,7 +32,7 @@ function formatDate(iso: string) {
     " " + d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function AuditRunsHistory({ runs, currentScore, onDelete }: Props) {
+export function AuditRunsHistory({ runs, currentScore }: Props) {
   const [expanded, setExpanded] = useState(false);
 
   const chartData = useMemo(
@@ -86,6 +85,7 @@ export function AuditRunsHistory({ runs, currentScore, onDelete }: Props) {
           )}
           <Badge variant="outline" className="text-[10px]">أعلى {best}%</Badge>
           <Badge variant="outline" className="text-[10px]">أدنى {worst}%</Badge>
+          <Badge variant="outline" className="text-[10px] text-emerald-600 dark:text-emerald-400">سجل رقابي محفوظ</Badge>
           <Button
             variant="ghost"
             size="sm"
@@ -157,7 +157,6 @@ export function AuditRunsHistory({ runs, currentScore, onDelete }: Props) {
                 <th className="text-center py-2 font-semibold">تنبيه</th>
                 <th className="text-center py-2 font-semibold">الفروق (ج.م)</th>
                 <th className="text-center py-2 font-semibold">المصدر</th>
-                <th className="py-2" />
               </tr>
             </thead>
             <tbody>
@@ -173,17 +172,6 @@ export function AuditRunsHistory({ runs, currentScore, onDelete }: Props) {
                     <Badge variant="secondary" className="text-[10px]">
                       {SOURCE_LABEL[r.triggerSource] ?? r.triggerSource}
                     </Badge>
-                  </td>
-                  <td className="py-2 text-left">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => onDelete(r.id)}
-                      aria-label="حذف الجولة"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
                   </td>
                 </tr>
               ))}
