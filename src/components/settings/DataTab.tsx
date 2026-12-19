@@ -186,25 +186,25 @@ export function DataTab({ form, set }: TabProps) {
       <div className="grid gap-6 h-fit">
         <Section
           icon={<Clock className="w-5 h-5 text-primary" />}
-          title="جدولة وتذكيرات النسخ الاحتياطي الدوري"
-          hint="إعداد تذكيرات منتظمة لتنزيل نسخة احتياطية للحفاظ على بيانات المحل من الضياع."
+          title="النسخ الاحتياطي التلقائي"
+          hint="ينشئ التطبيق ملف JSON تلقائيًا عند استحقاق الموعد، ثم ينزّله على جهازك للحفظ خارج التطبيق."
         >
           <div className="grid gap-4">
-            <Field label="تكرار التذكير بالنسخ الاحتياطي">
+            <Field label="تكرار النسخ الاحتياطي التلقائي">
               <Select
                 value={form.autoBackupFrequency ?? "weekly"}
                 onValueChange={(v) => {
                   set("autoBackupFrequency", v as AutoBackupFrequency);
-                  toast.success("تم تحديث دورية التذكير بالنسخ");
+                  toast.success("تم تحديث دورية النسخ الاحتياطي");
                 }}
               >
                 <SelectTrigger className="h-11 rounded-2xl bg-foreground/[0.03] border-foreground/10 focus:bg-background transition-all font-bold">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent dir="rtl">
-                  <SelectItem value="weekly">تذكير أسبوعي (موصى به لحماية البيانات)</SelectItem>
-                  <SelectItem value="monthly">تذكير شهري (نهاية كل دورة محاسبية)</SelectItem>
-                  <SelectItem value="off">إيقاف التذكير التلقائي</SelectItem>
+                  <SelectItem value="weekly">نسخ أسبوعي (موصى به لحماية البيانات)</SelectItem>
+                  <SelectItem value="monthly">نسخ شهري (نهاية كل دورة محاسبية)</SelectItem>
+                  <SelectItem value="off">إيقاف النسخ التلقائي</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -212,15 +212,15 @@ export function DataTab({ form, set }: TabProps) {
             <div className="rounded-2xl bg-foreground/[0.02] border border-foreground/5 p-3.5 text-xs text-muted-foreground leading-relaxed">
               {form.autoBackupFrequency === "off" ? (
                 <span>
-                  ⚠️ التذكير التلقائي معطل حالياً. نوصي بتفعيل التذكير الأسبوعي أو الشهري لضمان حفظ بياناتك بانتظام.
+                  ⚠️ النسخ التلقائي معطل حالياً. نوصي بتفعيل النسخ الأسبوعي أو الشهري لضمان حفظ بياناتك بانتظام.
                 </span>
               ) : (
                 <span>
-                  💡 يُنبهك النظام بتنزيل نسخة بصيغة JSON أو Excel كل{" "}
+                  💡 سينزّل النظام نسخة JSON تلقائيًا كل{" "}
                   <strong className="text-foreground">
                     {form.autoBackupFrequency === "weekly" ? "أسبوع" : "شهر"}
                   </strong>{" "}
-                  لحفظها على فلاش ميموري أو جهازك المحلي بأمان.
+                  لحفظها على جهازك المحلي بأمان. يجب فتح التطبيق مرة واحدة على الأقل بعد موعد النسخ.
                 </span>
               )}
             </div>

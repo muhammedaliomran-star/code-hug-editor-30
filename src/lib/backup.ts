@@ -31,6 +31,24 @@ const TABLES = [
   "return_records",
   "return_items",
   "invoice_installments",
+  "invoice_refunds",
+  "daily_notes",
+  "warehouse_items",
+  "treasury_transactions",
+  "legacy_installment_plans",
+  "legacy_installments",
+  "customer_legacy_installments",
+  "customer_legacy_installment_payments",
+  "customer_legacy_paper_payments",
+  "customer_legacy_paper_payment_items",
+  "sales_drafts",
+  "sales_draft_items",
+  "sales_draft_deposits",
+  "invoice_number_sequences",
+  "purchase_number_counters",
+  "paper_ledger_share_tokens",
+  "paper_ledger_share_access_logs",
+  "paper_ledger_share_token_events",
   // Sync tables
   "treasury_accounts",
   "treasury_manual_transactions",
@@ -89,6 +107,24 @@ const DELETE_ORDER = [
   "stock_movements",
   "return_items",
   "return_records",
+  "invoice_refunds",
+  "customer_legacy_paper_payment_items",
+  "customer_legacy_paper_payments",
+  "customer_legacy_installment_payments",
+  "customer_legacy_installments",
+  "legacy_installments",
+  "legacy_installment_plans",
+  "sales_draft_deposits",
+  "sales_draft_items",
+  "sales_drafts",
+  "treasury_transactions",
+  "paper_ledger_share_token_events",
+  "paper_ledger_share_access_logs",
+  "paper_ledger_share_tokens",
+  "daily_notes",
+  "warehouse_items",
+  "invoice_number_sequences",
+  "purchase_number_counters",
   "payment_vouchers",
   "branches",
   "shop_settings",
@@ -111,6 +147,12 @@ const USER_SCOPED_TABLES = new Set([
   "supplier_payments", "purchase_attachments", "stock_items", "stock_adjustments", "expenses", "shop_settings", "branches",
   "payment_vouchers", "shipping_carriers", "shipping_zones", "shipments", "stock_movements",
   "audit_events", "audit_logs", "return_records", "return_items", "invoice_installments",
+  "invoice_refunds", "daily_notes", "warehouse_items", "treasury_transactions",
+  "legacy_installment_plans", "legacy_installments", "customer_legacy_installments",
+  "customer_legacy_installment_payments", "customer_legacy_paper_payments",
+  "customer_legacy_paper_payment_items", "sales_drafts", "sales_draft_items",
+  "sales_draft_deposits", "invoice_number_sequences", "purchase_number_counters",
+  "paper_ledger_share_tokens", "paper_ledger_share_access_logs", "paper_ledger_share_token_events",
   "carrier_settlements", "delivery_attempts",
   // Sync tables
   "treasury_accounts", "treasury_manual_transactions", "treasury_transfers", "treasury_denomination_audits",
@@ -207,6 +249,19 @@ const FK_MAP: Record<string, Array<{ column: string; parent: string }>> = {
   return_records: [{ column: "invoice_id", parent: "invoices" }],
   return_items: [{ column: "return_id", parent: "return_records" }],
   invoice_installments: [{ column: "invoice_id", parent: "invoices" }],
+  invoice_refunds: [{ column: "invoice_id", parent: "invoices" }, { column: "return_id", parent: "return_records" }],
+  legacy_installment_plans: [{ column: "customer_id", parent: "customers" }],
+  legacy_installments: [{ column: "plan_id", parent: "legacy_installment_plans" }],
+  customer_legacy_installments: [{ column: "customer_id", parent: "customers" }],
+  customer_legacy_installment_payments: [{ column: "installment_id", parent: "customer_legacy_installments" }],
+  customer_legacy_paper_payments: [{ column: "customer_id", parent: "customers" }],
+  customer_legacy_paper_payment_items: [{ column: "payment_id", parent: "customer_legacy_paper_payments" }],
+  sales_drafts: [{ column: "customer_id", parent: "customers" }, { column: "invoice_id", parent: "invoices" }],
+  sales_draft_items: [{ column: "draft_id", parent: "sales_drafts" }, { column: "stock_item_id", parent: "stock_items" }],
+  sales_draft_deposits: [{ column: "draft_id", parent: "sales_drafts" }],
+  paper_ledger_share_tokens: [{ column: "customer_id", parent: "customers" }],
+  paper_ledger_share_access_logs: [{ column: "customer_id", parent: "customers" }],
+  paper_ledger_share_token_events: [{ column: "customer_id", parent: "customers" }],
 };
 
 const MAX_ROWS_PER_TABLE = 20000;
@@ -507,11 +562,12 @@ export function validateBackupJson(value: unknown): BackupValidationResult {
 // ==================== Auto Backup Executor ====================
 
 const AUTO_BACKUP_KEY = "segilly_last_auto_backup_v1";
+const autoBackupKey = (userId?: string | null) => userId ? `${AUTO_BACKUP_KEY}:${userId}` : AUTO_BACKUP_KEY;
 
 /** Checks if auto-backup is due and returns true if so. */
-export function isAutoBackupDue(frequency: "weekly" | "monthly" | "off"): boolean {
+export function isAutoBackupDue(frequency: "weekly" | "monthly" | "off", userId?: string | null): boolean {
   if (frequency === "off") return false;
-  const lastRun = localStorage.getItem(AUTO_BACKUP_KEY);
+  const lastRun = localStorage.getItem(autoBackupKey(userId));
   if (!lastRun) return true;
 
   const last = new Date(lastRun).getTime();
@@ -524,23 +580,25 @@ export function isAutoBackupDue(frequency: "weekly" | "monthly" | "off"): boolea
 }
 
 /** Marks auto-backup as completed. */
-export function markAutoBackupDone(): void {
-  localStorage.setItem(AUTO_BACKUP_KEY, new Date().toISOString());
+export function markAutoBackupDone(userId?: string | null): void {
+  localStorage.setItem(autoBackupKey(userId), new Date().toISOString());
 }
 
 /** Executes auto-backup if due. Returns the backup payload or null. */
 export async function executeAutoBackup(
   frequency: "weekly" | "monthly" | "off",
 ): Promise<BackupPayload | null> {
-  if (!isAutoBackupDue(frequency)) return null;
+  if (frequency === "off") return null;
   try {
+    const userId = await currentUserId();
+    if (!isAutoBackupDue(frequency, userId)) return null;
     const backup = await buildBackup();
     downloadBlob(
       JSON.stringify(backup, null, 2),
       `segilly-backup-${stamp()}.json`,
       "application/json",
     );
-    markAutoBackupDone();
+    markAutoBackupDone(userId);
     return backup;
   } catch (e) {
     console.error("Auto-backup failed:", e);

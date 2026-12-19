@@ -18,12 +18,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { PrivacyProvider } from "@/lib/privacy";
 import { QuickActionsFab } from "@/components/QuickActionsFab";
 import { AmbientBackground } from "@/components/AmbientBackground";
-import { useAuth } from "@/lib/store";
+import { useAuth, useShopSettings } from "@/lib/store";
 import { useHydrated } from "@/lib/hydrated";
 import { useSyncFromCloud } from "@/lib/use-sync-from-cloud";
 import { ArabicNumerals } from "@/lib/arabic-digits";
+import { executeAutoBackup } from "@/lib/backup";
 import { ConfirmDialogProvider } from "@/components/ConfirmDialogProvider";
 import { registerSW } from "virtual:pwa-register";
+import { toast } from "sonner";
 
 
 
@@ -191,6 +193,8 @@ function FabIfAuthed() {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const hydrated = useHydrated();
+  const { user, ready: authReady } = useAuth();
+  const { settings: shopSettings, loading: settingsLoading } = useShopSettings();
   useSyncFromCloud();
 
   useEffect(() => {
@@ -208,6 +212,18 @@ function RootComponent() {
       .delete("supabase-api")
       .catch(() => false);
   }, []);
+
+  // The setting used to be only a label: executeAutoBackup was never called.
+  // Run it once after auth/settings are ready, and scope the last-run marker to
+  // the signed-in user so one browser cannot suppress another account's backup.
+  useEffect(() => {
+    if (!authReady || settingsLoading || !user || shopSettings.autoBackupFrequency === "off") return;
+    let cancelled = false;
+    void executeAutoBackup(shopSettings.autoBackupFrequency).then((backup) => {
+      if (backup && !cancelled) toast.success("تم إنشاء النسخة الاحتياطية التلقائية", { description: "تم تنزيل ملف JSON وحفظه على جهازك." });
+    });
+    return () => { cancelled = true; };
+  }, [authReady, settingsLoading, user?.id, shopSettings.autoBackupFrequency]);
   return (
     <QueryClientProvider client={queryClient}>
       <ConfirmDialogProvider>
