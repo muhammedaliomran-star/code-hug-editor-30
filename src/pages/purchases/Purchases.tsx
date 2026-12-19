@@ -657,7 +657,7 @@ export function PurchasesPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="text-right">حذف فاتورة الشراء؟</AlertDialogTitle>
               <AlertDialogDescription className="text-right leading-relaxed">
-                سيتم نقل الفاتورة إلى سلة المحذوفات وعكس كمياتها من المخزون. يمكنك استعادتها لاحقًا من تبويب «سلة المحذوفات».
+                سيتم عكس الكميات ونقل الفاتورة إلى سلة المحذوفات إذا كان المخزون يسمح بذلك. إذا تم بيع جزء من الأصناف، ستتم أرشفة الفاتورة بدلًا من تغيير المخزون الحالي.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-2 py-2 text-right">
@@ -670,8 +670,10 @@ export function PurchasesPage() {
                 onClick={async () => {
                   if (!deletePurchaseId) return;
                   try {
-                    await db.removePurchase(deletePurchaseId, deleteReason);
-                    toast.success("تم نقل الفاتورة إلى سلة المحذوفات وتحديث المخزون");
+                    const result = await db.removePurchase(deletePurchaseId, deleteReason);
+                    toast.success(result?.archived
+                      ? "تمت أرشفة الفاتورة لأن جزءًا من مخزونها تم بيعه؛ لم يتم تغيير الكمية الحالية"
+                      : "تم نقل الفاتورة إلى سلة المحذوفات وتحديث المخزون");
                   } catch (e: any) {
                     toast.error(e.message || "حدث خطأ أثناء حذف الفاتورة");
                   }

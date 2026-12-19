@@ -343,7 +343,7 @@ function SuppliersPage() {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-right">حذف المورد؟</AlertDialogTitle>
             <AlertDialogDescription className="text-right">
-              سيتم حذف المورد وكل فواتير الشراء والمدفوعات المرتبطة به. لا يمكن التراجع.
+              إذا كان المورد مرتبطًا بفواتير أو دفعات، سيتم إيقافه بدل حذفه للحفاظ على سلامة السجلات المالية.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -351,7 +351,10 @@ function SuppliersPage() {
             <AlertDialogAction
               onClick={async () => {
                 if (!deleteId) return;
-                try { await db.removeSupplier(deleteId); toast.success("تم حذف المورد"); }
+                try {
+                  const result = await db.removeSupplier(deleteId);
+                  toast.success(result?.paused ? "المورد مرتبط بسجلات؛ تم إيقافه بدل حذفه" : "تم حذف المورد");
+                }
                 catch (e: any) { toast.error(e.message || "خطأ"); }
                 setDeleteId(null);
               }}
@@ -1140,7 +1143,7 @@ function PurchasesTable({ privacy }: { privacy: boolean }) {
         <DialogFooter><Button variant="outline" onClick={() => setDetailFor(null)} className="w-full"><X className="ml-1 h-4 w-4" /> إغلاق</Button></DialogFooter>
       </DialogContent></Dialog>
       <NewPurchaseDialog editing={editFor} open={!!editFor} onOpenChange={(v) => { if (!v) setEditFor(null); }} />
-      <AlertDialog open={!!deleteId} onOpenChange={(v) => !v && setDeleteId(null)}><AlertDialogContent dir="rtl"><AlertDialogHeader><AlertDialogTitle className="text-right">حذف فاتورة الشراء؟</AlertDialogTitle><AlertDialogDescription className="text-right">سيتم حذف الفاتورة وكل أصنافها. لا يمكن التراجع.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>إلغاء</AlertDialogCancel><AlertDialogAction onClick={async () => { if (!deleteId) return; try { await db.removePurchase(deleteId); toast.success("تم حذف الفاتورة"); } catch (e: any) { toast.error(e.message || "خطأ"); } setDeleteId(null); }} className="bg-danger text-danger-foreground hover:bg-danger/90">حذف</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <AlertDialog open={!!deleteId} onOpenChange={(v) => !v && setDeleteId(null)}><AlertDialogContent dir="rtl"><AlertDialogHeader><AlertDialogTitle className="text-right">حذف فاتورة الشراء؟</AlertDialogTitle><AlertDialogDescription className="text-right">سيتم حذف الفاتورة إذا كان مخزونها كاملًا. إذا تم بيع جزء من الأصناف، ستتم أرشفتها تلقائيًا للحفاظ على صحة المخزون.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>إلغاء</AlertDialogCancel><AlertDialogAction onClick={async () => { if (!deleteId) return; try { const result = await db.removePurchase(deleteId); toast.success(result?.archived ? "تمت أرشفة الفاتورة لأن جزءًا من مخزونها تم بيعه" : "تم حذف الفاتورة"); } catch (e: any) { toast.error(e.message || "خطأ"); } setDeleteId(null); }} className="bg-danger text-danger-foreground hover:bg-danger/90">حذف</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </>
   );
 }

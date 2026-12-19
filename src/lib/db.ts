@@ -2448,9 +2448,20 @@ export const db = {
     await fetchAll();
   },
   async removeSupplier(id: string) {
+    const linkedPurchase = cache.purchases.some((purchase) => purchase.supplierId === id);
+    const linkedPayment = cache.supplierPayments.some((payment) => payment.supplierId === id);
+    if (linkedPurchase || linkedPayment) {
+      const { error } = await supabase.from("suppliers").update({ status: "paused" } as any).eq("id", id);
+      if (error) {
+        throw new Error("لا يمكن حذف المورد لأنه مرتبط بفواتير أو دفعات. أوقفه من تعديل بيانات المورد بعد تطبيق تحديث الموردين.");
+      }
+      await fetchAll();
+      return { paused: true };
+    }
     const { error } = await supabase.from("suppliers").delete().eq("id", id);
     if (error) throw error;
     await fetchAll();
+    return { paused: false };
   },
   async addPurchase(
     p: Omit<Purchase, "id" | "createdAt"> & { items: Array<{ name: string; unitCost: number; quantity: number; unit?: string; batchNumber?: string | null; expiryDate?: string | null }> }
@@ -2538,12 +2549,25 @@ export const db = {
   async removePurchase(id: string, reason?: string) {
     const purchase = cache.purchases.find((item) => item.id === id);
     const { error } = await (supabase as any).rpc("delete_purchase_with_inventory", { p_purchase_id: id, p_reason: reason || null });
-    if (error) throw error;
+    if (error) {
+      const message = String(error.message ?? error);
+      if (message.includes("المخزون لا يسمح بحذف الفاتورة")) {
+        const { error: archiveError } = await (supabase as any).rpc("archive_purchase", {
+          p_purchase_id: id,
+          p_reason: reason || "تمت أرشفة الفاتورة لأن جزءًا من مخزونها تم بيعه",
+        });
+        if (archiveError) throw error;
+        await fetchAll();
+        return { archived: true };
+      }
+      throw error;
+    }
     if (purchase?.paymentType === "cash") {
       const { removePurchaseCashOutflow } = await import("@/lib/cashbox-system");
       removePurchaseCashOutflow(id);
     }
     await fetchAll();
+    return { archived: false };
   },
   async restorePurchase(id: string) {
     const { error } = await (supabase as any).rpc("restore_purchase_from_trash", { p_purchase_id: id });
