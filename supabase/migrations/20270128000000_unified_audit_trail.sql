@@ -255,10 +255,10 @@ WITH unified AS (
   SELECT user_id, created_at, severity, staff_name FROM public.audit_logs
   WHERE user_id = auth.uid()
   UNION ALL
-  SELECT user_id, created_at,
-    CASE WHEN operation = 'delete' THEN 'critical' WHEN operation = 'update' THEN 'warning' ELSE 'info' END,
+  SELECT audit_events.user_id, audit_events.created_at,
+    CASE WHEN audit_events.operation = 'delete' THEN 'critical' WHEN audit_events.operation = 'update' THEN 'warning' ELSE 'info' END,
     coalesce(sm.name, 'تغيير مباشر في قاعدة البيانات')
-  FROM public.audit_events
+  FROM public.audit_events AS audit_events
   LEFT JOIN public.staff_members sm
     ON sm.user_id = audit_events.actor_user_id
    AND sm.user_id = auth.uid()
