@@ -72,7 +72,7 @@ export function InvoicePrintCustomizerDialog({
     const cur = shopSettings.currency || "ج.م";
     const invNo = invoiceNumber(allInvoices, inv.id, shopSettings.invoicePrefix);
     const remaining = Math.max(0, inv.total - inv.paid);
-    const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+    const issuedAtLabel = format(new Date(inv.createdAt), "dd/MM/yyyy HH:mm");
     const isThermal = paperFormat === "thermal";
 
     // Build QR Code link or payload
@@ -99,7 +99,7 @@ export function InvoicePrintCustomizerDialog({
               const lineTotal = it.lineTotal || it.price * q;
               return `
               <tr>
-                <td><b>${esc(it.name)}</b>${it.serialNumbers.length ? `<div style="font-size:9px;color:#64748b" dir="ltr">IMEI/SN: ${esc(it.serialNumbers.join(" • "))}</div>` : ""}${it.discountPct || it.taxPct ? `<div style="font-size:9px;color:#64748b">خصم ${fmt(it.discountPct)}% • ضريبة ${fmt(it.taxPct)}%</div>` : ""}</td>
+                <td><b>${esc(it.name)}</b>${!isThermal && it.serialNumbers.length ? `<div style="font-size:9px;color:#64748b" dir="ltr">IMEI/SN: ${esc(it.serialNumbers.join(" • "))}</div>` : ""}${!isThermal && (it.discountPct || it.taxPct) ? `<div style="font-size:9px;color:#64748b">خصم ${fmt(it.discountPct)}% • ضريبة ${fmt(it.taxPct)}%</div>` : ""}</td>
                 <td style="text-align:center" class="num">${q}</td>
                 <td class="num">${fmt(it.price)} ${esc(cur)}</td>
                 <td class="num font-bold">${fmt(lineTotal)} ${esc(cur)}</td>
@@ -143,30 +143,29 @@ export function InvoicePrintCustomizerDialog({
 
     const warrantyHtml = showWarranty
       ? `
-      <div style="margin-top:16px; padding:10px 12px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; font-size:10px; color:#475569; line-height:1.6;">
-        <b style="color:#0f172a; display:block; margin-bottom:2px;">شروط الضمان وسياسة الاستبدال:</b>
-        • يحق للعميل استبدال أو إرجاع السلعة خلال 14 يوماً من تاريخ الشراء بشرط وجود الفاتورة وبحالتها الأصلية.<br/>
-        • الضمان يسري على عيوب الصناعة ولا يشمل سوء الاستخدام أو الكسر أو السوائل.<br/>
-        • الالتزام بسداد الأقساط في مواعيدها المحددة يضمن استمرار التسهيلات الائتمانية.
+      <div style="margin-top:${isThermal ? 8 : 16}px; padding:${isThermal ? "7px 9px" : "10px 12px"}; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0; font-size:${isThermal ? 9 : 10}px; color:#475569; line-height:1.5;">
+        <b style="color:#0f172a; display:block; margin-bottom:2px;">سياسة الاستبدال والضمان:</b>
+        • الاستبدال خلال 14 يومًا مع الفاتورة وبحالة المنتج الأصلية.<br/>
+        • الضمان لا يشمل سوء الاستخدام أو الكسر أو السوائل.${!isThermal ? "<br/>• استمرار التقسيط مرتبط بالسداد في مواعيده." : ""}
       </div>`
       : "";
 
     const qrHtml = showQr
       ? `
       <div style="margin-top:16px; text-align:center; padding:10px; background:#fff; border-radius:12px; border:1px dashed #cbd5e1; display:inline-block; width:100%;">
-        <img src="${qrImgUrl}" alt="QR Verification" style="width:85px; height:85px; display:block; margin:0 auto;" />
-        <div style="font-size:9.5px; color:#64748b; margin-top:4px;">امسح الكود لفتح الإيصال الرقمي</div>
+        <img src="${qrImgUrl}" alt="QR Verification" style="width:${isThermal ? 62 : 85}px; height:${isThermal ? 62 : 85}px; display:block; margin:0 auto;" />
+        <div style="font-size:${isThermal ? 8.5 : 9.5}px; color:#64748b; margin-top:4px;">امسح الكود لفتح الإيصال الرقمي</div>
       </div>`
       : "";
 
-    const signaturesHtml = showSignatures
+    const signaturesHtml = showSignatures && !isThermal
       ? `<div class="sig" style="margin-top:24px; display:flex; justify-content:space-between; text-align:center; font-size:11px; color:#475569;">
           <div style="border-top:1px dashed #94a3b8; width:130px; padding-top:6px;">توقيع واستلام العميل</div>
           <div style="border-top:1px dashed #94a3b8; width:130px; padding-top:6px;">ختم وتوقيع المحل</div>
         </div>`
       : "";
 
-    const branchBar = (showBranchInfo && invoiceBranch)
+    const branchBar = (!isThermal && showBranchInfo && invoiceBranch)
       ? `<div style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:#f1f5f9; border:1px solid #e2e8f0; font-size:11px; color:#0f172a; text-align:center;">
           <b>${esc(invoiceBranch.name)}</b>${invoiceBranch.location ? ` — ${esc(invoiceBranch.location)}` : ""}
           ${invoiceBranch.phone ? `<div dir="ltr" style="color:#475569;">${esc(invoiceBranch.phone)}</div>` : ""}
@@ -177,40 +176,34 @@ export function InvoicePrintCustomizerDialog({
 
     const body = `
       ${branchBar}
-      <div class="info" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+      <div class="info" style="display:grid; grid-template-columns:${isThermal ? "1fr 1fr" : "1fr 1fr"}; gap:${isThermal ? 5 : 8}px; margin-bottom:${isThermal ? 8 : 14}px;">
         <div class="box" style="border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>اسم العميل</b> ${esc(customer.name)}</div>
         <div class="box" style="border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>كود العميل</b> ${esc(getCustomerCode(customer))}</div>
-        <div class="box" style="border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>الهاتف</b> <span dir="ltr">${esc(customer.phone || "—")}</span></div>
-        ${customer.address ? `<div class="box" style="grid-column:1/-1; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>العنوان</b> ${esc(customer.address)}</div>` : ""}
+        ${!isThermal && customer.phone ? `<div class="box" style="border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>الهاتف</b> <span dir="ltr">${esc(customer.phone)}</span></div>` : ""}
+        ${!isThermal && customer.address ? `<div class="box" style="grid-column:1/-1; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; background:#fff;"><b>العنوان</b> ${esc(customer.address)}</div>` : ""}
       </div>
 
       ${itemsHtml}
 
-      <h2 class="sec">الملخص المالي للدفع</h2>
+      <h2 class="sec">${isThermal ? "ملخص الحساب" : "الملخص المالي للدفع"}</h2>
       <div class="t-wrap">
         <table>
           <tbody>
-            <tr>
-              <th>إجمالي الفاتورة</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td>
-              <th>المدفوع / المقدم</th><td class="num ok">${fmt(inv.downPayment || inv.paid)} ${esc(cur)}</td>
-            </tr>
+            ${isThermal ? `<tr><th>الإجمالي</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td></tr>` : `<tr><th>إجمالي الفاتورة</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع / المقدم</th><td class="num ok">${fmt(inv.downPayment || inv.paid)} ${esc(cur)}</td></tr>`}
             ${inv.monthlyInstallment > 0 ? `
             <tr>
               <th>القسط الشهري</th><td class="num">${fmt(inv.monthlyInstallment)} ${esc(cur)}</td>
               <th>تاريخ أول قسط</th><td class="num" dir="ltr">${esc(isoToDDMMYYYY(inv.firstDueDate))}</td>
             </tr>` : ""}
-            <tr>
-              <th>المسدد حتى الآن</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td>
-              <th>المتبقي المستحق</th><td class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td>
-            </tr>
+            ${!isThermal ? `<tr><th>المسدد حتى الآن</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td><th>المتبقي المستحق</th><td class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>` : `<tr><th>المتبقي</th><td colspan="3" class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>`}
           </tbody>
         </table>
       </div>
 
-      <div class="total-bar" style="margin-top:14px; background:#0f172a; color:#fff; padding:10px 14px; border-radius:12px; display:flex; justify-content:space-between; align-items:center;">
+      ${!isThermal ? `<div class="total-bar" style="margin-top:14px; background:#0f172a; color:#fff; padding:10px 14px; border-radius:12px; display:flex; justify-content:space-between; align-items:center;">
         <span style="font-weight:700;">المبلغ المطلوب / المتبقي</span>
         <span class="v" style="font-size:18px; font-weight:800; color:#34d399;">${fmt(remaining)} ${esc(cur)}</span>
-      </div>
+      </div>` : ""}
 
       ${scheduleHtml}
       ${warrantyHtml}
@@ -227,15 +220,15 @@ export function InvoicePrintCustomizerDialog({
       paper: paperFormat,
       meta: [
         { label: "رقم الفاتورة", value: esc(invNo) },
-        { label: "تاريخ الإصدار", value: today },
-        ...(showShopInfo && shopSettings.phone ? [{ label: "هاتف المحل", value: esc(shopSettings.phone) }] : []),
-        ...(showShopInfo && shopSettings.address ? [{ label: "العنوان", value: esc(shopSettings.address) }] : []),
-        ...(showShopInfo && shopSettings.taxNumber ? [{ label: "الرقم الضريبي", value: esc(shopSettings.taxNumber) }] : []),
-        ...(showBranchInfo && invoiceBranch ? [{ label: "الفرع", value: esc(invoiceBranch.name) }] : []),
-        ...(showBranchInfo && invoiceBranch?.location ? [{ label: "عنوان الفرع", value: esc(invoiceBranch.location) }] : []),
-        ...(showBranchInfo && invoiceBranch?.phone ? [{ label: "هاتف الفرع", value: esc(invoiceBranch.phone) }] : []),
-        ...(showBranchInfo && branchProfile.taxNumber ? [{ label: "السجل الضريبي للفرع", value: esc(branchProfile.taxNumber) }] : []),
-        ...(showBranchInfo && branchProfile.commercialRecord ? [{ label: "السجل التجاري للفرع", value: esc(branchProfile.commercialRecord) }] : []),
+        { label: "التاريخ والوقت", value: issuedAtLabel },
+        ...(!isThermal && showShopInfo && shopSettings.phone ? [{ label: "هاتف المحل", value: esc(shopSettings.phone) }] : []),
+        ...(!isThermal && showShopInfo && shopSettings.address ? [{ label: "العنوان", value: esc(shopSettings.address) }] : []),
+        ...(!isThermal && showShopInfo && shopSettings.taxNumber ? [{ label: "الرقم الضريبي", value: esc(shopSettings.taxNumber) }] : []),
+        ...(!isThermal && showBranchInfo && invoiceBranch ? [{ label: "الفرع", value: esc(invoiceBranch.name) }] : []),
+        ...(!isThermal && showBranchInfo && invoiceBranch?.location ? [{ label: "عنوان الفرع", value: esc(invoiceBranch.location) }] : []),
+        ...(!isThermal && showBranchInfo && invoiceBranch?.phone ? [{ label: "هاتف الفرع", value: esc(invoiceBranch.phone) }] : []),
+        ...(!isThermal && showBranchInfo && branchProfile.taxNumber ? [{ label: "السجل الضريبي للفرع", value: esc(branchProfile.taxNumber) }] : []),
+        ...(!isThermal && showBranchInfo && branchProfile.commercialRecord ? [{ label: "السجل التجاري للفرع", value: esc(branchProfile.commercialRecord) }] : []),
       ],
       kpis: isThermal ? undefined : [
         { label: "إجمالي الفاتورة", value: `${fmt(inv.total)} ${cur}`, tone: "brand" },
@@ -243,7 +236,7 @@ export function InvoicePrintCustomizerDialog({
         { label: "المتبقي", value: `${fmt(remaining)} ${cur}`, tone: remaining > 0 ? "danger" : "brand" },
       ],
       body,
-      footerNote: shopSettings.footerNote || undefined,
+      footerNote: isThermal ? undefined : (shopSettings.footerNote || undefined),
     });
 
     openPdfDocument(html, { autoPrint: true });
