@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { type StaffRole } from "@/lib/staff";
 
@@ -11,6 +11,8 @@ export type AuditActionType =
   | "CUSTOMER_CREATE"
   | "CUSTOMER_UPDATE"
   | "CUSTOMER_DELETE"
+  | "CUSTOMER_ARCHIVE"
+  | "CUSTOMER_DELETE_PERMANENT"
   | "STOCK_CREATE"
   | "STOCK_UPDATE"
   | "STOCK_DELETE"
@@ -59,17 +61,34 @@ export interface AuditLogEntry {
   oldValue?: string | number | null;
   newValue?: string | number | null;
   ipAddress?: string;
+  operationId?: string;
+  source?: "application" | "offline" | "database";
+  syncStatus?: "pending" | "synced" | "failed";
 }
 
-function getUserId(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const session = supabase.auth.getSession();
-    // Sync fallback - return null if we can't get user
-    return null;
-  } catch {
-    return null;
-  }
+export interface AuditTrailFilters {
+  search?: string;
+  module?: string;
+  severity?: string;
+  staff?: string;
+  date?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AuditTrailPage {
+  logs: AuditLogEntry[];
+  totalCount: number;
+  hasMore: boolean;
+}
+
+function createUuid(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.random() * 16 | 0;
+    const v = c === "x" ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
 }
 
 async function getUserIdAsync(): Promise<string | null> {
@@ -81,33 +100,31 @@ async function getUserIdAsync(): Promise<string | null> {
   }
 }
 
-export function getActiveStaffSnapshot(): { staffId: string; staffName: string; staffRole: StaffRole; branchName: string } {
-  if (typeof window === "undefined") {
-    return { staffId: "system", staffName: "المدير العام", staffRole: "admin", branchName: "الفرع الرئيسي" };
-  }
+export async function getActiveStaffSnapshot(): Promise<{ staffId: string; staffName: string; staffRole: StaffRole; branchName: string }> {
   try {
-    // Use Supabase auth user ID instead of localStorage for attribution
-    const session = supabase.auth.getSession();
-    // session is a Promise but we can't await in sync context
-    // Fallback: read from localStorage for staff display only (not for security)
-    const activeStaffId = localStorage.getItem("segilly_active_staff_id_v1") || "staff-admin-main";
-    const staffMembersRaw = localStorage.getItem("segilly_staff_members_v1");
-    if (staffMembersRaw) {
-      const list = JSON.parse(staffMembersRaw);
-      const found = Array.isArray(list) ? list.find((s: any) => s.id === activeStaffId) : null;
-      if (found) {
+    const userId = await getUserIdAsync();
+    if (userId) {
+      const { data } = await (supabase as any)
+        .from("staff_members")
+        .select("id,name,role,branch_name")
+        .eq("user_id", userId)
+        .eq("is_active", true)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (data) {
         return {
-          staffId: found.id,
-          staffName: found.name,
-          staffRole: found.role || "admin",
-          branchName: found.branchName || "الفرع الرئيسي",
+          staffId: data.id,
+          staffName: data.name,
+          staffRole: data.role || "admin",
+          branchName: data.branch_name || "الفرع الرئيسي",
         };
       }
     }
   } catch (e) {
     // ignore
   }
-  return { staffId: "staff-admin-main", staffName: "المدير العام (المالك)", staffRole: "admin", branchName: "الفرع الرئيسي" };
+  return { staffId: "system", staffName: "المستخدم المصادق عليه", staffRole: "admin", branchName: "الفرع الرئيسي" };
 }
 
 /**
@@ -115,8 +132,8 @@ export function getActiveStaffSnapshot(): { staffId: string; staffName: string; 
  * Saves to Supabase database with localStorage fallback for offline
  */
 export async function recordAuditLog(entry: Partial<AuditLogEntry> & { action: AuditActionType; module: AuditModule; title: string }) {
-  const staff = getActiveStaffSnapshot();
   const userId = await getUserIdAsync();
+  const staff = await getActiveStaffSnapshot();
 
   if (!userId) {
     console.warn("Audit log skipped: no authenticated user");
@@ -124,18 +141,21 @@ export async function recordAuditLog(entry: Partial<AuditLogEntry> & { action: A
   }
 
   const newLog: AuditLogEntry = {
-    id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: createUuid(),
     timestamp: new Date().toISOString(),
     severity: entry.severity || "info",
     staffId: entry.staffId || staff.staffId,
     staffName: entry.staffName || staff.staffName,
     staffRole: entry.staffRole || staff.staffRole,
     branchName: entry.branchName || staff.branchName,
+    operationId: entry.operationId || createUuid(),
+    source: "application",
+    syncStatus: "synced",
     ...entry,
   };
 
   try {
-    const { error } = await supabase.from("audit_logs").insert({
+    const { error } = await (supabase as any).from("audit_logs").insert({
       id: newLog.id,
       user_id: userId,
       action: newLog.action,
@@ -152,12 +172,17 @@ export async function recordAuditLog(entry: Partial<AuditLogEntry> & { action: A
       old_value: newLog.oldValue != null ? String(newLog.oldValue) : null,
       new_value: newLog.newValue != null ? String(newLog.newValue) : null,
       ip_address: newLog.ipAddress || null,
+      operation_id: newLog.operationId || null,
+      source: newLog.source || "application",
+      sync_status: "synced",
       created_at: newLog.timestamp,
     });
 
     if (error) {
       console.error("Failed to save audit log to Supabase:", error);
       // Fallback to localStorage for offline
+      newLog.source = "offline";
+      newLog.syncStatus = "pending";
       saveToLocalStorageFallback(newLog);
     }
 
@@ -165,6 +190,8 @@ export async function recordAuditLog(entry: Partial<AuditLogEntry> & { action: A
     return newLog;
   } catch (e) {
     console.error("Audit log error:", e);
+    newLog.source = "offline";
+    newLog.syncStatus = "pending";
     saveToLocalStorageFallback(newLog);
     return newLog;
   }
@@ -203,7 +230,7 @@ export async function syncOfflineAuditQueue(): Promise<number> {
 
     for (const log of queue) {
       try {
-        const { error } = await supabase.from("audit_logs").upsert({
+        const { error } = await (supabase as any).from("audit_logs").upsert({
           id: log.id,
           user_id: userId,
           action: log.action,
@@ -220,6 +247,9 @@ export async function syncOfflineAuditQueue(): Promise<number> {
           old_value: log.oldValue != null ? String(log.oldValue) : null,
           new_value: log.newValue != null ? String(log.newValue) : null,
           ip_address: log.ipAddress || null,
+          operation_id: log.operationId || null,
+          source: "application",
+          sync_status: "synced",
           created_at: log.timestamp,
         }, { onConflict: "id" });
 
@@ -238,22 +268,36 @@ export async function syncOfflineAuditQueue(): Promise<number> {
   }
 }
 
-async function fetchAuditLogsFromDB(): Promise<AuditLogEntry[]> {
-  try {
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(1500);
+function dateRangeForAudit(date?: string) {
+  if (!date) return { from: null, to: null };
+  const from = new Date(`${date}T00:00:00`).toISOString();
+  const to = new Date(`${date}T23:59:59.999`).toISOString();
+  return { from, to };
+}
 
-    if (error) {
-      console.error("Failed to fetch audit logs:", error);
-      return [];
-    }
-
-    return (data || []).map((row: any) => ({
+export async function fetchAuditTrailPage(filters: AuditTrailFilters = {}): Promise<AuditTrailPage> {
+  const { from, to } = dateRangeForAudit(filters.date);
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.max(1, Math.min(200, filters.pageSize ?? 50));
+  const { data, error } = await (supabase.rpc as any)("get_audit_trail_page", {
+    p_page: page,
+    p_page_size: pageSize,
+    p_search: filters.search || null,
+    p_module: filters.module || null,
+    p_severity: filters.severity || null,
+    p_staff: filters.staff || null,
+    p_from: from,
+    p_to: to,
+  });
+  if (error) throw error;
+  const rows = (data ?? []) as any[];
+  const totalCount = Number(rows[0]?.total_count ?? 0);
+  return {
+    totalCount,
+    hasMore: page * pageSize < totalCount,
+    logs: rows.map((row) => ({
       id: row.id,
-      timestamp: row.created_at,
+      timestamp: row.event_at,
       action: row.action as AuditActionType,
       module: row.module as AuditModule,
       severity: row.severity as AuditSeverity,
@@ -268,60 +312,73 @@ async function fetchAuditLogsFromDB(): Promise<AuditLogEntry[]> {
       oldValue: row.old_value || undefined,
       newValue: row.new_value || undefined,
       ipAddress: row.ip_address || undefined,
-    }));
-  } catch (e) {
-    console.error("Failed to fetch audit logs:", e);
-    return [];
-  }
+      operationId: row.operation_id || undefined,
+      source: row.source || "database",
+      syncStatus: row.sync_status || "synced",
+    })),
+  };
 }
 
-export function useAuditLogs() {
+export async function fetchAuditTrailStats() {
+  const { data, error } = await (supabase.rpc as any)("get_audit_trail_stats");
+  if (error) throw error;
+  return {
+    total: Number(data?.total ?? 0),
+    todayCount: Number(data?.today_count ?? 0),
+    warningCount: Number(data?.warning_count ?? 0),
+    staffCount: Number(data?.staff_count ?? 0),
+  };
+}
+
+export function useAuditLogs(filters: AuditTrailFilters = {}) {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [lastLoadedAt, setLastLoadedAt] = useState<Date | null>(null);
+  const [stats, setStats] = useState({ total: 0, todayCount: 0, warningCount: 0, staffCount: 0, staffActionCounts: [] as { name: string; count: number }[] });
+  const pageRef = useRef(1);
+  const filterKey = JSON.stringify(filters);
 
-  const loadLogs = useCallback(async () => {
+  const loadLogs = useCallback(async (append = false) => {
     setLoading(true);
-    const dbLogs = await fetchAuditLogsFromDB();
-    setLogs(dbLogs);
-    setLoading(false);
-  }, []);
+    try {
+      const page = append ? pageRef.current + 1 : 1;
+      const result = await fetchAuditTrailPage({ ...filters, page });
+      const dbStats = await fetchAuditTrailStats();
+      setLogs((previous) => append ? [...previous, ...result.logs] : result.logs);
+      setTotalCount(result.totalCount);
+      setHasMore(result.hasMore);
+      pageRef.current = page;
+      setStats({ ...dbStats, staffActionCounts: [] });
+      setLastLoadedAt(new Date());
+    } catch (error) {
+      console.error("Failed to load audit trail:", error);
+      if (!append) setLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [filterKey]);
 
   useEffect(() => {
-    loadLogs();
+    loadLogs(false);
   }, [loadLogs]);
 
   useEffect(() => {
-    const handler = () => loadLogs();
+    const handler = () => loadLogs(false);
     window.addEventListener("segilly_audit_updated", handler);
     return () => window.removeEventListener("segilly_audit_updated", handler);
   }, [loadLogs]);
 
   const reload = useCallback(() => {
-    loadLogs();
+    loadLogs(false);
   }, [loadLogs]);
+
+  const loadMore = useCallback(() => loadLogs(true), [loadLogs]);
 
   const addLog = useCallback(async (entry: Omit<AuditLogEntry, "id" | "timestamp">) => {
     return await recordAuditLog(entry);
   }, []);
-
-  // Stats calculation
-  const stats = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const todayLogs = logs.filter((l) => l.timestamp.startsWith(today));
-    const warnings = logs.filter((l) => l.severity === "warning" || l.severity === "danger" || l.severity === "critical");
-    const staffActions = new Map<string, number>();
-
-    logs.forEach((l) => {
-      staffActions.set(l.staffName, (staffActions.get(l.staffName) ?? 0) + 1);
-    });
-
-    return {
-      total: logs.length,
-      todayCount: todayLogs.length,
-      warningCount: warnings.length,
-      staffActionCounts: Array.from(staffActions.entries()).map(([name, count]) => ({ name, count })),
-    };
-  }, [logs]);
 
   return {
     logs,
@@ -329,6 +386,10 @@ export function useAuditLogs() {
     loading,
     addLog,
     reload,
+    loadMore,
+    hasMore,
+    totalCount,
+    lastLoadedAt,
   };
 }
 
@@ -344,6 +405,8 @@ export const ACTION_TYPE_META: Record<
   CUSTOMER_CREATE: { label: "إضافة عميل جديد", module: "customers", severity: "info", iconName: "UserPlus" },
   CUSTOMER_UPDATE: { label: "تعديل بيانات عميل", module: "customers", severity: "info", iconName: "UserCheck" },
   CUSTOMER_DELETE: { label: "حذف عميل من النظام", module: "customers", severity: "danger", iconName: "UserX" },
+  CUSTOMER_ARCHIVE: { label: "أرشفة عميل", module: "customers", severity: "warning", iconName: "Archive" },
+  CUSTOMER_DELETE_PERMANENT: { label: "حذف عميل نهائياً", module: "customers", severity: "critical", iconName: "UserX" },
   STOCK_CREATE: { label: "إضافة صنف جديد بالمخزن", module: "inventory", severity: "info", iconName: "PackagePlus" },
   STOCK_UPDATE: { label: "تعديل سعر أو بيانات منتج", module: "inventory", severity: "warning", iconName: "PackageCheck" },
   STOCK_DELETE: { label: "حذف صنف من المخزن", module: "inventory", severity: "danger", iconName: "PackageX" },

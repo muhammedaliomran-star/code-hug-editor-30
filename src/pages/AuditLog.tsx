@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
@@ -66,12 +66,15 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  RefreshCw,
+  ExternalLink,
+  GitCompare,
+  Loader2,
 } from "lucide-react";
 import { pdfDocument, openPdfDocument } from "@/lib/pdf-doc";
 
 export default function AuditLog() {
   const { privacy, toggle } = usePrivacy();
-  const { logs, stats } = useAuditLogs();
   const { staffList } = useStaffAndShifts();
 
   const [search, setSearch] = useState("");
@@ -80,26 +83,40 @@ export default function AuditLog() {
   const [selectedStaff, setSelectedStaff] = useState<string>("all");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [viewLog, setViewLog] = useState<AuditLogEntry | null>(null);
+  const { logs, stats, loading, reload, loadMore, hasMore, totalCount, lastLoadedAt } = useAuditLogs({
+    search,
+    module: selectedModule,
+    severity: selectedSeverity,
+    staff: selectedStaff,
+    date: selectedDate,
+    pageSize: 50,
+  });
 
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      if (selectedModule !== "all" && log.module !== selectedModule) return false;
-      if (selectedSeverity !== "all" && log.severity !== selectedSeverity) return false;
-      if (selectedStaff !== "all" && log.staffName !== selectedStaff) return false;
-      if (selectedDate && !log.timestamp.startsWith(selectedDate)) return false;
+  const filteredLogs = logs;
 
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const matchTitle = log.title.toLowerCase().includes(q);
-        const matchDetails = log.details?.toLowerCase().includes(q);
-        const matchStaff = log.staffName.toLowerCase().includes(q);
-        const matchEntity = log.entityName?.toLowerCase().includes(q);
-        if (!matchTitle && !matchDetails && !matchStaff && !matchEntity) return false;
-      }
+  const parseSnapshot = (value: AuditLogEntry["oldValue"]): Record<string, unknown> | null => {
+    if (typeof value !== "string") return null;
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
 
-      return true;
-    });
-  }, [logs, selectedModule, selectedSeverity, selectedStaff, selectedDate, search]);
+  const directRecordPath = (log: AuditLogEntry) => {
+    if (!log.entityId) return null;
+    const routes: Record<string, string> = {
+      invoices: "/invoices",
+      payments: "/payments",
+      customers: "/customers",
+      inventory: "/inventory",
+      expenses: "/cashbox",
+      returns: "/returns",
+      staff: "/staff",
+    };
+    return routes[log.module] ? `${routes[log.module]}?id=${encodeURIComponent(log.entityId)}` : null;
+  };
 
   const severityBadge = (severity: AuditSeverity) => {
     switch (severity) {
@@ -179,6 +196,14 @@ export default function AuditLog() {
           subtitle="تتبع وتدقيق جميع التعديلات، الحذف، إصدار الفواتير، الخصومات، والعمليات الحساسة لمنع التلاعب."
           action={
             <>
+              <ActionButton
+                tone="surface"
+                onClick={reload}
+                title={lastLoadedAt ? `آخر تحديث: ${lastLoadedAt.toLocaleTimeString("ar-EG")}` : "تحديث البيانات"}
+                icon={loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              >
+                تحديث البيانات
+              </ActionButton>
                <ActionButton
                  tone={privacy ? "primary" : "surface"}
                  onClick={toggle}
@@ -244,7 +269,7 @@ export default function AuditLog() {
           <MetricCard
           className="h-full"
             label="الموظفين المسجل نشاطهم"
-            value={stats.staffActionCounts.length}
+            value={stats.staffCount}
             isMoney={false}
             icon={User}
             tone="neutral"
@@ -277,7 +302,7 @@ export default function AuditLog() {
                       : "bg-muted/50 text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  الكل ({logs.length})
+                  الكل ({totalCount})
                 </button>
                 <button
                   type="button"
@@ -318,7 +343,7 @@ export default function AuditLog() {
               </div>
 
               <span className="text-xs font-mono font-bold text-muted-foreground">
-                المعروض: {filteredLogs.length} من {logs.length}
+                المعروض: {filteredLogs.length} من {totalCount}
               </span>
             </div>
 
@@ -387,7 +412,9 @@ export default function AuditLog() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--hairline)]">
-                  {filteredLogs.length === 0 ? (
+                  {loading && filteredLogs.length === 0 ? (
+                    <tr><td colSpan={7} className="p-12 text-center text-muted-foreground"><Loader2 className="h-7 w-7 mx-auto mb-2 animate-spin text-primary" />جارٍ تحميل السجل من قاعدة البيانات…</td></tr>
+                  ) : filteredLogs.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-12 text-center text-muted-foreground">
                         <ShieldCheck className="h-8 w-8 mx-auto mb-2 text-primary opacity-60" />
@@ -439,6 +466,14 @@ export default function AuditLog() {
                 </tbody>
               </table>
             </div>
+            {hasMore && (
+              <div className="flex justify-center border-t border-[var(--hairline)] p-4">
+                <Button variant="outline" size="sm" onClick={loadMore} disabled={loading} className="rounded-xl text-xs font-bold">
+                  {loading ? <Loader2 className="me-2 h-3.5 w-3.5 animate-spin" /> : null}
+                  تحميل المزيد من السجلات
+                </Button>
+              </div>
+            )}
           </BezelCard>
         </Reveal>
 
@@ -475,6 +510,26 @@ export default function AuditLog() {
                     <span className="text-muted-foreground">القسم:</span>
                     <span className="text-foreground">{MODULE_META[viewLog.module]?.label || viewLog.module}</span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">مصدر السجل:</span>
+                    <span className="text-foreground">{viewLog.source === "database" ? "Trigger قاعدة البيانات" : viewLog.source === "offline" ? "محلي — بانتظار المزامنة" : "التطبيق"} · {viewLog.syncStatus === "pending" ? "بانتظار المزامنة" : viewLog.syncStatus === "failed" ? "فشلت المزامنة" : "متزامن"}</span>
+                  </div>
+                  {viewLog.operationId && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">رقم العملية الموحد:</span>
+                      <code className="max-w-[250px] truncate text-[10px]" dir="ltr">{viewLog.operationId}</code>
+                    </div>
+                  )}
+                  {viewLog.entityId && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">السجل المرتبط:</span>
+                      {directRecordPath(viewLog) ? (
+                        <a href={directRecordPath(viewLog)!} className="inline-flex items-center gap-1 font-bold text-primary hover:underline">
+                          {viewLog.entityName || viewLog.entityId} <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : <code dir="ltr">{viewLog.entityId}</code>}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 py-1">
@@ -483,16 +538,31 @@ export default function AuditLog() {
                 </div>
 
                 {(viewLog.oldValue !== undefined || viewLog.newValue !== undefined) && (
-                  <div className="grid grid-cols-2 gap-2 py-1">
-                    <div>
-                      <span className="text-muted-foreground block text-[11px]">القيمة السابقة (قبل):</span>
-                      <strong className="font-mono text-danger">{String(viewLog.oldValue ?? "—")}</strong>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block text-[11px]">القيمة الجديدة (بعد):</span>
-                      <strong className="font-mono text-success">{String(viewLog.newValue ?? "—")}</strong>
-                    </div>
-                  </div>
+                  (() => {
+                    const before = parseSnapshot(viewLog.oldValue);
+                    const after = parseSnapshot(viewLog.newValue);
+                    const keys = before || after ? Array.from(new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) : [];
+                    if (!keys.length) return (
+                      <div className="grid grid-cols-2 gap-2 py-1">
+                        <div><span className="text-muted-foreground block text-[11px]">القيمة السابقة (قبل):</span><strong className="font-mono text-danger">{String(viewLog.oldValue ?? "—")}</strong></div>
+                        <div><span className="text-muted-foreground block text-[11px]">القيمة الجديدة (بعد):</span><strong className="font-mono text-success">{String(viewLog.newValue ?? "—")}</strong></div>
+                      </div>
+                    );
+                    return (
+                      <div className="space-y-2 py-1">
+                        <span className="flex items-center gap-1 font-bold text-foreground"><GitCompare className="h-3.5 w-3.5 text-primary" /> مقارنة قبل / بعد</span>
+                        <div className="overflow-hidden rounded-xl border border-border/50">
+                          <div className="grid grid-cols-3 bg-muted/30 p-2 text-[10px] font-bold"><span>الحقل</span><span className="text-danger">قبل</span><span className="text-success">بعد</span></div>
+                          {keys.map((key) => {
+                            const oldText = JSON.stringify(before?.[key] ?? null);
+                            const newText = JSON.stringify(after?.[key] ?? null);
+                            const changed = oldText !== newText;
+                            return <div key={key} className={cn("grid grid-cols-3 gap-2 border-t border-border/30 p-2 text-[10px]", changed && "bg-warning/5")}><span className="font-bold">{key}</span><code className="break-all text-danger">{oldText}</code><code className="break-all text-success">{newText}</code></div>;
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()
                 )}
               </div>
             )}
