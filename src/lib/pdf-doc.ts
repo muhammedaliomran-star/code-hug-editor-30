@@ -50,11 +50,12 @@ export const pdfCss = `
   .doc-id { display: flex; align-items: center; gap: 12px; }
   .doc-id svg { display: block; flex: none; }
   .brand { font-family: 'Cairo', sans-serif; font-size: 25px; font-weight: 900; letter-spacing: -0.6px; line-height: 1.05; }
-  .brand-logo { width: 44px; height: 44px; object-fit: contain; border-radius: 13px; display: block; }
+  .brand-marks { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 48px; height: 48px; object-fit: contain; border-radius: 13px; display: block; }
   .brand em { font-style: normal; color: var(--brand); }
   .brand-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; letter-spacing: .3px; }
   .brand-sub-row { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-  .brand-sub-qr { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
+  .brand-sub-qr { width: 30px; height: 30px; object-fit: contain; border-radius: 4px; }
   .doc-meta { text-align: left; font-size: 10.5px; color: var(--muted); line-height: 1.9; min-width: 190px; }
   .doc-meta b { color: var(--ink); font-weight: 600; }
   .eyebrow {
@@ -169,7 +170,9 @@ export const thermalCss = `
   .sheet { max-width: 80mm; border-radius: 0; padding: 8px 6px; box-shadow: none; }
   .sheet::before { display: none; }
   .doc-head { flex-direction: column; align-items: center; gap: 6px; text-align: center; padding-bottom: 10px; }
-  .doc-id svg, .brand-logo { width: 30px; height: 30px; }
+  .doc-id svg, .brand-logo { width: 34px; height: 34px; }
+  .brand-marks { gap: 6px; }
+  .brand-sub-qr { width: 34px; height: 34px; }
   .brand { font-size: 19px; }
   .doc-meta { text-align: center; min-width: 0; line-height: 1.7; }
   h1.doc-title { font-size: 16px; text-align: center; }
@@ -189,12 +192,13 @@ export function pdfHeader(opts: { brandName?: string; brandLogoUrl?: string; bra
     ? `<img class="brand-logo" src="${esc(opts.brandLogoUrl)}" alt="${esc(opts.brandName || "شعار المحل")}" />`
     : brandMarkSvg;
   const brandName = opts.brandName || (opts.brandLogoUrl ? "" : "سِجلّي");
+  const brandQr = opts.brandQrUrl ? `<img class="brand-sub-qr" src="${esc(opts.brandQrUrl)}" alt="QR Verification" />` : "";
   return `<header class="doc-head">
   <div class="doc-id">
-    ${mark}
+    <div class="brand-marks">${mark}${brandQr}</div>
     <div>
       ${brandName ? `<div class="brand">${esc(brandName)}</div>` : ""}
-      <div class="brand-sub-row"><span class="brand-sub">${opts.brandSub ?? "نظام إدارة العملاء والأقساط"}</span>${opts.brandQrUrl ? `<img class="brand-sub-qr" src="${esc(opts.brandQrUrl)}" alt="QR Verification" />` : ""}</div>
+      ${opts.brandSub ? `<div class="brand-sub-row"><span class="brand-sub">${esc(opts.brandSub)}</span></div>` : ""}
     </div>
   </div>
   <div class="doc-meta">${opts.meta.map((m) => `<div><b>${m.label}:</b> ${m.value}</div>`).join("")}</div>

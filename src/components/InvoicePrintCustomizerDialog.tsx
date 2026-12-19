@@ -127,8 +127,8 @@ export function InvoicePrintCustomizerDialog({
 
     const receiptFooterHtml = isThermal && (shopSettings.address || shopSettings.footerNote)
       ? `<div style="margin-top:10px; padding-top:7px; border-top:1px solid #e2e8f0; text-align:center; font-size:9px; color:#64748b; line-height:1.5;">
-          ${shopSettings.address ? `<div><b style="display:block; color:#334155;">العنوان الجغرافي</b>${esc(shopSettings.address)}</div>` : ""}
-          ${shopSettings.footerNote ? `<div style="margin-top:5px;"><b style="display:block; color:#334155;">ملاحظة أسفل الفاتورة</b>${esc(shopSettings.footerNote)}</div>` : ""}
+          ${shopSettings.address ? `<div>${esc(shopSettings.address)}</div>` : ""}
+          ${shopSettings.footerNote ? `<div style="margin-top:5px;">${esc(shopSettings.footerNote)}</div>` : ""}
         </div>`
       : "";
 
@@ -188,7 +188,7 @@ export function InvoicePrintCustomizerDialog({
       lede: isThermal ? undefined : "نسخة العميل المعتمدة متضمنة بيانات الشراء والأقساط.",
       brandName: shopSettings.logoUrl ? "" : undefined,
       brandLogoUrl: shopSettings.logoUrl || undefined,
-      brandSub: "إيصال مبيعات",
+      brandSub: undefined,
       brandQrUrl: isThermal && showQr ? qrImgUrl : undefined,
       paper: paperFormat,
       meta: [
