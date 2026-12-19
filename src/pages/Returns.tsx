@@ -324,7 +324,7 @@ function ReturnsPage() {
 
                   <div className="space-y-2 pt-1">
                     <Label className="text-xs font-black">{returnType === "sale" ? "الفاتورة الأصلية" : "المشتريات الأصلية"}</Label>
-                    <Input value={sourceSearch} disabled={isSubmitting} onChange={(event) => setSourceSearch(event.target.value)} placeholder={returnType === "sale" ? "ابحث برقم الفاتورة..." : "ابحث برقم الشراء أو فاتورة المورد..."} className="h-10 bg-background/30 text-right text-sm" />
+                    <Input value={sourceSearch} disabled={isSubmitting} onChange={(event) => setSourceSearch(event.target.value)} placeholder={returnType === "sale" ? "ابحث باسم العميل أو رقم الفاتورة..." : "ابحث برقم الشراء أو فاتورة المورد..."} className="h-10 bg-background/30 text-right text-sm" />
                     <Select value={sourceId} disabled={isSubmitting} onValueChange={(value) => { setSourceId(value); setItems([]); }}>
                       <SelectTrigger className="h-12 bg-background/50 text-right font-bold"><SelectValue placeholder={returnType === "sale" ? "اختر فاتورة" : "اختر عملية شراء"} /></SelectTrigger>
                       <SelectContent>
@@ -333,6 +333,9 @@ function ReturnsPage() {
                             {returnType === "sale"
                               ? `فاتورة ${source.invoiceNumber ?? invoiceNumber(data.invoices, source.id)}`
                               : `شراء #${source.purchaseNumber ?? source.supplierInvoiceNumber ?? source.id.slice(0, 8)}`}
+                            {returnType === "sale" && data.customers.find((customer) => customer.id === source.customerId)?.name
+                              ? ` — ${data.customers.find((customer) => customer.id === source.customerId)?.name}`
+                              : ""}
                             {returnType === "supplier" && data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name
                               ? ` — ${data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name}`
                               : ""} — {format(new Date(source.purchaseDate ?? source.date ?? source.createdAt), "yyyy/MM/dd")} — {fmt(Number(source.total || 0))} ج.م

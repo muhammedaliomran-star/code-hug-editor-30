@@ -1651,6 +1651,10 @@ export const db = {
       let query: any = supabase.from("invoices").select("id,invoice_number,total,date,created_at,customer_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
       if (term) {
         const parts = [`invoice_number.ilike.%${term}%`];
+        const customerResult = await supabase.from("customers").select("id").or(`name.ilike.%${term}%,phone.ilike.%${term}%`).limit(100);
+        if (customerResult.error) throw customerResult.error;
+        const customerIds = (customerResult.data ?? []).map((row: any) => row.id);
+        if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
         if (/^\d+(\.\d+)?$/.test(term)) parts.push(`total.eq.${Math.round(Number(term) * 100)}`);
         if (/^\d{4}-\d{2}-\d{2}$/.test(term)) parts.push(`date.eq.${term}`);
         query = query.or(parts.join(","));
