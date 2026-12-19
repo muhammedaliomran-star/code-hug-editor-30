@@ -139,6 +139,10 @@ export function QuickPayCustomerDialog({
       toast.error("يرجى إدخال مبلغ دفع صحيح");
       return;
     }
+    if (numAmount > balance + 0.01) {
+      toast.error("مبلغ الدفعة أكبر من الرصيد المستحق على العميل");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -226,6 +230,24 @@ export function QuickPayCustomerDialog({
           remainingToAllocate -= payAmt;
           recordedAmount += payAmt;
         }
+      }
+
+      if (recordedAmount <= 0 && selectedInvoiceId === "auto" && balance > 0) {
+        // A customer may have an opening/legacy balance without an invoice or
+        // generated legacy-installment rows. In that case record a standalone
+        // customer receipt so the balance and treasury both update correctly.
+        await db.addPaymentVoucher({
+          customerId: customer.id,
+          supplierId: null,
+          paymentId: null,
+          amount: numAmount,
+          type: "receipt",
+          paymentMethod: voucherPaymentMethod,
+          accountId: null,
+          description: notes || `تحصيل من الرصيد القديم - كود العميل ${getCustomerCode(customer)}`,
+          voucherDate: paymentDate,
+        });
+        recordedAmount = numAmount;
       }
 
       if (recordedAmount <= 0) {
