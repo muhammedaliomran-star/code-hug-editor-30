@@ -511,8 +511,10 @@ function DailyPage() {
     return map;
   }, [returnItems]);
 
-  // Receipt / payment vouchers during the period (issue #7).
-  // Shown for information only — NOT part of the cash-drawer net (avoids double counting).
+  // Receipt / payment vouchers during the period.
+  // A voucher linked to an invoice payment is only a representation of that
+  // payment, so it must not be counted again. Independent receipt vouchers are
+  // real cash-in movements and are included once in the daily collection cards.
   const periodVouchersList = useMemo(() => {
     const q = search.trim().toLowerCase();
     return paymentVouchers
@@ -605,9 +607,13 @@ function DailyPage() {
     // therefore we aggregate down payments client-side here. Do NOT also record them as payments rows,
     // or calculateAccountBalance (which adds inv.downPayment + payments) would double-count.
     const periodDownPayments = rows.reduce((s, inv) => s + (inv.downPayment || 0), 0);
+    const independentReceiptVouchers = periodVouchersList.filter(
+      (v) => v.type === "receipt" && !v.paymentId && v.status !== "voided",
+    );
     // Keep customer payments separate from invoice down payments. Both enter the
     // drawer, but they are different business events and should have separate KPIs.
-    const customerPaymentsTotal = periodPayments.reduce((s, p) => s + p.amount, 0);
+    const customerPaymentsTotal = periodPayments.reduce((s, p) => s + p.amount, 0)
+      + independentReceiptVouchers.reduce((s, v) => s + v.amount, 0);
     const totalCollectedActual = customerPaymentsTotal + periodDownPayments;
     const periodExpenses = periodExpensesList.reduce((s, e) => s + e.amount, 0);
     const periodReturnsTotal = periodReturnsList.reduce((s, r) => s + r.totalAmount, 0);
@@ -627,6 +633,7 @@ function DailyPage() {
       paid: paidFromNewInvoices,
       totalCollectedActual,
       customerPaymentsTotal,
+      independentReceiptVouchersTotal: independentReceiptVouchers.reduce((s, v) => s + v.amount, 0),
       periodDownPayments,
       cashPaid, instPaid,
       remaining: useServerSummary ? serverDailySummary.remainingTotal : Math.max(0, sales - paidFromNewInvoices),
@@ -1184,7 +1191,7 @@ function DailyPage() {
           tone="positive"
           masked={masked}
           format={money}
-          sub={`${fmt(periodPayments.length)} دفعة مسجلة من حسابات العملاء`}
+          sub={`${fmt(periodPayments.length + independentReceiptVouchers.length)} دفعة/سند قبض`}
         />
 
         <MetricCard
