@@ -54,6 +54,8 @@ export function PurchasesPage() {
   const [editPurchase, setEditPurchase] = useState<Purchase | null>(null);
   const [deletePurchaseId, setDeletePurchaseId] = useState<string | null>(null);
   const [permanentDeletePurchaseId, setPermanentDeletePurchaseId] = useState<string | null>(null);
+  const [permanentDeletePurchasePin, setPermanentDeletePurchasePin] = useState("");
+  const [permanentDeletePurchaseBusy, setPermanentDeletePurchaseBusy] = useState(false);
   const [paymentPurchaseId, setPaymentPurchaseId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [archivePurchaseId, setArchivePurchaseId] = useState<string | null>(null);
@@ -559,6 +561,19 @@ export function PurchasesPage() {
                             </TooltipProvider>
                           )}
 
+                          {p.archived && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button size="icon" variant="ghost" className="h-9 w-9 rounded-full text-danger hover:bg-danger/10" onClick={() => { setPermanentDeletePurchasePin(""); setPermanentDeletePurchaseId(p.id); }}>
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>حذف نهائي</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
+
                           <TooltipProvider>
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -688,21 +703,28 @@ export function PurchasesPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-        <AlertDialog open={!!permanentDeletePurchaseId} onOpenChange={(open) => !open && setPermanentDeletePurchaseId(null)}>
+        <AlertDialog open={!!permanentDeletePurchaseId} onOpenChange={(open) => { if (!open && !permanentDeletePurchaseBusy) { setPermanentDeletePurchaseId(null); setPermanentDeletePurchasePin(""); } }}>
           <AlertDialogContent dir="rtl">
             <AlertDialogHeader>
               <AlertDialogTitle className="text-right text-danger">حذف نهائي للفواتير؟</AlertDialogTitle>
               <AlertDialogDescription className="text-right leading-relaxed">
-                سيتم حذف الفاتورة ومرفقاتها وبياناتها نهائيًا من سلة المحذوفات. لا يمكن استعادتها بعد ذلك.
+                سيتم حذف الفاتورة ومرفقاتها وبياناتها نهائيًا من الأرشيف أو سلة المحذوفات. لا يمكن استعادتها بعد ذلك، ولن يتم الحذف إذا كانت مرتبطة بسجل يمنع ذلك.
               </AlertDialogDescription>
             </AlertDialogHeader>
+            <div className="grid gap-2 text-right">
+              <Label htmlFor="permanent-purchase-delete-pin">الرقم السري للتأكيد</Label>
+              <Input id="permanent-purchase-delete-pin" type="password" inputMode="numeric" autoComplete="off" value={permanentDeletePurchasePin} onChange={(event) => setPermanentDeletePurchasePin(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="أدخل الرقم السري" className="text-right tracking-[0.35em]" disabled={permanentDeletePurchaseBusy} />
+            </div>
             <AlertDialogFooter className="flex-row-reverse gap-2">
-              <AlertDialogCancel>إلغاء</AlertDialogCancel>
-              <AlertDialogAction onClick={async () => {
+              <AlertDialogCancel disabled={permanentDeletePurchaseBusy}>إلغاء</AlertDialogCancel>
+              <AlertDialogAction disabled={permanentDeletePurchaseBusy || permanentDeletePurchasePin.length !== 6} onClick={async (event) => {
+                event.preventDefault();
                 if (!permanentDeletePurchaseId) return;
-                try { await db.permanentlyDeletePurchase(permanentDeletePurchaseId); toast.success("تم حذف الفاتورة نهائيًا"); }
+                if (permanentDeletePurchasePin !== "101099") { toast.error("الرقم السري غير صحيح"); return; }
+                setPermanentDeletePurchaseBusy(true);
+                try { await db.permanentlyDeletePurchase(permanentDeletePurchaseId, permanentDeletePurchasePin); toast.success("تم حذف الفاتورة نهائيًا"); setPermanentDeletePurchaseId(null); setPermanentDeletePurchasePin(""); }
                 catch (e: any) { toast.error(e.message || "تعذر الحذف النهائي"); }
-                setPermanentDeletePurchaseId(null);
+                finally { setPermanentDeletePurchaseBusy(false); }
               }} className="bg-danger text-danger-foreground hover:bg-danger/90 font-bold">حذف نهائي</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

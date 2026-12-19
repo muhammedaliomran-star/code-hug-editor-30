@@ -2471,6 +2471,11 @@ export const db = {
     if (error) throw error;
     await fetchAll();
   },
+  async deleteArchivedSupplierWithPin(id: string, pin: string) {
+    const { error } = await (supabase as any).rpc("delete_archived_supplier_with_pin", { p_supplier_id: id, p_pin: pin });
+    if (error) throw error;
+    await fetchAll();
+  },
   async addPurchase(
     p: Omit<Purchase, "id" | "createdAt"> & { items: Array<{ name: string; unitCost: number; quantity: number; unit?: string; batchNumber?: string | null; expiryDate?: string | null }> }
   ) {
@@ -2588,10 +2593,10 @@ export const db = {
     }
     await fetchAll();
   },
-  async permanentlyDeletePurchase(id: string) {
+  async permanentlyDeletePurchase(id: string, pin: string) {
     const { data: purchase } = await supabase.from("purchases").select("attachment_path").eq("id", id).maybeSingle();
     const { data: normalizedAttachments } = await (supabase as any).from("purchase_attachments").select("storage_path").eq("purchase_id", id);
-    const { error } = await (supabase as any).rpc("permanently_delete_purchase", { p_purchase_id: id });
+    const { error } = await (supabase as any).rpc("permanently_delete_purchase_with_pin", { p_purchase_id: id, p_pin: pin });
     if (error) throw error;
     const paths = Array.from(new Set([
       ...((normalizedAttachments ?? []) as any[]).map((a) => String(a.storage_path ?? "").trim()),

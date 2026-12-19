@@ -73,6 +73,9 @@ function SuppliersPage() {
   const [tab, setTab] = useState<Tab>("all");
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [permanentDeleteSupplier, setPermanentDeleteSupplier] = useState<Supplier | null>(null);
+  const [permanentDeleteSupplierPin, setPermanentDeleteSupplierPin] = useState("");
+  const [permanentDeleteSupplierBusy, setPermanentDeleteSupplierBusy] = useState(false);
   const [profileFor, setProfileFor] = useState<Supplier | null>(null);
   const [openSupplier, setOpenSupplier] = useState(false);
 
@@ -307,6 +310,16 @@ function SuppliersPage() {
                         <TooltipContent>استعادة المورد</TooltipContent>
                       </Tooltip>
                     </TooltipProvider>}
+                    {s.archived && <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button size="icon" variant="ghost" className="action-btn rounded-full text-danger hover:bg-danger/10" onClick={() => { setPermanentDeleteSupplierPin(""); setPermanentDeleteSupplier(s); }}>
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>حذف نهائي</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>}
                     {!s.archived && <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -380,6 +393,31 @@ function SuppliersPage() {
               }}
               className="bg-danger text-danger-foreground hover:bg-danger/90"
             >متابعة</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!permanentDeleteSupplier} onOpenChange={(open) => { if (!open && !permanentDeleteSupplierBusy) { setPermanentDeleteSupplier(null); setPermanentDeleteSupplierPin(""); } }}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-right text-danger">حذف المورد نهائيًا؟</AlertDialogTitle>
+            <AlertDialogDescription className="text-right">سيتم حذف المورد «{permanentDeleteSupplier?.name ?? ""}» نهائيًا. لا يمكن الحذف إذا كان مرتبطًا بفواتير شراء أو دفعات أو أي سجل مالي.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid gap-2 text-right">
+            <Label htmlFor="permanent-supplier-delete-pin">الرقم السري للتأكيد</Label>
+            <Input id="permanent-supplier-delete-pin" type="password" inputMode="numeric" autoComplete="off" value={permanentDeleteSupplierPin} onChange={(event) => setPermanentDeleteSupplierPin(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="أدخل الرقم السري" className="text-right tracking-[0.35em]" disabled={permanentDeleteSupplierBusy} />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={permanentDeleteSupplierBusy}>إلغاء</AlertDialogCancel>
+            <AlertDialogAction disabled={permanentDeleteSupplierBusy || permanentDeleteSupplierPin.length !== 6} className="bg-danger text-danger-foreground hover:bg-danger/90" onClick={async (event) => {
+              event.preventDefault();
+              if (!permanentDeleteSupplier) return;
+              if (permanentDeleteSupplierPin !== "101099") { toast.error("الرقم السري غير صحيح"); return; }
+              setPermanentDeleteSupplierBusy(true);
+              try { await db.deleteArchivedSupplierWithPin(permanentDeleteSupplier.id, permanentDeleteSupplierPin); toast.success("تم حذف المورد نهائيًا"); setPermanentDeleteSupplier(null); setPermanentDeleteSupplierPin(""); }
+              catch (e: any) { toast.error(e.message || "تعذر الحذف النهائي؛ قد يكون المورد مرتبطًا بفواتير أو دفعات"); }
+              finally { setPermanentDeleteSupplierBusy(false); }
+            }}>{permanentDeleteSupplierBusy ? "جاري الحذف…" : "حذف نهائي"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
