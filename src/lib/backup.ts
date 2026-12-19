@@ -1,168 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
+import { BACKUP_DELETE_ORDER, BACKUP_TABLE_MANIFEST, BACKUP_TABLES } from "./backup-manifest";
 
-/** Tables owned by the signed-in user, in dependency order (parents first). */
-const TABLES = [
-  // Core business
-  "customers",
-  "suppliers",
-  "invoices",
-  "invoice_items",
-  "payments",
-  "purchases",
-  "purchase_items",
-  "supplier_payments",
-  "purchase_attachments",
-  "stock_items",
-  "stock_adjustments",
-  "expenses",
-  "shop_settings",
-  "branches",
-  "payment_vouchers",
-  // Shipping
-  "shipping_carriers",
-  "shipping_zones",
-  "shipments",
-  "carrier_settlements",
-  "delivery_attempts",
-  // Accounting & stock
-  "stock_movements",
-  "audit_events",
-  "audit_logs",
-  "return_records",
-  "return_items",
-  "invoice_installments",
-  "invoice_refunds",
-  "daily_notes",
-  "warehouse_items",
-  "treasury_transactions",
-  "legacy_installment_plans",
-  "legacy_installments",
-  "customer_legacy_installments",
-  "customer_legacy_installment_payments",
-  "customer_legacy_paper_payments",
-  "customer_legacy_paper_payment_items",
-  "sales_drafts",
-  "sales_draft_items",
-  "sales_draft_deposits",
-  "invoice_number_sequences",
-  "purchase_number_counters",
-  "paper_ledger_share_tokens",
-  "paper_ledger_share_access_logs",
-  "paper_ledger_share_token_events",
-  // Sync tables
-  "treasury_accounts",
-  "treasury_manual_transactions",
-  "treasury_transfers",
-  "treasury_denomination_audits",
-  "staff_members",
-  "staff_attendance",
-  "shifts",
-  "collection_promises",
-  "collection_call_logs",
-  "collection_snoozes",
-  "held_invoices",
-  "expense_metadata",
-  "recurring_expenses",
-  "category_budgets",
-  "expense_settings",
-  "promo_coupons",
-  "qty_offers",
-  "bundles",
-  "loyalty_config",
-  "licenses",
-  "admin_settings",
-] as const;
-
-/** Child rows must go before their parents when deleting. */
-const DELETE_ORDER = [
-  "admin_settings",
-  "licenses",
-  "loyalty_config",
-  "bundles",
-  "qty_offers",
-  "promo_coupons",
-  "expense_settings",
-  "category_budgets",
-  "recurring_expenses",
-  "expense_metadata",
-  "held_invoices",
-  "collection_call_logs",
-  "collection_promises",
-  "collection_snoozes",
-  "shifts",
-  "staff_attendance",
-  "staff_members",
-  "treasury_denomination_audits",
-  "treasury_transfers",
-  "treasury_manual_transactions",
-  "treasury_accounts",
-  "invoice_installments",
-  "audit_logs",
-  "audit_events",
-  "delivery_attempts",
-  "carrier_settlements",
-  "shipments",
-  "shipping_zones",
-  "shipping_carriers",
-  "stock_movements",
-  "return_items",
-  "return_records",
-  "invoice_refunds",
-  "customer_legacy_paper_payment_items",
-  "customer_legacy_paper_payments",
-  "customer_legacy_installment_payments",
-  "customer_legacy_installments",
-  "legacy_installments",
-  "legacy_installment_plans",
-  "sales_draft_deposits",
-  "sales_draft_items",
-  "sales_drafts",
-  "treasury_transactions",
-  "paper_ledger_share_token_events",
-  "paper_ledger_share_access_logs",
-  "paper_ledger_share_tokens",
-  "daily_notes",
-  "warehouse_items",
-  "invoice_number_sequences",
-  "purchase_number_counters",
-  "payment_vouchers",
-  "branches",
-  "shop_settings",
-  "expenses",
-  "supplier_payments",
-  "purchase_attachments",
-  "purchase_items",
-  "purchases",
-  "stock_adjustments",
-  "stock_items",
-  "invoice_items",
-  "invoices",
-  "payments",
-  "customers",
-  "suppliers",
-] as const;
-
-const USER_SCOPED_TABLES = new Set([
-  "customers", "suppliers", "invoices", "invoice_items", "payments", "purchases", "purchase_items",
-  "supplier_payments", "purchase_attachments", "stock_items", "stock_adjustments", "expenses", "shop_settings", "branches",
-  "payment_vouchers", "shipping_carriers", "shipping_zones", "shipments", "stock_movements",
-  "audit_events", "audit_logs", "return_records", "return_items", "invoice_installments",
-  "invoice_refunds", "daily_notes", "warehouse_items", "treasury_transactions",
-  "legacy_installment_plans", "legacy_installments", "customer_legacy_installments",
-  "customer_legacy_installment_payments", "customer_legacy_paper_payments",
-  "customer_legacy_paper_payment_items", "sales_drafts", "sales_draft_items",
-  "sales_draft_deposits", "invoice_number_sequences", "purchase_number_counters",
-  "paper_ledger_share_tokens", "paper_ledger_share_access_logs", "paper_ledger_share_token_events",
-  "carrier_settlements", "delivery_attempts",
-  // Sync tables
-  "treasury_accounts", "treasury_manual_transactions", "treasury_transfers", "treasury_denomination_audits",
-  "staff_members", "staff_attendance", "shifts",
-  "collection_promises", "collection_call_logs", "held_invoices",
-  "collection_snoozes",
-  "expense_metadata", "recurring_expenses", "category_budgets", "expense_settings",
-  "promo_coupons", "qty_offers", "bundles", "loyalty_config",
-  "licenses", "admin_settings",
-]);
+const TABLES = BACKUP_TABLES;
+const DELETE_ORDER = BACKUP_DELETE_ORDER;
+const USER_SCOPED_TABLES = new Set(BACKUP_TABLE_MANIFEST.filter((table) => table.userScoped).map((table) => table.name));
 
 export type BackupPayload = {
   app: "segilly";
@@ -222,47 +63,15 @@ export type RestoreReport = { inserted: number; skipped: number; failed: Array<{
 
 // ==================== Phase 2 (#15): deep validation + id remap ====================
 
-/**
- * Known child → parent relations (confirmed from migrations + row shapes).
- * Used for pre-restore validation and foreign-key rewriting during id remap.
- * Tables not listed here are treated as roots (id remapped, other columns kept).
- */
-const FK_MAP: Record<string, Array<{ column: string; parent: string }>> = {
-  invoices: [{ column: "customer_id", parent: "customers" }],
-  invoice_items: [{ column: "invoice_id", parent: "invoices" }],
-  payments: [{ column: "invoice_id", parent: "invoices" }],
-  purchases: [{ column: "supplier_id", parent: "suppliers" }],
-  purchase_items: [{ column: "purchase_id", parent: "purchases" }],
-  supplier_payments: [{ column: "supplier_id", parent: "suppliers" }],
-  payment_vouchers: [
-    { column: "customer_id", parent: "customers" },
-    { column: "supplier_id", parent: "suppliers" },
-  ],
-  shipping_zones: [{ column: "carrier_id", parent: "shipping_carriers" }],
-  shipments: [
-    { column: "invoice_id", parent: "invoices" },
-    { column: "carrier_id", parent: "shipping_carriers" },
-    { column: "zone_id", parent: "shipping_zones" },
-  ],
-  carrier_settlements: [{ column: "carrier_id", parent: "shipping_carriers" }],
-  delivery_attempts: [{ column: "shipment_id", parent: "shipments" }],
-  return_records: [{ column: "invoice_id", parent: "invoices" }],
-  return_items: [{ column: "return_id", parent: "return_records" }],
-  invoice_installments: [{ column: "invoice_id", parent: "invoices" }],
-  invoice_refunds: [{ column: "invoice_id", parent: "invoices" }, { column: "return_id", parent: "return_records" }],
-  legacy_installment_plans: [{ column: "customer_id", parent: "customers" }],
-  legacy_installments: [{ column: "plan_id", parent: "legacy_installment_plans" }],
-  customer_legacy_installments: [{ column: "customer_id", parent: "customers" }],
-  customer_legacy_installment_payments: [{ column: "installment_id", parent: "customer_legacy_installments" }],
-  customer_legacy_paper_payments: [{ column: "customer_id", parent: "customers" }],
-  customer_legacy_paper_payment_items: [{ column: "payment_id", parent: "customer_legacy_paper_payments" }],
-  sales_drafts: [{ column: "customer_id", parent: "customers" }, { column: "invoice_id", parent: "invoices" }],
-  sales_draft_items: [{ column: "draft_id", parent: "sales_drafts" }, { column: "stock_item_id", parent: "stock_items" }],
-  sales_draft_deposits: [{ column: "draft_id", parent: "sales_drafts" }],
-  paper_ledger_share_tokens: [{ column: "customer_id", parent: "customers" }],
-  paper_ledger_share_access_logs: [{ column: "customer_id", parent: "customers" }],
-  paper_ledger_share_token_events: [{ column: "customer_id", parent: "customers" }],
-};
+const FK_MAP = Object.fromEntries(
+  BACKUP_TABLE_MANIFEST
+    .filter((table) => table.foreignKeys?.length)
+    .map((table) => [table.name, table.foreignKeys ?? []]),
+);
+
+const PRIMARY_KEY_MAP = new Map(
+  BACKUP_TABLE_MANIFEST.map((table) => [table.name, table.primaryKey]),
+);
 
 const MAX_ROWS_PER_TABLE = 20000;
 const MAX_TOTAL_ROWS = 100000;
@@ -277,7 +86,7 @@ export type DeepValidation = {
 };
 
 /**
- * Structural dry run: envelope + unknown tables + id presence/uniqueness +
+ * Structural dry run: envelope + unknown tables + primary-key presence/uniqueness +
  * child→parent references + size caps. Pure function, writes nothing.
  */
 export function validateBackupDeep(value: unknown): DeepValidation {
@@ -313,14 +122,15 @@ export function validateBackupDeep(value: unknown): DeepValidation {
     }
     totalRows += rows.length;
     const ids = new Set<string>();
+    const primaryKey = PRIMARY_KEY_MAP.get(name) ?? "id";
     rows.forEach((r, i) => {
-      if (!r || typeof r !== "object" || typeof (r as Record<string, unknown>).id !== "string") {
-        errors.push(`سجل ${i + 1} في "${name}" بدون معرّف صالح`);
+      if (!r || typeof r !== "object" || typeof (r as Record<string, unknown>)[primaryKey] !== "string") {
+        errors.push(`سجل ${i + 1} في "${name}" بدون مفتاح ${primaryKey} صالح`);
         return;
       }
-      const id = (r as Record<string, unknown>).id as string;
-      if (ids.has(id)) errors.push(`معرّف مكرر في "${name}"`);
-      else ids.add(id);
+      const key = (r as Record<string, unknown>)[primaryKey] as string;
+      if (ids.has(key)) errors.push(`مفتاح مكرر في "${name}"`);
+      else ids.add(key);
     });
     idSets.set(name, ids);
   }
@@ -378,16 +188,23 @@ export function remapBackupIds(
     if (!Array.isArray(rows)) continue;
     const map = new Map<string, string>();
     const fresh: Record<string, unknown>[] = [];
+    const primaryKey = PRIMARY_KEY_MAP.get(table) ?? "id";
     for (const source of rows) {
       if (!source || typeof source !== "object") continue;
       const row = { ...(source as Record<string, unknown>) };
-      const oldId = typeof row.id === "string" ? row.id : null;
-      const nid = freshId();
-      if (oldId) map.set(oldId, nid);
-      row.id = nid;
+      const oldKey = typeof row[primaryKey] === "string" ? row[primaryKey] : null;
+      // user_id is re-owned by the server and must not be regenerated. For
+      // token-keyed share records, generate a new token and remap children.
+      if (primaryKey !== "user_id") {
+        const newKey = freshId();
+        if (oldKey) map.set(oldKey, newKey);
+        row[primaryKey] = newKey;
+      }
       delete row.created_at;
       delete row.updated_at;
-      delete row.user_id;
+      // Keep user_id only for the two user-keyed sequence tables. The SQL
+      // restore function validates that key, then overwrites it with auth.uid().
+      if (primaryKey !== "user_id") delete row.user_id;
       delete row.owner_id;
       fresh.push(row);
     }
@@ -473,7 +290,7 @@ export async function dataCounts(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   await Promise.all(
     DELETE_ORDER.map(async (t) => {
-      let query: any = (supabase as any).from(t).select("id", { count: "exact", head: true });
+      let query: any = (supabase as any).from(t).select("*", { count: "exact", head: true });
       if (USER_SCOPED_TABLES.has(t)) query = query.eq("user_id", userId);
       else query = query.eq("id", "00000000-0000-0000-0000-000000000000");
       const { count } = await query;
@@ -484,7 +301,8 @@ export async function dataCounts(): Promise<Record<string, number>> {
 }
 
 /**
- * Danger zone: deletes every business record for the signed-in user (settings kept).
+ * Danger zone: deletes every business record for the signed-in user. Shop
+ * settings are intentionally excluded from the server wipe order and kept.
  * Runs as a single server transaction — any failure rolls everything back.
  */
 export async function wipeAllData(): Promise<void> {
