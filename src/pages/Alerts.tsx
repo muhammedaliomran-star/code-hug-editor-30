@@ -7,7 +7,6 @@ import {
   db,
   daysLate,
   fmt,
-  customerBalance,
   useShopSettings,
   invoiceNumber,
   isDueSoonOrOverdue,
@@ -15,6 +14,7 @@ import {
   type Customer,
   type Invoice,
 } from "@/lib/store";
+import { invalidateCache } from "@/lib/db";
 import { getBranchLowStockAlerts } from "@/lib/branch-system";
 import { useActiveBranch } from "@/hooks/use-active-branch";
 import {
@@ -27,8 +27,6 @@ import {
   EyeOff,
   Wallet,
   Clock,
-  Copy,
-  Send,
   Package,
   AlertTriangle,
   FileText,
@@ -39,8 +37,8 @@ import {
   PhoneCall,
   CheckCircle2,
   ArrowUpDown,
-  Filter,
   Layers,
+  RefreshCw,
 } from "lucide-react";
 import { StatTabs } from "@/components/StatTabs";
 import { ActionButton } from "@/components/ActionButton";
@@ -61,7 +59,6 @@ import { toast } from "sonner";
 import { usePrivacy } from "@/lib/privacy";
 import { motion, AnimatePresence } from "framer-motion";
 import { PageLoadingSkeleton } from "@/components/LoadingScreen";
-import { EmptyState } from "@/components/EmptyState";
 import { AlertsKpiStrip } from "@/components/alerts/AlertsKpiStrip";
 import { PromiseModal } from "@/components/alerts/PromiseModal";
 import { SmartReminderModal } from "@/components/alerts/SmartReminderModal";
@@ -82,6 +79,11 @@ export default function Page() {
 type TabType = "all" | "due_today" | "minor" | "moderate" | "critical" | "promises" | "stock" | "history";
 type SortOption = "late_desc" | "remaining_desc" | "due_asc";
 
+function maskPhone(phone: string) {
+  const value = phone.trim();
+  return value.length > 5 ? `${value.slice(0, 3)}••••${value.slice(-2)}` : value;
+}
+
 function AlertsPage() {
   const data = useDB();
   const { activeBranchId, isAllBranches } = useActiveBranch();
@@ -91,7 +93,7 @@ function AlertsPage() {
   const { privacy, toggle } = usePrivacy();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
 
-  const { promises, callLogs, snoozes, setSnooze, clearSnooze } = useCollectionTracker();
+  const { promises, callLogs, snoozes, setSnooze, clearSnooze } = useCollectionTracker(data.invoices);
 
   // أرشفة العميل تحتفظ بالفواتير والسجل المالي، لكنها يجب ألا تُبقيه
   // ظاهرًا في شاشة المنبّه أو في سجل المتابعات النشط.
@@ -107,7 +109,7 @@ function AlertsPage() {
   const activeInvoiceIds = useMemo(
     () => new Set(
       data.invoices
-        .filter((invoice) => !invoice.archived && !invoice.deleted && activeCustomerIds.has(invoice.customerId))
+        .filter((invoice) => !invoice.archived && !invoice.deleted && invoice.status !== "cancelled" && activeCustomerIds.has(invoice.customerId))
         .map((invoice) => invoice.id)
     ),
     [data.invoices, activeCustomerIds]
@@ -154,6 +156,7 @@ function AlertsPage() {
   const [payInvId, setPayInvId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState<string>("");
   const [paying, setPaying] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Periodic ticker to check snoozes and timers
   const [, setTick] = useState(0);
@@ -190,7 +193,11 @@ function AlertsPage() {
         else bracket = "due_today";
 
         const remaining = inv.total - inv.paid;
-        const totalBal = customer ? customerBalance(data.invoices, customer.id, customer.openingBalance) : remaining;
+        const totalBal = customer
+          ? customer.openingBalance + data.invoices
+            .filter((invoice) => activeInvoiceIds.has(invoice.id) && invoice.customerId === customer.id)
+            .reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.paid), 0)
+          : remaining;
 
         return {
           inv,
@@ -216,7 +223,7 @@ function AlertsPage() {
   // Stock items
   const lowStock = useMemo(() => {
     return data.stockItems
-      .filter((it) => it.quantity < lowStockLimit)
+      .filter((it) => !it.archived && it.quantity < lowStockLimit)
       .sort((a, b) => a.quantity - b.quantity);
   }, [data.stockItems, lowStockLimit]);
 
@@ -226,7 +233,7 @@ function AlertsPage() {
     const totalOverdueAmount = overdueItems.reduce((sum, x) => sum + x.remaining, 0);
 
     const dueTodayItems = allAlertItems.filter((x) => x.late === 0);
-    const dueSoonAmount = dueTodayItems.reduce((sum, x) => sum + x.remaining, 0);
+    const dueSoonAmount = dueTodayItems.reduce((sum, x) => sum + Math.min(x.inv.monthlyInstallment || x.remaining, x.remaining), 0);
 
     const promiseItems = allAlertItems.filter((x) => !!x.activePromise);
     const promisesAmount = promiseItems.reduce((sum, x) => sum + (x.activePromise?.promisedAmount || x.remaining), 0);
@@ -286,11 +293,29 @@ function AlertsPage() {
     setPayAmount(String(Math.round(suggested)));
   };
 
+  const refreshData = async () => {
+    setRefreshing(true);
+    try {
+      await invalidateCache();
+      const sync = await import("@/lib/collection-sync");
+      await sync.pullCollectionFromCloud();
+      toast.success("تم تحديث بيانات التحصيل");
+    } catch (e: any) {
+      toast.error(e?.message ?? "تعذر تحديث بيانات التحصيل");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const submitPayment = async () => {
     if (!payTarget) return;
     const amount = Number(payAmount);
     if (!amount || amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً");
+      return;
+    }
+    if (amount > payTarget.remaining + 0.01) {
+      toast.error("المبلغ أكبر من المتبقي على الفاتورة");
       return;
     }
     setPaying(true);
@@ -309,7 +334,7 @@ function AlertsPage() {
   // 1-Click Print Official Demand Notice A4
   const handlePrintDemandNotice = (item: typeof allAlertItems[0]) => {
     const customerInvoices = data.invoices
-      .filter((i) => i.customerId === item.customer.id && i.total - i.paid > 0.01)
+      .filter((i) => activeInvoiceIds.has(i.id) && i.customerId === item.customer.id && i.total - i.paid > 0.01)
       .map((i) => ({
       invoiceNo: invoiceNumber(data.invoices, i.id, settings.invoicePrefix),
         date: new Date(i.date || i.createdAt).toLocaleDateString("ar-EG"),
@@ -368,6 +393,15 @@ function AlertsPage() {
         icon={<Bell className="w-7 h-7 text-rose-500" />}
         action={
           <div className="flex items-center gap-2 flex-wrap">
+            <ActionButton
+              tone="surface"
+              onClick={refreshData}
+              disabled={refreshing}
+              title="تحديث بيانات الفواتير والدفعات والمتابعات"
+              icon={<RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />}
+            >
+              <span className="hidden sm:inline">تحديث البيانات</span>
+            </ActionButton>
             <ActionButton
               tone="surface"
               onClick={handlePrintCollectorSheet}
@@ -648,7 +682,7 @@ function AlertsPage() {
                               title="اتصال هاتفي"
                             >
                               <Phone className="w-3.5 h-3.5 text-primary" />
-                              <span dir="ltr">{customer.phone}</span>
+                              <span dir="ltr">{maskPhone(customer.phone)}</span>
                             </a>
                           )}
                           <div className="flex items-center gap-1">
@@ -674,7 +708,7 @@ function AlertsPage() {
                         <div className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300">
                           <Handshake className="w-4 h-4 text-sky-500 shrink-0" />
                           <span>
-                            🤝 يوجد وعد بالسداد بتاريخ: <b>{activePromise.promisedDate}</b>
+                            {activePromise.status === "broken" ? "⚠️ وعد سداد متأخر بتاريخ:" : "🤝 يوجد وعد بالسداد بتاريخ:"} <b>{activePromise.promisedDate}</b>
                             {activePromise.promisedAmount ? ` بمبلغ ${fmt(activePromise.promisedAmount)} ج.م` : ""}
                             {activePromise.note ? ` (${activePromise.note})` : ""}
                           </span>

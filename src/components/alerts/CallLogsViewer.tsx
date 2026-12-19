@@ -10,6 +10,11 @@ interface CallLogsViewerProps {
   customers: Customer[];
 }
 
+function maskPhone(phone: string) {
+  const value = phone.trim();
+  return value.length > 5 ? `${value.slice(0, 3)}••••${value.slice(-2)}` : value;
+}
+
 export function CallLogsViewer({ logs, customers }: CallLogsViewerProps) {
   if (logs.length === 0) {
     return (
@@ -58,7 +63,7 @@ export function CallLogsViewer({ logs, customers }: CallLogsViewerProps) {
                   </span>
                   {customer?.phone && (
                     <span dir="ltr" className="text-xs font-mono text-muted-foreground">
-                      ({customer.phone})
+                    ({maskPhone(customer.phone)})
                     </span>
                   )}
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted border font-semibold">

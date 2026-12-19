@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addCallLog, savePromise, removePromise, PromiseToPay } from "@/lib/collection-store";
-import { fmt, Customer, Invoice } from "@/lib/store";
+import { db, fmt, Customer, Invoice } from "@/lib/store";
 import { Handshake, PhoneCall, Calendar, Check, Trash2, Clock, CheckCircle2 } from "lucide-react";
 import { format, addDays } from "date-fns";
 import { toast } from "sonner";
@@ -67,11 +67,34 @@ export function PromiseModal({
 
   const remaining = invoice.total - invoice.paid;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setSaving(true);
     try {
       const outcomeObj = OUTCOMES.find((o) => o.id === outcome);
       const amt = Number(promisedAmount) || remaining;
+
+      if (outcome === "promise") {
+        const today = format(new Date(), "yyyy-MM-dd");
+        if (!promisedDate || promisedDate < today) {
+          toast.error("تاريخ الوعد لا يمكن أن يكون في الماضي");
+          return;
+        }
+        if (amt <= 0 || amt > remaining + 0.01) {
+          toast.error("مبلغ الوعد يجب أن يكون أكبر من صفر وألا يتجاوز المتبقي");
+          return;
+        }
+      }
+
+      if (outcome === "paid") {
+        if (amt <= 0 || amt > remaining + 0.01) {
+          toast.error("مبلغ التحصيل يجب أن يكون أكبر من صفر وألا يتجاوز المتبقي");
+          return;
+        }
+        await db.recordPayment(invoice.id, amt);
+        removePromise(invoice.id);
+      } else if (existingPromise && outcome !== "promise") {
+        removePromise(invoice.id);
+      }
 
       addCallLog({
         invoiceId: invoice.id,
@@ -94,6 +117,8 @@ export function PromiseModal({
           status: "pending",
         });
         toast.success(`تم حفظ وعد السداد ليوم ${promisedDate}`);
+      } else if (outcome === "paid") {
+        toast.success("تم تسجيل المتابعة وقيد التحصيل بنجاح");
       } else {
         toast.success("تم تسجيل المتابعة في سجل الاتصالات");
       }
@@ -161,14 +186,14 @@ export function PromiseModal({
           </div>
 
           {/* Conditional Promise Date & Amount */}
-          {outcome === "promise" && (
+          {(outcome === "promise" || outcome === "paid") && (
             <div className="py-1 space-y-3">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <Calendar className="w-4 h-4 text-emerald-500" />
-                  تاريخ الوعد بالسداد:
+                  {outcome === "paid" ? "المبلغ المحصل:" : "تاريخ الوعد بالسداد:"}
                 </Label>
-                <div className="flex gap-1.5">
+                {outcome === "promise" && <div className="flex gap-1.5">
                   {quickDates.map((q) => (
                     <button
                       key={q.label}
@@ -179,13 +204,13 @@ export function PromiseModal({
                       {q.label}
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
 
-              <DatePickerField value={promisedDate} onChange={setPromisedDate} />
+              {outcome === "promise" && <DatePickerField value={promisedDate} onChange={setPromisedDate} />}
 
               <div className="space-y-1.5 text-right">
-                <Label className="text-xs font-bold text-muted-foreground">المبلغ الموعود بسداده (ج.م):</Label>
+                <Label className="text-xs font-bold text-muted-foreground">{outcome === "paid" ? "المبلغ المحصل (ج.م):" : "المبلغ الموعود بسداده (ج.م):"}</Label>
                 <Input
                   type="number"
                   value={promisedAmount}

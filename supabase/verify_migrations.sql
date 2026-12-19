@@ -107,7 +107,7 @@ WHERE t.table_schema = 'public'
     'licenses', 'admin_settings',
     'expense_metadata', 'recurring_expenses', 'category_budgets',
     'expense_settings', 'promo_coupons', 'qty_offers', 'bundles',
-    'loyalty_config', 'collection_promises', 'collection_call_logs',
+    'loyalty_config', 'collection_promises', 'collection_call_logs', 'collection_snoozes',
     'held_invoices'
   )
 ORDER BY t.table_name;
@@ -133,7 +133,7 @@ WITH expected_tables AS (
     'licenses', 'admin_settings',
     'expense_metadata', 'recurring_expenses', 'category_budgets',
     'expense_settings', 'promo_coupons', 'qty_offers', 'bundles',
-    'loyalty_config', 'collection_promises', 'collection_call_logs',
+    'loyalty_config', 'collection_promises', 'collection_call_logs', 'collection_snoozes',
     'held_invoices'
   ]) AS tbl_name
 ),
@@ -215,10 +215,10 @@ SELECT
         'licenses', 'admin_settings',
         'expense_metadata', 'recurring_expenses', 'category_budgets',
         'expense_settings', 'promo_coupons', 'qty_offers', 'bundles',
-        'loyalty_config', 'collection_promises', 'collection_call_logs',
+        'loyalty_config', 'collection_promises', 'collection_call_logs', 'collection_snoozes',
         'held_invoices'
       )) AS existing_tables_count,
-  49 AS expected_tables_count;
+  50 AS expected_tables_count;
 
 -- =============================================================
 -- القسم 6: فحص RLS — أي جدول بلا سياسات يظهر هنا (يجب أن تكون فارغة)

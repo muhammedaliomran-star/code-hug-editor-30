@@ -38,13 +38,34 @@ export async function pushCallLog(log: CollectionCallLog): Promise<void> {
   try { await withRetry(() => table("collection_call_logs").upsert(payload)); } catch { enqueueOffline({ tableName: "collection_call_logs", operation: "upsert", payload }); }
 }
 
+export async function pushSnooze(invoiceId: string, expiresAt: number): Promise<void> {
+  const user_id = await uid();
+  if (!user_id) return;
+  const payload = {
+    id: invoiceId,
+    user_id,
+    invoice_id: invoiceId,
+    snoozed_until: new Date(expiresAt).toISOString(),
+  };
+  try { await withRetry(() => table("collection_snoozes").upsert(payload)); }
+  catch { enqueueOffline({ tableName: "collection_snoozes", operation: "upsert", payload }); }
+}
+
+export async function removeSnooze(invoiceId: string): Promise<void> {
+  const user_id = await uid();
+  if (!user_id) return;
+  try { await withRetry(() => table("collection_snoozes").delete().eq("user_id", user_id).eq("invoice_id", invoiceId)); }
+  catch { enqueueOffline({ tableName: "collection_snoozes", operation: "delete", payload: { invoice_id: invoiceId, user_id } }); }
+}
+
 export async function pullCollectionFromCloud(): Promise<boolean> {
   const user_id = await uid();
   if (!user_id) return false;
 
-  const [promiseRes, logRes] = await Promise.all([
+  const [promiseRes, logRes, snoozeRes] = await Promise.all([
     table("collection_promises").select("*").eq("user_id", user_id),
     table("collection_call_logs").select("*").eq("user_id", user_id).order("created_at", { ascending: false }).limit(200),
+    table("collection_snoozes").select("*").eq("user_id", user_id),
   ]);
 
   const mod = await import("@/lib/collection-store");
@@ -81,6 +102,17 @@ export async function pullCollectionFromCloud(): Promise<boolean> {
     }));
     localStorage.setItem("segilly:alerts:call_logs_v2", JSON.stringify(logs));
   }
+
+  if (!snoozeRes.error && Array.isArray(snoozeRes.data)) {
+    const snoozes: Record<string, number> = {};
+    snoozeRes.data.forEach((r: any) => {
+      const expiresAt = new Date(r.snoozed_until).getTime();
+      if (Number.isFinite(expiresAt) && expiresAt > Date.now()) snoozes[r.invoice_id] = expiresAt;
+    });
+    localStorage.setItem("segilly:alerts:snooze_v2", JSON.stringify(snoozes));
+  }
+
+  mod.notifyCollectionStore();
 
   return true;
 }

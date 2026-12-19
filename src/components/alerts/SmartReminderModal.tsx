@@ -67,8 +67,8 @@ export function SmartReminderModal({
         invoiceNo: invoiceNo ?? invoice.invoiceNumber?.replace(/^#/, "") ?? "—",
         shopName: settings.shopName || "سِجلّي",
         paymentChannels: {
-          instaPay: channels.instaPay || settings.phone || undefined,
-          vodafoneCash: channels.vodafoneCash || settings.phone || undefined,
+          instaPay: channels.instaPay || undefined,
+          vodafoneCash: channels.vodafoneCash || undefined,
         },
         promiseDate: promiseDate || undefined,
       });

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import type { Invoice } from "@/types";
 
 export interface PromiseToPay {
   invoiceId: string;
@@ -32,6 +33,10 @@ const listeners = new Set<() => void>();
 
 function notify() {
   listeners.forEach((l) => l());
+}
+
+export function notifyCollectionStore() {
+  notify();
 }
 
 // ==================== مزامنة سحابية (fire-and-forget) ====================
@@ -95,20 +100,6 @@ export function addCallLog(log: Omit<CollectionCallLog, "id" | "date">) {
     const trimmed = current.slice(0, 200);
     localStorage.setItem(CALL_LOGS_KEY, JSON.stringify(trimmed));
 
-    // If it has a promise, also update promise map
-    if (log.outcome === "promise" && log.promisedDate && log.promisedAmount) {
-      const promise: PromiseToPay = {
-        invoiceId: log.invoiceId,
-        customerId: log.customerId,
-        promisedDate: log.promisedDate,
-        promisedAmount: log.promisedAmount,
-        note: log.notes,
-        createdAt: Date.now(),
-        status: "pending",
-      };
-      savePromise(promise);
-    }
-
     notify();
     cloud((m) => m.pushCallLog(newEntry));
   } catch (e) {
@@ -130,6 +121,7 @@ export function setSnooze(invoiceId: string, hours = 24) {
     current[invoiceId] = Date.now() + hours * 60 * 60 * 1000;
     localStorage.setItem(SNOOZE_KEY, JSON.stringify(current));
     notify();
+    cloud((m) => m.pushSnooze(invoiceId, current[invoiceId]));
   } catch (e) {
     console.error("Failed to set snooze", e);
   }
@@ -141,12 +133,42 @@ export function clearSnooze(invoiceId: string) {
     delete current[invoiceId];
     localStorage.setItem(SNOOZE_KEY, JSON.stringify(current));
     notify();
+    cloud((m) => m.removeSnooze(invoiceId));
   } catch (e) {
     console.error("Failed to clear snooze", e);
   }
 }
 
-export function useCollectionTracker() {
+export function reconcilePromises(invoices: Pick<Invoice, "id" | "paid" | "total">[]) {
+  const current = getPromises();
+  const today = new Date().toISOString().slice(0, 10);
+  let changed = false;
+
+  for (const [invoiceId, promise] of Object.entries(current)) {
+    const invoice = invoices.find((item) => item.id === invoiceId);
+    if (!invoice) continue;
+
+    const nextStatus: PromiseToPay["status"] = invoice.paid >= invoice.total
+      ? "fulfilled"
+      : promise.promisedDate < today
+        ? "broken"
+        : "pending";
+
+    if (promise.status !== nextStatus) {
+      const updated = { ...promise, status: nextStatus };
+      current[invoiceId] = updated;
+      changed = true;
+      cloud((m) => m.pushPromise(updated));
+    }
+  }
+
+  if (changed) {
+    localStorage.setItem(PROMISES_KEY, JSON.stringify(current));
+    notify();
+  }
+}
+
+export function useCollectionTracker(invoices?: Pick<Invoice, "id" | "paid" | "total">[]) {
   const [, setVer] = useState(0);
 
   useEffect(() => {
@@ -156,6 +178,10 @@ export function useCollectionTracker() {
       listeners.delete(handler);
     };
   }, []);
+
+  useEffect(() => {
+    if (invoices) reconcilePromises(invoices);
+  }, [invoices]);
 
   return {
     promises: getPromises(),
