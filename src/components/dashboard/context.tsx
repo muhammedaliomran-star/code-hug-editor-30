@@ -195,14 +195,19 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         return Boolean(invoice) && isActiveInvoice(invoice) && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId));
       })
       .reduce((s, p) => s + p.amount, 0);
+    const invoiceDownPayments = data.invoices
+      .filter((invoice) => isActiveInvoice(invoice)
+        && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId))
+        && isInRange(invoice.createdAt))
+      .reduce((s, invoice) => s + (invoice.downPayment || 0), 0);
     const standaloneReceipts = data.paymentVouchers
       .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active")
       .filter((voucher) => isInRange(`${voucher.voucherDate}T12:00:00`))
       .reduce((s, voucher) => s + voucher.amount, 0);
     return {
-      invoicePayments,
+      invoicePayments: invoicePayments + invoiceDownPayments,
       standaloneReceipts,
-      total: invoicePayments + standaloneReceipts,
+      total: invoicePayments + invoiceDownPayments + standaloneReceipts,
     };
   }, [data.payments, data.paymentVouchers, data.invoices, data.customers, rangeBounds]);
   const rangeCollected = rangeCollections.total;
@@ -246,16 +251,21 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const accounts = getTreasuryAccounts();
       const manualTxs = getManualTransactions();
       const transfers = getInternalTransfers();
+      const activeInvoices = data.invoices.filter((invoice) => isActiveInvoice(invoice)
+        && isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId)));
+      const activeInvoiceIds = new Set(activeInvoices.map((invoice) => invoice.id));
+      const activePayments = data.payments.filter((payment) => activeInvoiceIds.has(payment.invoiceId));
 
       let total = 0;
       for (const acc of accounts) {
         const bal = calculateAccountBalance(
           acc,
-          data.invoices,
-          data.payments,
+          activeInvoices,
+          activePayments,
           data.expenses,
           manualTxs,
-          transfers
+          transfers,
+          data.paymentVouchers,
         );
         total += bal.currentBalance;
       }
@@ -264,7 +274,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       console.error("تعذر التحقق من رصيد الخزينة", error);
       return { value: null, error: "تعذر التحقق من الرصيد" };
     }
-  }, [data.invoices, data.payments, data.expenses]);
+  }, [data.invoices, data.payments, data.expenses, data.customers, data.paymentVouchers]);
   const treasuryLiquidity = treasuryLiquidityResult.value;
 
   const shippingStats = useMemo(() => {
@@ -365,7 +375,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     const gross = roundCurrency(sales - cogs - returns);
 
     return {
-      netProfit: roundCurrency(gross - expenses - cashPurchases),
+      // Purchases increase inventory; they are not an expense until the goods are sold.
+      // COGS is already deducted above from the sold invoice items.
+      netProfit: roundCurrency(gross - expenses),
       grossProfit: gross,
       expensesTotal: expenses,
       cashPurchasesTotal: cashPurchases,
@@ -428,6 +440,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const i = idxOf(inv.createdAt);
       if (i >= 0 && isActiveInvoice(inv) && isActiveCustomer(data.customers.find((customer) => customer.id === inv.customerId))) {
         invoiced[i] += inv.total - (inv.taxAmount ?? 0);
+        payments[i] += inv.downPayment || 0;
         invoiceIdsByMonth[i].add(inv.id);
       }
     }
@@ -500,7 +513,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       if (i >= 0) returned[i] += record.totalAmount;
     }
     const profitTrend = keys.map((_, i) =>
-      roundCurrency(invoiced[i] - cogs[i] - returned[i] - expenses[i] - cashPurchases[i]),
+      roundCurrency(invoiced[i] - cogs[i] - returned[i] - expenses[i]),
     );
 
     const customersRunning: number[] = [];
@@ -562,6 +575,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       const slot = months.find((mm) => mm.key === key);
       if (slot) slot.total = (slot.total ?? 0) + p.amount;
+    }
+    for (const invoice of data.invoices) {
+      if (!isActiveInvoice(invoice) || !isActiveCustomer(data.customers.find((customer) => customer.id === invoice.customerId)) || !invoice.downPayment) continue;
+      const d = new Date(invoice.createdAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const slot = months.find((mm) => mm.key === key);
+      if (slot) slot.total = (slot.total ?? 0) + invoice.downPayment;
     }
     for (const voucher of data.paymentVouchers) {
       if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
@@ -742,9 +762,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       .filter((i) => isActiveInvoice(i) && isActiveCustomer(data.customers.find((customer) => customer.id === i.customerId)) && isInRange(i.createdAt))
       .reduce((s, i) => s + (i.total || 0), 0);
 
-    const totalCollections = data.payments
-      .filter((p) => isInRange(p.paidAt))
-      .reduce((s, p) => s + (p.amount || 0), 0);
+    const totalCollections = rangeCollected;
 
     exportExecutiveReport({
       timeRangeLabel: rangeLabel,

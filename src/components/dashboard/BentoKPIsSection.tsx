@@ -29,6 +29,8 @@ export function BentoKPIsSection() {
     monthBuckets,
     data,
   } = useDashboard();
+  const activeInvoiceCount = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled").length;
+  const registeredActiveCustomers = data.customers.filter((customer) => !customer.archived).length;
 
   return (
     <section className="mb-14">
@@ -47,7 +49,7 @@ export function BentoKPIsSection() {
               <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
                 <span>موزعة على {data.customers.length} عميل</span>
                 <span className="h-3 w-px bg-border" />
-                <span>{data.invoices.length} فاتورة مسجلة</span>
+                <span>{activeInvoiceCount} فاتورة نشطة</span>
               </span>
             }
           />
@@ -226,7 +228,7 @@ export function BentoKPIsSection() {
             value={data.invoices.length}
             format={(n) => String(Math.round(n))}
             tone="neutral"
-            sub={`${data.customers.length} عميل مسجل`}
+            sub={`${registeredActiveCustomers} عميل مسجل`}
           />
         </Reveal>
       </div>
