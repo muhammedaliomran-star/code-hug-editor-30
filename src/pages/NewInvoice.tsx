@@ -722,7 +722,17 @@ function NewInvoicePage() {
         })(),
       };
       const invId = activeDraftId
-        ? await db.convertSalesDraft(activeDraftId, {
+        ? (await db.updateSalesDraftItems(activeDraftId, {
+          customerId,
+          total: t,
+          discountPct: products.length === 1 ? 0 : Number(discountPct || 0),
+          discountAmount: invoiceDiscountValue,
+          taxPct: Number(taxPct || 0),
+          taxAmount: taxValue,
+          notes: productNotes,
+          expiresAt: getDraftExpiry(draftExpiryPreset, draftCustomExpiry),
+          items: invoiceInput.items,
+        }), await db.convertSalesDraft(activeDraftId, {
           invoiceId: workflowInvoiceId,
           downPayment: isCash ? t : d,
           monthlyInstallment: m,
@@ -752,7 +762,7 @@ function NewInvoicePage() {
           cashierId: user?.id ?? null,
           source: "pos",
           externalOrderNumber: externalOrderNumber.trim() || null,
-        })
+        }))
         : await db.addInvoice(invoiceInput);
       if (!invId) throw new Error("تعذر إنشاء الفاتورة");
       if (activeDraftId) {

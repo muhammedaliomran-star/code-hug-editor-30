@@ -1165,6 +1165,40 @@ export const db = {
     await fetchAll();
     return Number(data ?? 0);
   },
+  async updateSalesDraftItems(id: string, input: {
+    customerId?: string | null;
+    total: number;
+    discountPct?: number;
+    discountAmount?: number;
+    taxPct?: number;
+    taxAmount?: number;
+    notes?: string | null;
+    items: Array<{ name: string; cost: number; price: number; quantity: number; discountPct?: number; taxPct?: number; stockId?: string | null }>;
+    expiresAt?: string | null;
+  }) {
+    const { error } = await (supabase.rpc as any)("update_sales_draft_items", {
+      p_draft_id: id,
+      p_customer_id: input.customerId ?? null,
+      p_total: input.total,
+      p_discount_pct: input.discountPct ?? 0,
+      p_discount_amount: input.discountAmount ?? 0,
+      p_tax_pct: input.taxPct ?? 0,
+      p_tax_amount: input.taxAmount ?? 0,
+      p_notes: input.notes ?? null,
+      p_items: input.items.map((item) => ({
+        name: item.name,
+        cost: item.cost,
+        price: item.price,
+        quantity: item.quantity,
+        discount_pct: item.discountPct ?? 0,
+        tax_pct: item.taxPct ?? 0,
+        stock_item_id: item.stockId ?? null,
+      })),
+      p_expires_at: input.expiresAt ?? null,
+    });
+    if (error) throw error;
+    await fetchAll();
+  },
   async convertSalesDraft(id: string, input: {
     invoiceId: string;
     downPayment: number;
