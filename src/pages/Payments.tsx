@@ -74,8 +74,8 @@ export default function PaymentsPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "voided">("active");
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState<{ from: string; to: string }>({
-    from: format(startOfMonth(new Date()), "yyyy-MM-dd"),
-    to: format(endOfMonth(new Date()), "yyyy-MM-dd")
+    from: format(new Date(), "yyyy-MM-dd"),
+    to: format(new Date(), "yyyy-MM-dd")
   });
   const [voucherDate, setVoucherDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [page, setPage] = useState(1);
@@ -507,10 +507,14 @@ export default function PaymentsPage() {
     });
   };
 
-  const setDatePreset = (preset: "today" | "week" | "month") => {
+  type DatePreset = "today" | "yesterday" | "week" | "month";
+
+  const setDatePreset = (preset: DatePreset) => {
     const now = new Date();
-    const from = preset === "today" ? now : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
-    const to = preset === "today" ? now : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const from = preset === "today" ? now : preset === "yesterday" ? yesterday : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
+    const to = preset === "today" ? now : preset === "yesterday" ? yesterday : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
     setDateFilter({ from: format(from, "yyyy-MM-dd"), to: format(to, "yyyy-MM-dd") });
   };
 
@@ -521,13 +525,15 @@ export default function PaymentsPage() {
     setPaymentMethodFilter("all");
     setAccountFilter("all");
     setStatusFilter("active");
-    setDateFilter({ from: format(startOfMonth(now), "yyyy-MM-dd"), to: format(endOfMonth(now), "yyyy-MM-dd") });
+    setDateFilter({ from: format(now, "yyyy-MM-dd"), to: format(now, "yyyy-MM-dd") });
   };
 
-  const isDatePresetActive = (preset: "today" | "week" | "month") => {
+  const isDatePresetActive = (preset: DatePreset) => {
     const now = new Date();
-    const from = preset === "today" ? now : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
-    const to = preset === "today" ? now : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const from = preset === "today" ? now : preset === "yesterday" ? yesterday : preset === "week" ? startOfWeek(now, { weekStartsOn: 6 }) : startOfMonth(now);
+    const to = preset === "today" ? now : preset === "yesterday" ? yesterday : preset === "week" ? endOfWeek(now, { weekStartsOn: 6 }) : endOfMonth(now);
     return dateFilter.from === format(from, "yyyy-MM-dd") && dateFilter.to === format(to, "yyyy-MM-dd");
   };
 
@@ -655,8 +661,8 @@ export default function PaymentsPage() {
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs">
               <span className="text-muted-foreground">فترة سريعة:</span>
-              {[['today', 'اليوم'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر']].map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={isDatePresetActive(value as "today" | "week" | "month")} onClick={() => setDatePreset(value as "today" | "week" | "month")} className={cn("rounded-full px-3 py-1.5 ring-1 transition-colors", isDatePresetActive(value as "today" | "week" | "month") ? "bg-primary/15 text-primary ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary")}>{label}</button>
+              {[['today', 'اليوم'], ['yesterday', 'أمس'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر']].map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={isDatePresetActive(value as DatePreset)} onClick={() => setDatePreset(value as DatePreset)} className={cn("rounded-full px-3 py-1.5 ring-1 transition-colors", isDatePresetActive(value as DatePreset) ? "bg-primary/15 text-primary ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary")}>{label}</button>
               ))}
             </div>
             {advancedFiltersOpen && (
