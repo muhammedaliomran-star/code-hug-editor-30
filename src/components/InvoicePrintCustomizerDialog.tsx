@@ -114,12 +114,22 @@ export function InvoicePrintCustomizerDialog({
       </div>`
       : `<div class="info"><div class="box" style="grid-column:1/-1"><b>السلعة</b> ${esc(inv.notes || "مشتريات")}</div></div>`;
 
-    const qrHtml = showQr
+    // For thermal receipts the QR is placed beside "إيصال مبيعات" in the header.
+    // Keep the larger QR block for A4/other formats only, so the thermal receipt
+    // does not show the same verification code twice.
+    const qrHtml = showQr && !isThermal
       ? `
       <div style="margin-top:16px; text-align:center; padding:10px; background:#fff; border-radius:12px; border:1px dashed #cbd5e1; display:inline-block; width:100%;">
         <img src="${qrImgUrl}" alt="QR Verification" style="width:${isThermal ? 62 : 85}px; height:${isThermal ? 62 : 85}px; display:block; margin:0 auto;" />
         <div style="font-size:${isThermal ? 8.5 : 9.5}px; color:#64748b; margin-top:4px;">امسح الكود لفتح الإيصال الرقمي</div>
       </div>`
+      : "";
+
+    const receiptFooterHtml = isThermal && (shopSettings.address || shopSettings.footerNote)
+      ? `<div style="margin-top:10px; padding-top:7px; border-top:1px solid #e2e8f0; text-align:center; font-size:9px; color:#64748b; line-height:1.5;">
+          ${shopSettings.address ? `<div><b style="display:block; color:#334155;">العنوان الجغرافي</b>${esc(shopSettings.address)}</div>` : ""}
+          ${shopSettings.footerNote ? `<div style="margin-top:5px;"><b style="display:block; color:#334155;">ملاحظة أسفل الفاتورة</b>${esc(shopSettings.footerNote)}</div>` : ""}
+        </div>`
       : "";
 
     const signaturesHtml = showSignatures && !isThermal
@@ -167,6 +177,7 @@ export function InvoicePrintCustomizerDialog({
       </div>` : ""}
 
       ${qrHtml}
+      ${receiptFooterHtml}
       ${signaturesHtml}
     `;
 
@@ -175,9 +186,10 @@ export function InvoicePrintCustomizerDialog({
       badge: isThermal ? undefined : "فاتورة بيع معتمدة",
       title: isThermal ? "" : "فاتورة بيع رسمية",
       lede: isThermal ? undefined : "نسخة العميل المعتمدة متضمنة بيانات الشراء والأقساط.",
-      brandName: shopSettings.shopName || undefined,
+      brandName: shopSettings.logoUrl ? "" : undefined,
       brandLogoUrl: shopSettings.logoUrl || undefined,
-      brandSub: shopSettings.shopName ? "إيصال مبيعات" : undefined,
+      brandSub: "إيصال مبيعات",
+      brandQrUrl: isThermal && showQr ? qrImgUrl : undefined,
       paper: paperFormat,
       meta: [
         { label: "رقم الفاتورة", value: esc(invNo) },

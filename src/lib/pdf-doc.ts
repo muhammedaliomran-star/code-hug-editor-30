@@ -53,6 +53,8 @@ export const pdfCss = `
   .brand-logo { width: 44px; height: 44px; object-fit: contain; border-radius: 13px; display: block; }
   .brand em { font-style: normal; color: var(--brand); }
   .brand-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; letter-spacing: .3px; }
+  .brand-sub-row { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .brand-sub-qr { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
   .doc-meta { text-align: left; font-size: 10.5px; color: var(--muted); line-height: 1.9; min-width: 190px; }
   .doc-meta b { color: var(--ink); font-weight: 600; }
   .eyebrow {
@@ -182,16 +184,17 @@ export const thermalCss = `
   @media print { .sheet { max-width: none; } }
 `;
 
-export function pdfHeader(opts: { brandName?: string; brandLogoUrl?: string; brandSub?: string; meta: PdfMeta[] }): string {
+export function pdfHeader(opts: { brandName?: string; brandLogoUrl?: string; brandSub?: string; brandQrUrl?: string; meta: PdfMeta[] }): string {
   const mark = opts.brandLogoUrl
     ? `<img class="brand-logo" src="${esc(opts.brandLogoUrl)}" alt="${esc(opts.brandName || "شعار المحل")}" />`
     : brandMarkSvg;
+  const brandName = opts.brandName || (opts.brandLogoUrl ? "" : "سِجلّي");
   return `<header class="doc-head">
   <div class="doc-id">
     ${mark}
     <div>
-      <div class="brand">${esc(opts.brandName || "سِجلّي")}</div>
-      <div class="brand-sub">${opts.brandSub ?? "نظام إدارة العملاء والأقساط"}</div>
+      ${brandName ? `<div class="brand">${esc(brandName)}</div>` : ""}
+      <div class="brand-sub-row"><span class="brand-sub">${opts.brandSub ?? "نظام إدارة العملاء والأقساط"}</span>${opts.brandQrUrl ? `<img class="brand-sub-qr" src="${esc(opts.brandQrUrl)}" alt="QR Verification" />` : ""}</div>
     </div>
   </div>
   <div class="doc-meta">${opts.meta.map((m) => `<div><b>${m.label}:</b> ${m.value}</div>`).join("")}</div>
@@ -214,6 +217,7 @@ export function pdfDocument(opts: {
   brandSub?: string;
   brandName?: string;
   brandLogoUrl?: string;
+  brandQrUrl?: string;
   meta: PdfMeta[];
   kpis?: PdfKpi[];
   body: string;
@@ -238,7 +242,7 @@ ${pdfFontLink}
 </head><body>
 <div class="noprint"><button onclick="window.print()"><span>طباعة / حفظ PDF</span><span class="ico">🖨</span></button></div>
 <main class="sheet">
-${pdfHeader({ brandName: opts.brandName, brandLogoUrl: opts.brandLogoUrl, brandSub: opts.brandSub, meta: opts.meta })}
+${pdfHeader({ brandName: opts.brandName, brandLogoUrl: opts.brandLogoUrl, brandSub: opts.brandSub, brandQrUrl: opts.brandQrUrl, meta: opts.meta })}
 <hr class="rule"/>
 ${opts.badge ? `<div class="eyebrow">${opts.badge}</div>` : ""}
 ${opts.title ? `<h1 class="doc-title">${opts.title}</h1>` : ""}
