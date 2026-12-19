@@ -766,8 +766,9 @@ function NewInvoicePage() {
 
       playCashSound();
 
-      // Print direct thermal receipt if requested or configured
-      if (printDirectThermal || shop.autoPrintOnSave) {
+      // Printing is explicit only. Approving/saving an invoice must not open
+      // a print window; use the dedicated F9 print action when needed.
+      if (printDirectThermal) {
         const cur = shop.currency || "ج.م";
         const body = `
 <div class="info">
@@ -807,7 +808,9 @@ ${enableSplitPayment ? `<div style="font-size:11px;padding:4px 0;border-bottom:1
         });
       }
 
-      toast.success(isCash ? "تم إنشاء فاتورة البيع النقدي ✓ وطباعة الإيصال" : "تم إنشاء الفاتورة بنجاح ✓");
+      toast.success(printDirectThermal
+        ? "تم إنشاء الفاتورة ✓ وتجهيز الإيصال للطباعة"
+        : "تم اعتماد الفاتورة وحفظها بنجاح ✓");
     } catch (e: any) {
       toast.error(e?.message ?? "تعذّر إنشاء الفاتورة");
       submitLockRef.current = false;

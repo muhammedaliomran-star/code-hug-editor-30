@@ -268,19 +268,6 @@ export function BillingTab({ form, set }: TabProps) {
 
           <div className="flex items-center justify-between gap-4">
             <div>
-              <div className="text-sm font-bold">الطباعة التلقائية فور الحفظ</div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                فتح نافذة الطباعة مباشرة بمجرد إصدار الفاتورة أو الإيصال
-              </p>
-            </div>
-            <Switch
-              checked={form.autoPrintOnSave ?? false}
-              onCheckedChange={(v) => set("autoPrintOnSave", v)}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div>
               <div className="text-sm font-bold">إظهار باركود الفاتورة في الطباعة الحرارية</div>
               <p className="text-xs text-muted-foreground mt-0.5">
                 طباعة باركود سريع في ذيل الفاتورة لسهولة المسح والاسترجاع
