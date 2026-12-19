@@ -605,7 +605,10 @@ function DailyPage() {
     // therefore we aggregate down payments client-side here. Do NOT also record them as payments rows,
     // or calculateAccountBalance (which adds inv.downPayment + payments) would double-count.
     const periodDownPayments = rows.reduce((s, inv) => s + (inv.downPayment || 0), 0);
-    const totalCollectedActual = periodPayments.reduce((s, p) => s + p.amount, 0) + periodDownPayments;
+    // Keep customer payments separate from invoice down payments. Both enter the
+    // drawer, but they are different business events and should have separate KPIs.
+    const customerPaymentsTotal = periodPayments.reduce((s, p) => s + p.amount, 0);
+    const totalCollectedActual = customerPaymentsTotal + periodDownPayments;
     const periodExpenses = periodExpensesList.reduce((s, e) => s + e.amount, 0);
     const periodReturnsTotal = periodReturnsList.reduce((s, r) => s + r.totalAmount, 0);
     // Vouchers are informational only (never added to the drawer net).
@@ -623,6 +626,7 @@ function DailyPage() {
       instSales: useServerSummary ? serverDailySummary.installmentSalesTotal : instSales,
       paid: paidFromNewInvoices,
       totalCollectedActual,
+      customerPaymentsTotal,
       periodDownPayments,
       cashPaid, instPaid,
       remaining: useServerSummary ? serverDailySummary.remainingTotal : Math.max(0, sales - paidFromNewInvoices),
@@ -1174,14 +1178,37 @@ function DailyPage() {
         <MetricCard
           mini
           className="h-full"
-          label="التحصيلات الفعلية بالدرج"
-          value={stats.totalCollectedActual}
+          label="دفعات العملاء"
+          value={stats.customerPaymentsTotal}
           icon={ArrowDownRight}
           tone="positive"
           masked={masked}
-          series={stats.series.collected}
           format={money}
-          sub={`${fmt(periodPayments.length)} دفعة وقسط مُحصّل`}
+          sub={`${fmt(periodPayments.length)} دفعة مسجلة من حسابات العملاء`}
+        />
+
+        <MetricCard
+          mini
+          className="h-full"
+          label="مقدمات الفواتير"
+          value={stats.periodDownPayments}
+          icon={Coins}
+          tone="positive"
+          masked={masked}
+          format={money}
+          sub={`${fmt(rows.filter((inv) => (inv.downPayment || 0) > 0).length)} فاتورة بها مقدم`}
+        />
+
+        <MetricCard
+          mini
+          className="h-full"
+          label="إجمالي التحصيلات"
+          value={stats.totalCollectedActual}
+          icon={Wallet}
+          tone="positive"
+          masked={masked}
+          format={money}
+          sub="دفعات العملاء + مقدمات الفواتير"
         />
 
         <MetricCard
@@ -1632,9 +1659,9 @@ function DailyPage() {
                   <ArrowDownRight className="h-3.5 w-3.5" /> الداخل
                 </div>
                 <div className="space-y-0.5">
-                  <LedgerRow label="التحصيلات والأقساط المستلمة" value={stats.totalCollectedActual} sign="+" tone="positive" masked={masked} />
+                  <LedgerRow label="دفعات العملاء" value={stats.customerPaymentsTotal} sign="+" tone="positive" masked={masked} />
                   {stats.periodDownPayments > 0 && (
-                    <LedgerRow label="مقدم على فواتير الفترة" value={stats.periodDownPayments} sign="+" masked={masked} />
+                    <LedgerRow label="مقدمات الفواتير" value={stats.periodDownPayments} sign="+" masked={masked} />
                   )}
                   {stats.manualIn > 0 && (
                     <LedgerRow label="إيداعات خزينة يدوية" value={stats.manualIn} sign="+" masked={masked} />
