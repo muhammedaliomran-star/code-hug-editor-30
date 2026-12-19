@@ -1163,17 +1163,17 @@ function DailyPage() {
 
 
       {showSkeleton ? (
-        <div className="stagger grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[0,1,2,3].map((i) => (
+        <div className="stagger grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[0,1,2,3,4,5].map((i) => (
             <div key={i} className="h-24 animate-pulse rounded-2xl bg-foreground/[0.06]" />
           ))}
         </div>
       ) : (
-      <div className="stagger grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="stagger grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <MetricCard
           mini
           className="h-full"
-          label="إجمالي المبيعات المُصدرة"
+          label="إجمالي المبيعات"
           value={stats.sales}
           icon={Coins}
           tone="positive"
@@ -1222,13 +1222,13 @@ function DailyPage() {
         <MetricCard
           mini
           className="h-full"
-          label="المصروفات والمرتجعات"
-          value={stats.periodExpenses + stats.periodReturnsTotal}
-          icon={ArrowUpRight}
-          tone="danger"
+          label="المتبقي على الفواتير"
+          value={stats.remaining}
+          icon={Clock}
+          tone={stats.remaining > 0 ? "danger" : "neutral"}
           masked={masked}
           format={money}
-          sub={`${fmt(stats.periodExpenses)} مصروفات • ${fmt(stats.periodReturnsTotal)} مرتجع`}
+          sub="مستحقات غير محصلة بعد"
         />
 
         <MetricCard
@@ -1240,37 +1240,7 @@ function DailyPage() {
           tone={stats.netCashDrawer >= 0 ? "positive" : "danger"}
           masked={masked}
           format={money}
-          sub="التحصيلات - المصروفات - المرتجعات + حركات الخزينة"
-        />
-      </div>
-      )}
-
-      {/* تفصيل المبيعات الفورية والأقساط */}
-      {!showSkeleton && (
-      <div className="stagger mt-4 grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          mini
-          className="h-full"
-          label="مبيعات فوري" value={stats.cashSales} icon={Coins} tone="positive" masked={masked}
-          series={stats.series.cashSales} format={money} sub={stats.cashSales ? "بيع نقدي" : "لا توجد مبيعات فورية"}
-        />
-        <MetricCard
-          mini
-          className="h-full"
-          label="مبيعات قسط" value={stats.instSales} icon={Coins} tone="positive" masked={masked}
-          series={stats.series.instSales} format={money} sub={stats.instSales ? "فواتير آجلة/قسط" : "لا توجد مبيعات أقساط"}
-        />
-        <MetricCard
-          mini
-          className="h-full"
-          label="المتبقي على فواتير الفترة" value={stats.remaining} icon={Clock} tone={stats.remaining > 0 ? "danger" : "neutral"}
-          masked={masked} series={stats.series.remaining} format={money} sub="مستحقات غير محصلة بعد"
-        />
-        <MetricCard
-          mini
-          className="h-full"
-          label="عدد الفواتير" value={stats.count} icon={FileText} isMoney={false}
-          series={stats.series.count} format={(n) => `${Math.round(n)} فاتورة`} sub="حركة الفواتير"
+          sub={`التحصيلات - المصروفات - المرتجعات + حركات الخزينة • مصروفات ومرتجعات: ${fmt(stats.periodExpenses + stats.periodReturnsTotal)}`}
         />
       </div>
       )}
