@@ -22,6 +22,54 @@ export interface OfflineQueueItem {
 const STORAGE_KEY = "segilly_offline_write_queue_v1";
 const MAX_RETRIES = 5;
 const MAX_ITEMS = 200;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+function newUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  // Browser fallback for older WebViews. Supabase still receives a valid UUID.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = char === "x" ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
+function normalizeLegacyUuid(item: OfflineQueueItem): OfflineQueueItem {
+  const isRpc = item.operation === "rpc" && item.tableName === "__rpc__";
+  const payload = (item.payload ?? {}) as Record<string, any>;
+
+  // These rows have UUID primary keys. Older offline code used `off-...`,
+  // which can never be inserted into Supabase UUID columns.
+  const needsRowUuid = item.operation === "upsert"
+    && (item.tableName === "expenses" || item.tableName === "stock_items")
+    && payload.id !== undefined
+    && !isUuid(payload.id);
+  const needsPaymentUuid = isRpc
+    && payload.name === "record_invoice_payment"
+    && payload.args?.p_payment_id !== undefined
+    && !isUuid(payload.args.p_payment_id);
+
+  if (!needsRowUuid && !needsPaymentUuid) return item;
+
+  const nextPayload = { ...payload };
+  if (needsRowUuid) nextPayload.id = newUuid();
+  if (needsPaymentUuid) {
+    nextPayload.args = { ...payload.args, p_payment_id: newUuid() };
+  }
+  return {
+    ...item,
+    payload: nextPayload,
+    // A migrated ID must be retried even if the old item reached MAX_RETRIES.
+    retries: 0,
+    lastError: undefined,
+  };
+}
 
 /** Convert Supabase/PostgREST errors into a useful, user-visible message. */
 export function formatOfflineError(error: unknown): string {
@@ -79,16 +127,22 @@ function readQueue(): OfflineQueueItem[] {
     const items = raw ? JSON.parse(raw) as OfflineQueueItem[] : [];
     // Older product writes supplied product_code from the UI. Remove it so
     // Supabase can assign the next value from the database sequence safely.
-    return items.map((item) => {
+    const normalizedItems = items.map((item) => {
       if (item.lastError === "[object Object]") {
-        return { ...item, lastError: "رسالة الخطأ القديمة غير قابلة للعرض — اضغط إعادة المحاولة لمعرفة السبب الحقيقي" };
+        return normalizeLegacyUuid({ ...item, lastError: "رسالة الخطأ القديمة غير قابلة للعرض — اضغط إعادة المحاولة لمعرفة السبب الحقيقي" });
       }
+      const normalized = normalizeLegacyUuid(item);
+      if (normalized !== item) return normalized;
       if (item.tableName !== "stock_items" || item.operation !== "upsert") return item;
       const payload = { ...((item.payload ?? {}) as Record<string, unknown>) };
       if (!("product_code" in payload)) return item;
       delete payload.product_code;
       return { ...item, payload, retries: 0, lastError: undefined };
     });
+    // Persist migrations immediately so a failed retry keeps the same UUID
+    // instead of generating a new one on every render or retry click.
+    if (JSON.stringify(normalizedItems) !== raw) writeQueue(normalizedItems);
+    return normalizedItems;
   } catch {
     return [];
   }
@@ -243,7 +297,8 @@ export async function applyQueuedItem(item: OfflineQueueItem): Promise<void> {
   }
 
   if (item.operation === "rpc") {
-    const payload = (item.payload ?? {}) as { name?: string; args?: Record<string, unknown> };
+    const normalizedItem = normalizeLegacyUuid(item);
+    const payload = (normalizedItem.payload ?? {}) as { name?: string; args?: Record<string, unknown> };
     if (!payload.name || !ALLOWED_OFFLINE_RPCS.has(payload.name)) {
       throw new Error("RPC is not allowed in offline queue");
     }

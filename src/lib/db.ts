@@ -2326,7 +2326,7 @@ export const db = {
       let queuedId: string | null = null;
       try {
         const { enqueueOffline } = await import("./offline-queue");
-        queuedId = `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        queuedId = crypto.randomUUID();
         enqueueOffline({
           tableName: "expenses",
           operation: "upsert",
@@ -2960,7 +2960,7 @@ export const db = {
       if (!isOfflineMutationError(err)) throw err;
       try {
         const { enqueueOffline } = await import("./offline-queue");
-        const queuedId = `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const queuedId = crypto.randomUUID();
         enqueueOffline({
           tableName: "stock_items",
           operation: "upsert",
