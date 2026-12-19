@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { BACKUP_DELETE_ORDER, BACKUP_TABLE_MANIFEST, BACKUP_TABLES } from "./backup-manifest";
+import { decodeBackupFile, encodeBackupFile } from "./backup-crypto";
+import { getOfflineQueueCount } from "./offline-queue";
 
 const TABLES = BACKUP_TABLES;
 const DELETE_ORDER = BACKUP_DELETE_ORDER;
@@ -83,6 +85,34 @@ export type BackupOperation = {
   created_at?: string;
 };
 
+export type BackupProgress = (value: number, label?: string) => void;
+
+export type BackupArchive = {
+  id: string;
+  storage_path: string;
+  file_name: string;
+  encrypted: boolean;
+  compressed: boolean;
+  table_count: number;
+  row_count: number;
+  file_size: number;
+  created_at: string;
+};
+
+export type BackupSyncStatus = { pending: number; ready: boolean; message?: string };
+
+export function getBackupSyncStatus(): BackupSyncStatus {
+  const pending = getOfflineQueueCount();
+  return pending > 0
+    ? { pending, ready: false, message: `يوجد ${pending} عملية معلقة لم تتم مزامنتها` }
+    : { pending: 0, ready: true };
+}
+
+function assertBackupSyncReady() {
+  const status = getBackupSyncStatus();
+  if (!status.ready) throw new Error(`${status.message}. نفّذ المزامنة ثم أعد النسخ.`);
+}
+
 const BACKUP_STATUS_KEY = "segilly_backup_status_v1";
 
 function writeLocalBackupStatus(operation: BackupOperation) {
@@ -132,6 +162,86 @@ export async function listBackupOperations(limit = 10): Promise<BackupOperation[
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as BackupOperation[];
+}
+
+export async function getBackupRetentionDays(): Promise<number> {
+  const userId = await currentUserId();
+  const { data } = await (supabase as any).from("shop_settings").select("backup_retention_days").eq("user_id", userId).maybeSingle();
+  return Number(data?.backup_retention_days ?? 30);
+}
+
+export async function setBackupRetentionDays(days: number): Promise<void> {
+  const userId = await currentUserId();
+  const value = Math.max(1, Math.min(3650, Math.round(days)));
+  const { error } = await (supabase as any).from("shop_settings").update({ backup_retention_days: value }).eq("user_id", userId);
+  if (error) throw error;
+}
+
+export async function listBackupArchives(limit = 20): Promise<BackupArchive[]> {
+  const userId = await currentUserId();
+  const { data, error } = await (supabase as any).from("backup_archives").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(limit);
+  if (error) throw error;
+  return (data ?? []) as BackupArchive[];
+}
+
+export async function deleteExpiredBackupArchives(retentionDays?: number): Promise<number> {
+  const userId = await currentUserId();
+  const days = retentionDays ?? await getBackupRetentionDays();
+  const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+  const { data, error } = await (supabase as any).from("backup_archives").select("id, storage_path").eq("user_id", userId).lt("created_at", cutoff);
+  if (error) throw error;
+  let deleted = 0;
+  for (const archive of data ?? []) {
+    await supabase.storage.from("segilly-backups").remove([archive.storage_path]);
+    const result = await (supabase as any).from("backup_archives").delete().eq("id", archive.id).eq("user_id", userId);
+    if (!result.error) deleted++;
+  }
+  return deleted;
+}
+
+export async function uploadBackupArchive(
+  content: string,
+  metadata: { encrypted: boolean; compressed: boolean; tableCount: number; rowCount: number; fileSize: number },
+  retentionDays?: number,
+): Promise<BackupArchive> {
+  assertBackupSyncReady();
+  const userId = await currentUserId();
+  const id = freshId();
+  const fileName = `segilly-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.segilly.json`;
+  const storagePath = `${userId}/${id}/${fileName}`;
+  const { error: uploadError } = await supabase.storage.from("segilly-backups").upload(storagePath, new Blob([content], { type: "application/json" }), { contentType: "application/json", upsert: false });
+  if (uploadError) throw uploadError;
+  const { data, error } = await (supabase as any).from("backup_archives").insert({
+    user_id: userId,
+    storage_path: storagePath,
+    file_name: fileName,
+    encrypted: metadata.encrypted,
+    compressed: metadata.compressed,
+    table_count: metadata.tableCount,
+    row_count: metadata.rowCount,
+    file_size: metadata.fileSize,
+  }).select("*").single();
+  if (error) {
+    await supabase.storage.from("segilly-backups").remove([storagePath]);
+    throw error;
+  }
+  await deleteExpiredBackupArchives(retentionDays).catch(() => undefined);
+  return data as BackupArchive;
+}
+
+export async function downloadStoredBackup(archive: BackupArchive, password: string): Promise<unknown> {
+  const { data, error } = await supabase.storage.from("segilly-backups").download(archive.storage_path);
+  if (error) throw error;
+  const content = await data.text();
+  return decodeBackupFile(content, password);
+}
+
+export async function createBackendBackup(retentionDays?: number): Promise<BackupArchive> {
+  assertBackupSyncReady();
+  const { createBackendBackup: create } = await import("./backup.functions");
+  const { callServerFn } = await import("./health");
+  const archive = await callServerFn(() => create({ data: { retentionDays } }));
+  return archive as BackupArchive;
 }
 
 // ==================== Phase 2 (#15): deep validation + id remap ====================
@@ -386,12 +496,18 @@ export function downloadBlob(content: BlobPart, filename: string, type: string) 
 
 const stamp = () => new Date().toISOString().slice(0, 10);
 
-export async function downloadJsonBackup() {
+export async function downloadJsonBackup(password = "", onProgress?: BackupProgress, retentionDays?: number) {
   try {
+    assertBackupSyncReady();
+    onProgress?.(5, "قراءة البيانات");
     const backup = await buildBackup();
-    const content = JSON.stringify(backup, null, 2);
-    downloadBlob(content, `segilly-backup-${stamp()}.json`, "application/json");
-    await recordBackupOperation({ operation_type: "export_json", status: "success", source: "manual", table_count: Object.keys(backup.tables).length, row_count: Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0), file_size: new Blob([content]).size });
+    const rowCount = Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0);
+    const encoded = await encodeBackupFile(backup, password, (value) => onProgress?.(value, "ضغط وتشفير النسخة"));
+    downloadBlob(encoded.content, `segilly-backup-${stamp()}.segilly.json`, "application/json");
+    onProgress?.(85, "رفع النسخة إلى التخزين السحابي");
+    await uploadBackupArchive(encoded.content, { encrypted: encoded.encrypted, compressed: encoded.compressed, tableCount: Object.keys(backup.tables).length, rowCount, fileSize: encoded.size }, retentionDays);
+    onProgress?.(100, "اكتمل النسخ");
+    await recordBackupOperation({ operation_type: "export_json", status: "success", source: "manual", table_count: Object.keys(backup.tables).length, row_count: rowCount, file_size: encoded.size });
     return backup;
   } catch (e) {
     await recordBackupOperation({ operation_type: "export_json", status: "failed", source: "manual", error_message: e instanceof Error ? e.message : "تعذر التصدير" }).catch(() => undefined);
@@ -402,6 +518,7 @@ export async function downloadJsonBackup() {
 /** One sheet per table, opens in Excel / Google Sheets. */
 export async function downloadExcelBackup() {
   try {
+    assertBackupSyncReady();
     const [{ utils, write }, backup] = await Promise.all([import("xlsx"), buildBackup()]);
     const wb = utils.book_new();
     for (const [name, rows] of Object.entries(backup.tables)) {
@@ -541,17 +658,22 @@ export async function executeAutoBackup(
 ): Promise<BackupPayload | null> {
   if (frequency === "off") return null;
   try {
+    assertBackupSyncReady();
     const userId = await currentUserId();
     if (!isAutoBackupDue(frequency, userId)) return null;
     const backup = await buildBackup();
-    const content = JSON.stringify(backup, null, 2);
+    const rowCount = Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0);
+    // Automatic backups cannot safely persist a user password in localStorage;
+    // they are compressed and stored privately, while manual backups can use AES-GCM.
+    const encoded = await encodeBackupFile(backup, "");
     downloadBlob(
-      content,
-      `segilly-backup-${stamp()}.json`,
+      encoded.content,
+      `segilly-backup-${stamp()}.segilly.json`,
       "application/json",
     );
+    await uploadBackupArchive(encoded.content, { encrypted: false, compressed: encoded.compressed, tableCount: Object.keys(backup.tables).length, rowCount, fileSize: encoded.size });
     markAutoBackupDone(userId);
-    await recordBackupOperation({ operation_type: "auto_export", status: "success", source: "automatic", table_count: Object.keys(backup.tables).length, row_count: Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0), file_size: new Blob([content]).size });
+    await recordBackupOperation({ operation_type: "auto_export", status: "success", source: "automatic", table_count: Object.keys(backup.tables).length, row_count: rowCount, file_size: encoded.size });
     return backup;
   } catch (e) {
     console.error("Auto-backup failed:", e);

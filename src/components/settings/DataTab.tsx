@@ -37,6 +37,13 @@ import {
   resetInventoryStock,
   resetCustomerOpeningBalances,
   dataCounts,
+  createBackendBackup,
+  deleteExpiredBackupArchives,
+  getBackupRetentionDays,
+  getBackupSyncStatus,
+  listBackupArchives,
+  downloadStoredBackup,
+  setBackupRetentionDays,
   dryRunBackupRestore,
   getLocalBackupStatus,
   listBackupOperations,
@@ -82,6 +89,10 @@ export function DataTab({ form, set }: TabProps) {
   } | null>(null);
   const [backupOperations, setBackupOperations] = useState<BackupOperation[]>([]);
   const [localBackupStatus, setLocalBackupStatus] = useState<BackupOperation | null>(null);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [backupProgress, setBackupProgress] = useState(0);
+  const [retentionDays, setRetentionDays] = useState(30);
+  const [backupArchives, setBackupArchives] = useState<Array<{ id: string; storage_path: string; file_name: string; created_at: string; encrypted: boolean; row_count: number }>>([]);
 
   // Phase 2 (#15): manager-PIN re-auth, valid 10 minutes (session only)
   const [pin, setPin] = useState("");
@@ -127,6 +138,32 @@ export function DataTab({ form, set }: TabProps) {
   }, []);
 
   useEffect(loadBackupOperations, [loadBackupOperations]);
+
+  useEffect(() => {
+    getBackupRetentionDays().then(setRetentionDays).catch(() => undefined);
+    listBackupArchives(8).then(setBackupArchives).catch(() => setBackupArchives([]));
+  }, []);
+
+  const prepareRestore = async (payload: unknown) => {
+    const validation = validateBackupDeep(payload);
+    if (!validation.valid) throw new Error(validation.error ?? "ملف النسخة غير صالح");
+    setBusy("dry-run");
+    try {
+      const dryRun = await dryRunBackupRestore(payload);
+      setRestorePreview({
+        payload,
+        tableCount: validation.tableCount ?? 0,
+        totalRows: validation.totalRows ?? 0,
+        dryRun,
+      });
+      toast[dryRun.skipped > 0 ? "warning" : "success"](
+        dryRun.skipped > 0 ? `الفحص اكتشف ${dryRun.skipped} تعارضًا قبل الاسترجاع` : "فحص النسخة اكتمل ولا توجد تعارضات معروفة",
+      );
+      loadBackupOperations();
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (
     key: string,
@@ -262,6 +299,45 @@ export function DataTab({ form, set }: TabProps) {
                 </div>
               )}
             </div>
+            <div className="grid gap-2 rounded-2xl border border-primary/15 bg-primary/[0.03] p-3.5">
+              <Field label="كلمة مرور تشفير النسخة">
+                <Input
+                  type="password"
+                  value={backupPassword}
+                  onChange={(event) => setBackupPassword(event.target.value)}
+                  placeholder="مطلوبة لتشفير النسخة قبل الرفع"
+                  className="h-10 rounded-xl bg-background/40"
+                />
+              </Field>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                سيتم ضغط النسخة وتشفيرها بـ AES-GCM قبل التنزيل والتخزين السحابي. لا يمكن استعادة نسخة مشفرة بدون كلمة المرور.
+              </p>
+              <Field label="الاحتفاظ بالنسخ السحابية">
+                <Select value={String(retentionDays)} onValueChange={async (value) => {
+                  const days = Number(value);
+                  setRetentionDays(days);
+                  await setBackupRetentionDays(days).then(() => deleteExpiredBackupArchives(days)).catch((error) => toast.error(error instanceof Error ? error.message : "تعذر حفظ سياسة الاحتفاظ"));
+                }}>
+                  <SelectTrigger className="h-10 rounded-xl bg-background/40"><SelectValue /></SelectTrigger>
+                  <SelectContent dir="rtl">
+                    <SelectItem value="7">7 أيام</SelectItem>
+                    <SelectItem value="30">30 يومًا</SelectItem>
+                    <SelectItem value="90">90 يومًا</SelectItem>
+                    <SelectItem value="365">سنة</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              {backupProgress > 0 && backupProgress < 100 && (
+                <div className="h-2 overflow-hidden rounded-full bg-foreground/10">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${backupProgress}%` }} />
+                </div>
+              )}
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className={getBackupSyncStatus().ready ? "text-emerald-500 font-bold" : "text-amber-500 font-bold"}>
+                  {getBackupSyncStatus().ready ? "المزامنة مكتملة" : getBackupSyncStatus().message}
+                </span>
+              </div>
+            </div>
           </div>
         </Section>
 
@@ -311,12 +387,13 @@ export function DataTab({ form, set }: TabProps) {
                 variant="secondary"
                 className="h-11 gap-2 rounded-2xl bg-foreground/5 hover:bg-foreground/10 border-none transition-all font-bold text-xs"
                 disabled={busy !== null}
-                onClick={() =>
-                  run("json", downloadJsonBackup, "تم تنزيل النسخة الاحتياطية (JSON)", {
+                onClick={() => {
+                  setBackupProgress(1);
+                  return run("json", () => downloadJsonBackup(backupPassword, (value) => setBackupProgress(value), retentionDays), "تم ضغط وتشفير ورفع النسخة الاحتياطية (JSON)", {
                     action: "BACKUP_EXPORT",
                     title: "تنزيل نسخة احتياطية كاملة (JSON)",
-                  })
-                }
+                  });
+                }}
               >
                 <FileJson className="w-4 h-4 opacity-70" /> نسخة كاملة JSON
               </Button>
@@ -334,6 +411,14 @@ export function DataTab({ form, set }: TabProps) {
                 <FileSpreadsheet className="w-4 h-4 opacity-70 text-emerald-500" /> ملف Excel مجمّع
               </Button>
             </div>
+            <Button
+              variant="outline"
+              className="h-11 gap-2 rounded-2xl border-primary/20 bg-primary/[0.04] font-bold text-xs"
+              disabled={busy !== null}
+              onClick={() => run("backend-backup", () => createBackendBackup(retentionDays), "تم إنشاء نسخة كبيرة من الخادم وتخزينها سحابيًا", { action: "BACKUP_EXPORT", title: "نسخة احتياطية كبيرة من الخادم" })}
+            >
+              <Database className="w-4 h-4" /> نسخة كبيرة من الخادم
+            </Button>
 
             <Button
               variant="outline"
@@ -359,37 +444,12 @@ export function DataTab({ form, set }: TabProps) {
                 event.target.value = "";
                 if (!file) return;
                 try {
-                  const payload = JSON.parse(await file.text());
-                  // Phase 2 (#15): deep structural dry run — unknown tables,
-                  // duplicate ids, broken relations, size caps
-                  const validation = validateBackupDeep(payload);
-                  if (!validation.valid) {
-                    toast.error(validation.error ?? "ملف النسخة غير صالح", {
-                      description:
-                        validation.errors.length > 1
-                          ? `${validation.errors[1]}${validation.errors.length > 2 ? "…" : ""}`
-                          : undefined,
-                    });
-                    return;
-                  }
-                  setBusy("dry-run");
-                  try {
-                    const dryRun = await dryRunBackupRestore(payload);
-                    setRestorePreview({
-                      payload,
-                      tableCount: validation.tableCount ?? 0,
-                      totalRows: validation.totalRows ?? 0,
-                      dryRun,
-                    });
-                    if (dryRun.skipped > 0) {
-                      toast.warning(`الفحص اكتشف ${dryRun.skipped} تعارضًا قبل الاسترجاع`);
-                    } else {
-                      toast.success("فحص النسخة اكتمل ولا توجد تعارضات معروفة");
-                    }
-                    loadBackupOperations();
-                  } finally {
-                    setBusy(null);
-                  }
+                  const payload = await (async () => {
+                    const text = await file.text();
+                    try { return await import("@/lib/backup-crypto").then(({ decodeBackupFile }) => decodeBackupFile(text, backupPassword)); }
+                    catch { return JSON.parse(text); }
+                  })();
+                  await prepareRestore(payload);
                 } catch (error: unknown) {
                   toast.error(error instanceof Error ? error.message : "تعذر قراءة ملف النسخة");
                   setBusy(null);
@@ -404,6 +464,28 @@ export function DataTab({ form, set }: TabProps) {
             >
               <Upload className="w-4 h-4" /> استرجاع بيانات من ملف JSON
             </Button>
+            {backupArchives.length > 0 && (
+              <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.02] p-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-black">
+                  <span>النسخ السحابية السابقة</span>
+                  <Button variant="ghost" size="sm" className="h-7 rounded-lg text-[10px]" onClick={() => listBackupArchives(8).then(setBackupArchives).catch(() => undefined)}>تحديث</Button>
+                </div>
+                <div className="grid gap-1.5">
+                  {backupArchives.map((archive) => (
+                    <div key={archive.id} className="flex items-center justify-between gap-2 rounded-xl bg-foreground/[0.03] px-2.5 py-2 text-[10px]">
+                      <span className="text-muted-foreground">{new Date(archive.created_at).toLocaleString("ar-EG")}</span>
+                      <span className={archive.encrypted ? "text-emerald-500" : "text-amber-500"}>{archive.encrypted ? "مشفرة" : "غير مشفرة"}</span>
+                      <Button variant="ghost" size="sm" className="h-7 rounded-lg text-[10px]" disabled={busy !== null} onClick={async () => {
+                        setBusy("cloud-restore");
+                        try { await prepareRestore(await downloadStoredBackup(archive, backupPassword)); }
+                        catch (error) { toast.error(error instanceof Error ? error.message : "تعذر قراءة النسخة السحابية"); }
+                        finally { setBusy(null); }
+                      }}>فحص واستعادة</Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {backupOperations.length > 0 && (
               <div className="mt-2 rounded-2xl border border-foreground/10 bg-foreground/[0.02] p-3">
                 <div className="mb-2 flex items-center justify-between">
