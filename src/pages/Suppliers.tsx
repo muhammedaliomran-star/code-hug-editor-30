@@ -61,7 +61,7 @@ export default function Page() {
   );
 }
 
-type Tab = "all" | "owing" | "settled" | "purchases" | "purchasesArchived" | "archived";
+type Tab = "all" | "owing" | "settled" | "purchases" | "archived";
 type PurchaseStatus = "paid" | "credit" | "partial" | "cancelled";
 
 function SuppliersPage() {
@@ -88,7 +88,6 @@ function SuppliersPage() {
     const activeEnriched = enriched.filter(({ s }) => !s.archived);
     const totalDebt = activeEnriched.reduce((sum, x) => sum + Math.max(0, x.balance), 0);
     const activePurchases = data.purchases.filter((p) => !p.deleted && !p.archived);
-    const archivedPurchases = data.purchases.filter((p) => !p.deleted && p.archived);
     const totalPurchases = activePurchases.reduce((sum, p) => sum + p.total, 0);
     const cashPurchases = activePurchases.filter((p) => p.paymentType === "cash").reduce((sum, p) => sum + p.total, 0);
     const activePurchaseIds = new Set(activePurchases.map((p) => p.id));
@@ -96,7 +95,7 @@ function SuppliersPage() {
     const totalPaid = cashPurchases + supplierPayments;
     const creditPurchases = activePurchases.filter((p) => p.paymentType === "credit").reduce((sum, p) => sum + p.total, 0);
     const owing = activeEnriched.filter((x) => x.balance > 0).length;
-    return { totalDebt, owing, totalPurchases, totalPaid, creditPurchases, cashPurchases, activeInvoiceCount: activePurchases.length, archivedInvoiceCount: archivedPurchases.length };
+    return { totalDebt, owing, totalPurchases, totalPaid, creditPurchases, cashPurchases };
   }, [enriched, data.purchases, data.supplierPayments]);
 
   const list = useMemo(() => {
@@ -147,7 +146,7 @@ function SuppliersPage() {
           format={(n) => `${fmt(n)} ج.م`}
           masked={privacy}
           tone="info"
-          sub={`${totals.activeInvoiceCount} فاتورة نشطة`}
+          sub={`${data.purchases.length} فاتورة مسجلة`}
         />
         <MetricCard
           className="h-full"
@@ -182,22 +181,12 @@ function SuppliersPage() {
         <MetricCard
           className="h-full"
           icon={Truck}
-          label="الفواتير النشطة"
-          value={totals.activeInvoiceCount}
+          label="عدد الفواتير"
+          value={data.purchases.length}
           format={(n) => String(Math.round(n))}
           tone="neutral"
           isMoney={false}
-          sub={`${enriched.filter((x) => !x.s.archived).length} مورد نشط`}
-        />
-        <MetricCard
-          className="h-full"
-          icon={ArchiveRestore}
-          label="الفواتير المؤرشفة"
-          value={totals.archivedInvoiceCount}
-          format={(n) => String(Math.round(n))}
-          tone="warning"
-          isMoney={false}
-          sub="متاحة في تبويب المشتريات المؤرشفة"
+          sub={`${data.suppliers.length} مورد مسجل`}
         />
         <MetricCard
           className="h-full"
@@ -220,13 +209,12 @@ function SuppliersPage() {
             { value: "all", label: "الكل", count: enriched.filter((x) => !x.s.archived).length },
             { value: "owing", label: "عليهم مديونية", count: enriched.filter((x) => !x.s.archived && x.balance > 0).length },
             { value: "settled", label: "مسدد", count: enriched.filter((x) => !x.s.archived && x.balance <= 0).length },
-            { value: "purchases", label: "المشتريات النشطة", count: totals.activeInvoiceCount },
-            { value: "purchasesArchived", label: "المشتريات المؤرشفة", count: totals.archivedInvoiceCount },
+            { value: "purchases", label: "كل المشتريات", count: data.purchases.length },
             { value: "archived", label: "المؤرشفون", count: enriched.filter((x) => x.s.archived).length },
           ]}
         />
 
-      {tab !== "purchases" && tab !== "purchasesArchived" && (
+      {tab !== "purchases" && (
         <div className="mb-5">
           <div className="relative">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -236,8 +224,8 @@ function SuppliersPage() {
       )}
     </div>
 
-      {tab === "purchases" || tab === "purchasesArchived" ? (
-        <PurchasesTable privacy={privacy} archivedMode={tab === "purchasesArchived"} />
+      {tab === "purchases" ? (
+        <PurchasesTable privacy={privacy} />
       ) : (
       <Reveal delay={140}>
         <div className="flex flex-col gap-3">
@@ -1020,12 +1008,12 @@ function SupplierProfileDialog({
 
 type PurchaseRow = Purchase & { paid: number; remaining: number; status: PurchaseStatus; itemCount: number };
 
-function buildPurchaseRows(purchases: Purchase[], payments: SupplierPayment[], itemCounts: Map<string, number>, includeArchived = false): PurchaseRow[] {
+function buildPurchaseRows(purchases: Purchase[], payments: SupplierPayment[], itemCounts: Map<string, number>): PurchaseRow[] {
   const paidBySupplier = new Map<string, number>();
   payments.filter((payment) => !payment.voided).forEach((payment) => paidBySupplier.set(payment.supplierId, (paidBySupplier.get(payment.supplierId) ?? 0) + payment.amount));
   const allocations = new Map<string, number>();
   const bySupplier = new Map<string, Purchase[]>();
-  purchases.filter((p) => p.paymentType === "credit" && !p.deleted && (includeArchived || !p.archived)).forEach((p) => {
+  purchases.filter((p) => p.paymentType === "credit" && !p.deleted && !p.archived).forEach((p) => {
     const group = bySupplier.get(p.supplierId) ?? [];
     group.push(p);
     bySupplier.set(p.supplierId, group);
@@ -1038,7 +1026,7 @@ function buildPurchaseRows(purchases: Purchase[], payments: SupplierPayment[], i
       available -= paid;
     });
   });
-  return purchases.filter((p) => !p.deleted && (includeArchived || !p.archived)).map((p) => {
+  return purchases.filter((p) => !p.deleted && !p.archived).map((p) => {
     const paid = p.paymentType === "cash" ? p.total : allocations.get(p.id) ?? 0;
     const remaining = Math.max(0, p.total - paid);
     const status: PurchaseStatus = p.paymentType === "cash" || remaining <= 0.005 ? "paid" : paid > 0 ? "partial" : "credit";
@@ -1056,7 +1044,7 @@ function purchaseStatusMeta(status: PurchaseStatus) {
         : { label: "آجلة", className: "bg-warning/10 text-warning border-warning/30", icon: Clock3 };
 }
 
-function PurchasesTable({ privacy, archivedMode = false }: { privacy: boolean; archivedMode?: boolean }) {
+function PurchasesTable({ privacy }: { privacy: boolean }) {
   const data = useDB();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
   const [detailFor, setDetailFor] = useState<PurchaseRow | null>(null);
@@ -1074,7 +1062,7 @@ function PurchasesTable({ privacy, archivedMode = false }: { privacy: boolean; a
     data.purchaseItems.forEach((item) => map.set(item.purchaseId, (map.get(item.purchaseId) ?? 0) + 1));
     return map;
   }, [data.purchaseItems]);
-  const rows = useMemo(() => buildPurchaseRows(data.purchases, data.supplierPayments, itemCounts, archivedMode), [data.purchases, data.supplierPayments, itemCounts, archivedMode]);
+  const rows = useMemo(() => buildPurchaseRows(data.purchases, data.supplierPayments, itemCounts), [data.purchases, data.supplierPayments, itemCounts]);
   const supplierName = (id: string) => data.suppliers.find((s) => s.id === id)?.name ?? "مورد غير معروف";
 
   const filteredRows = useMemo(() => {
