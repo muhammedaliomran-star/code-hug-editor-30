@@ -42,7 +42,7 @@ import {
   Plus, Search, Truck, Eye, EyeOff, Pencil, Trash2, Wallet, Banknote,
   History, Phone, Receipt, X, ShoppingCart, ScanLine, Info, CreditCard,
   CalendarDays, MoreHorizontal, Download, Copy, Printer, CheckCircle2, Clock3, CircleDollarSign,
-  Mail, MapPin, Tag, Building2, FileText, ChevronDown, ChevronUp, ShieldCheck,
+  Mail, MapPin, Tag, Building2, FileText, ChevronDown, ChevronUp, ShieldCheck, ArchiveRestore,
 } from "lucide-react";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -61,7 +61,7 @@ export default function Page() {
   );
 }
 
-type Tab = "all" | "owing" | "settled" | "purchases";
+type Tab = "all" | "owing" | "settled" | "purchases" | "archived";
 type PurchaseStatus = "paid" | "credit" | "partial" | "cancelled";
 
 function SuppliersPage() {
@@ -85,7 +85,8 @@ function SuppliersPage() {
   );
 
   const totals = useMemo(() => {
-    const totalDebt = enriched.reduce((sum, x) => sum + Math.max(0, x.balance), 0);
+    const activeEnriched = enriched.filter(({ s }) => !s.archived);
+    const totalDebt = activeEnriched.reduce((sum, x) => sum + Math.max(0, x.balance), 0);
     const activePurchases = data.purchases.filter((p) => !p.deleted && !p.archived);
     const totalPurchases = activePurchases.reduce((sum, p) => sum + p.total, 0);
     const cashPurchases = activePurchases.filter((p) => p.paymentType === "cash").reduce((sum, p) => sum + p.total, 0);
@@ -93,13 +94,15 @@ function SuppliersPage() {
     const supplierPayments = data.supplierPayments.filter((p) => !p.voided && (!p.purchaseId || activePurchaseIds.has(p.purchaseId))).reduce((sum, p) => sum + p.amount, 0);
     const totalPaid = cashPurchases + supplierPayments;
     const creditPurchases = activePurchases.filter((p) => p.paymentType === "credit").reduce((sum, p) => sum + p.total, 0);
-    const owing = enriched.filter((x) => x.balance > 0).length;
+    const owing = activeEnriched.filter((x) => x.balance > 0).length;
     return { totalDebt, owing, totalPurchases, totalPaid, creditPurchases, cashPurchases };
   }, [enriched, data.purchases, data.supplierPayments]);
 
   const list = useMemo(() => {
     return enriched
       .filter(({ s, balance }) => {
+        if (tab === "archived") return Boolean(s.archived);
+        if (s.archived) return false;
         if (tab === "owing") return balance > 0;
         if (tab === "settled") return balance <= 0;
         return true;
@@ -203,10 +206,11 @@ function SuppliersPage() {
           onChange={(v) => setTab(v as Tab)}
           className="mb-4"
           options={[
-            { value: "all", label: "الكل", count: enriched.length },
-            { value: "owing", label: "عليهم مديونية", count: enriched.filter((x) => x.balance > 0).length },
-            { value: "settled", label: "مسدد", count: enriched.filter((x) => x.balance <= 0).length },
+            { value: "all", label: "الكل", count: enriched.filter((x) => !x.s.archived).length },
+            { value: "owing", label: "عليهم مديونية", count: enriched.filter((x) => !x.s.archived && x.balance > 0).length },
+            { value: "settled", label: "مسدد", count: enriched.filter((x) => !x.s.archived && x.balance <= 0).length },
             { value: "purchases", label: "كل المشتريات", count: data.purchases.length },
+            { value: "archived", label: "المؤرشفون", count: enriched.filter((x) => x.s.archived).length },
           ]}
         />
 
@@ -247,7 +251,10 @@ function SuppliersPage() {
                       <Truck className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-bold">{s.name}</div>
+                      <div className="flex items-center gap-2 font-bold">
+                        {s.name}
+                        {s.archived && <Badge variant="outline" className="text-xs text-muted-foreground">مؤرشف</Badge>}
+                      </div>
                       <div className="text-numeric text-xs text-muted-foreground mt-0.5" dir="ltr">{s.contact || "لا يوجد رقم"}</div>
                     </div>
                   </div>
@@ -287,7 +294,20 @@ function SuppliersPage() {
                         <TooltipContent>السجل</TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
-                    <TooltipProvider>
+                    {s.archived && <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button size="icon" variant="ghost" className="action-btn rounded-full text-success hover:bg-success/10" onClick={async () => {
+                            try { await db.restoreSupplier(s.id); toast.success("تمت استعادة المورد"); }
+                            catch (e: any) { toast.error(e.message || "تعذر استعادة المورد"); }
+                          }}>
+                            <ArchiveRestore className="w-4 h-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>استعادة المورد</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>}
+                    {!s.archived && <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <div className="inline-block">
@@ -296,8 +316,8 @@ function SuppliersPage() {
                         </TooltipTrigger>
                         <TooltipContent>إضافة دفعة</TooltipContent>
                       </Tooltip>
-                    </TooltipProvider>
-                    <TooltipProvider>
+                    </TooltipProvider>}
+                    {!s.archived && <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button size="icon" variant="ghost" className="action-btn rounded-full text-muted-foreground hover:text-warning hover:bg-warning/10" onClick={() => { setEditing(s); setOpenSupplier(true); }}>
@@ -306,8 +326,8 @@ function SuppliersPage() {
                         </TooltipTrigger>
                         <TooltipContent>تعديل</TooltipContent>
                       </Tooltip>
-                    </TooltipProvider>
-                    <TooltipProvider>
+                    </TooltipProvider>}
+                    {!s.archived && <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button size="icon" variant="ghost" className="action-btn danger rounded-full text-danger hover:bg-danger/10" onClick={() => setDeleteId(s.id)}>
@@ -316,7 +336,7 @@ function SuppliersPage() {
                         </TooltipTrigger>
                         <TooltipContent>حذف</TooltipContent>
                       </Tooltip>
-                    </TooltipProvider>
+                    </TooltipProvider>}
                   </div>
               </BezelCard>
             ))
@@ -343,7 +363,7 @@ function SuppliersPage() {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-right">حذف المورد؟</AlertDialogTitle>
             <AlertDialogDescription className="text-right">
-              إذا كان المورد مرتبطًا بفواتير أو دفعات، سيتم إيقافه بدل حذفه للحفاظ على سلامة السجلات المالية.
+              إذا كان المورد مرتبطًا بفواتير أو دفعات، سيتم أرشفته بدل حذفه للحفاظ على الفواتير والسجل المالي. المورد المؤرشف يختفي من القائمة العادية ويمكن استعادته من تبويب «المؤرشفون».
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -353,13 +373,13 @@ function SuppliersPage() {
                 if (!deleteId) return;
                 try {
                   const result = await db.removeSupplier(deleteId);
-                  toast.success(result?.paused ? "المورد مرتبط بسجلات؛ تم إيقافه بدل حذفه" : "تم حذف المورد");
+                  toast.success(result?.archived ? "تمت أرشفة المورد للحفاظ على الفواتير" : "تم حذف المورد");
                 }
                 catch (e: any) { toast.error(e.message || "خطأ"); }
                 setDeleteId(null);
               }}
               className="bg-danger text-danger-foreground hover:bg-danger/90"
-            >حذف</AlertDialogAction>
+            >متابعة</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

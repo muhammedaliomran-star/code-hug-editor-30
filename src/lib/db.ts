@@ -255,6 +255,7 @@ async function fetchAllInner() {
       preferredPaymentMethod: (r as any).preferred_payment_method ?? null,
       paymentTermDays: Number((r as any).payment_term_days ?? 0), creditLimit: Number((r as any).credit_limit ?? 0) / 100,
       status: (r as any).status === "paused" ? "paused" : "active", joinedAt: (r as any).joined_at ?? r.created_at,
+      archived: Boolean((r as any).archived), archivedAt: (r as any).archived_at ?? null,
       attachmentUrl: (r as any).attachment_url ?? null,
       openingBalance: Number(r.opening_balance ?? 0) / 100, nationalId: r.national_id, createdAt: r.created_at,
     })),
@@ -2429,6 +2430,10 @@ export const db = {
     if (patch.paymentTermDays !== undefined) upd.payment_term_days = patch.paymentTermDays;
     if (patch.creditLimit !== undefined) upd.credit_limit = (patch.creditLimit ?? 0) * 100;
     if (patch.status !== undefined) upd.status = patch.status;
+    if (patch.archived !== undefined) {
+      upd.archived = patch.archived;
+      upd.archived_at = patch.archived ? new Date().toISOString() : null;
+    }
     if (patch.joinedAt !== undefined) upd.joined_at = patch.joinedAt;
     if (patch.attachmentUrl !== undefined) upd.attachment_url = patch.attachmentUrl;
     if (patch.notes !== undefined) upd.notes = patch.notes;
@@ -2451,17 +2456,20 @@ export const db = {
     const linkedPurchase = cache.purchases.some((purchase) => purchase.supplierId === id);
     const linkedPayment = cache.supplierPayments.some((payment) => payment.supplierId === id);
     if (linkedPurchase || linkedPayment) {
-      const { error } = await supabase.from("suppliers").update({ status: "paused" } as any).eq("id", id);
-      if (error) {
-        throw new Error("لا يمكن حذف المورد لأنه مرتبط بفواتير أو دفعات. أوقفه من تعديل بيانات المورد بعد تطبيق تحديث الموردين.");
-      }
+      const { error } = await supabase.from("suppliers").update({ archived: true, archived_at: new Date().toISOString() } as any).eq("id", id);
+      if (error) throw error;
       await fetchAll();
-      return { paused: true };
+      return { archived: true };
     }
     const { error } = await supabase.from("suppliers").delete().eq("id", id);
     if (error) throw error;
     await fetchAll();
-    return { paused: false };
+    return { archived: false };
+  },
+  async restoreSupplier(id: string) {
+    const { error } = await supabase.from("suppliers").update({ archived: false, archived_at: null } as any).eq("id", id);
+    if (error) throw error;
+    await fetchAll();
   },
   async addPurchase(
     p: Omit<Purchase, "id" | "createdAt"> & { items: Array<{ name: string; unitCost: number; quantity: number; unit?: string; batchNumber?: string | null; expiryDate?: string | null }> }

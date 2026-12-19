@@ -267,6 +267,9 @@ export interface Supplier {
   paymentTermDays?: number;
   creditLimit?: number;
   status?: "active" | "paused";
+  /** Soft-deleted suppliers remain available for historical purchases. */
+  archived?: boolean;
+  archivedAt?: string | null;
   joinedAt?: string | null;
   attachmentUrl?: string | null;
   notes: string | null;
