@@ -33,6 +33,20 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 
 const LEGACY_MONTHLY_INSTALLMENT = 500;
 
+type DisplayPaymentVoucher = PaymentVoucher & {
+  isInstantSale?: boolean;
+  sourceInvoiceId?: string;
+};
+
+const normalizePaymentMethod = (method?: string | null) => {
+  const value = (method || "").trim().toLowerCase();
+  if (["cash", "كاش", "نقدي", "نقدى", "نقدي (كاش)"].includes(value)) return "cash";
+  if (["bank_transfer", "bank", "electronic", "تحويل", "تحويل بنكي", "إنستاباي", "instapay"].includes(value)) return "bank_transfer";
+  if (["check", "cheque", "شيك", "شيك بنكي"].includes(value)) return "check";
+  if (["vodafone_cash", "vodafone", "فودافون كاش"].includes(value)) return "vodafone_cash";
+  return "other";
+};
+
 export default function PaymentsPage() {
   const confirm = useConfirm();
   const location = useLocation();
@@ -65,11 +79,6 @@ export default function PaymentsPage() {
   });
   const [voucherDate, setVoucherDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [page, setPage] = useState(1);
-  const [serverVouchers, setServerVouchers] = useState<PaymentVoucher[] | null>(null);
-  const [serverTotal, setServerTotal] = useState(0);
-  const [listLoading, setListLoading] = useState(false);
-  const [listError, setListError] = useState<string | null>(null);
-  const [listRefreshKey, setListRefreshKey] = useState(0);
   const PAGE_SIZE = 25;
   const [treasuryAccounts, setTreasuryAccounts] = useState(() => getTreasuryAccounts().filter((account) => account.active));
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>([]);
@@ -94,7 +103,68 @@ export default function PaymentsPage() {
   const [auditActorUserId, setAuditActorUserId] = useState("all");
   const [auditDateFilter, setAuditDateFilter] = useState({ from: dateFilter.from, to: dateFilter.to });
   const [auditCustomerId, setAuditCustomerId] = useState<string | null>(null);
-  const [summaryStats, setSummaryStats] = useState<{ receipts: number; payments: number; balance: number; count: number } | null>(null);
+
+  // الفاتورة الفورية المدفوعة هي حركة قبض فعلية في الخزينة، حتى لو لم تُنشأ لها
+  // payment_voucher منفصلة. نعرضها هنا افتراضيًا فقط حتى لا نسجل المبلغ مرتين.
+  const instantSaleVouchers = useMemo<DisplayPaymentVoucher[]>(() => {
+    const linkedInvoiceNumbers = new Set(
+      paymentVouchers
+        .filter((voucher) => voucher.invoiceNumber !== null && voucher.invoiceNumber !== undefined)
+        .map((voucher) => String(voucher.invoiceNumber)),
+    );
+
+    return invoices
+      .filter((invoice) => {
+        const invoiceDate = invoice.date || invoice.createdAt;
+        const isActive = !invoice.deleted && !invoice.archived && invoice.status !== "cancelled";
+        const isInstant = invoice.monthlyInstallment <= 0 && invoice.total > 0 && invoice.paid >= invoice.total - 0.01;
+        const invoiceNo = String(invoiceNumber(invoices, invoice.id));
+        const alreadyDisplayed = linkedInvoiceNumbers.has(invoiceNo);
+        if (!isActive || !isInstant || alreadyDisplayed) return false;
+
+        const customer = customers.find((item) => item.id === invoice.customerId);
+        const method = normalizePaymentMethod(invoice.downPaymentMethod || "cash");
+        const accountId = invoice.downPaymentAccountId || "acc-cash-main";
+        const query = search.trim().toLowerCase();
+        const matchesSearch = !query || [
+          customer?.name || "",
+          customer?.phone || "",
+          invoiceNo,
+          "تحصيل فاتورة فورية",
+        ].some((value) => value.toLowerCase().includes(query.replace(/^#/, "")));
+        const date = new Date(`${invoiceDate.slice(0, 10)}T00:00:00`);
+        const from = new Date(`${dateFilter.from}T00:00:00`);
+        const to = new Date(`${dateFilter.to}T23:59:59.999`);
+        const matchesDate = date >= from && date <= to;
+        const matchesType = typeFilter === "all" || typeFilter === "receipt";
+        const matchesMethod = paymentMethodFilter === "all" || method === paymentMethodFilter;
+        const matchesAccount = accountFilter === "all" || accountId === accountFilter;
+        const matchesStatus = statusFilter === "all" || statusFilter === "active";
+        return matchesSearch && matchesDate && matchesType && matchesMethod && matchesAccount && matchesStatus;
+      })
+      .map((invoice) => {
+        const invoiceDate = invoice.date || invoice.createdAt;
+        const invoiceNo = invoiceNumber(invoices, invoice.id);
+        return {
+          id: `instant-sale:${invoice.id}`,
+          customerId: invoice.customerId,
+          supplierId: null,
+          amount: invoice.total,
+          type: "receipt",
+          paymentMethod: normalizePaymentMethod(invoice.downPaymentMethod || "cash"),
+          description: "تحصيل فاتورة فورية",
+          voucherDate: invoiceDate.slice(0, 10),
+          createdAt: invoiceDate,
+          paymentId: null,
+          invoiceNumber: invoiceNo,
+          voucherNumber: null,
+          accountId: invoice.downPaymentAccountId || "acc-cash-main",
+          status: "active",
+          isInstantSale: true,
+          sourceInvoiceId: invoice.id,
+        };
+      });
+  }, [invoices, paymentVouchers, customers, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter]);
 
   const dialogInvoices = useMemo(
     () => invoices
@@ -247,62 +317,21 @@ export default function PaymentsPage() {
     });
     const receipts = inRange.filter(v => v.type === "receipt").reduce((s, v) => s + v.amount, 0);
     const payments = inRange.filter(v => v.type === "payment").reduce((s, v) => s + v.amount, 0);
-    return { receipts, payments, balance: receipts - payments };
-  }, [paymentVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter, statusFilter]);
+    const instantReceipts = instantSaleVouchers.reduce((sum, voucher) => sum + voucher.amount, 0);
+    return { receipts: receipts + instantReceipts, payments, balance: receipts + instantReceipts - payments };
+  }, [paymentVouchers, instantSaleVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
   }, [search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setListLoading(true);
-    setListError(null);
-    db.listPaymentVouchersPage(page, PAGE_SIZE, {
-      search,
-      type: typeFilter,
-      paymentMethod: paymentMethodFilter,
-      accountId: accountFilter,
-      status: statusFilter,
-      dateFrom: dateFilter.from,
-      dateTo: dateFilter.to,
-    }).then((result) => {
-      if (cancelled) return;
-      setServerVouchers(result.rows);
-      setServerTotal(result.total);
-    }).catch((error) => {
-      if (!cancelled) {
-        setServerVouchers(null);
-        setListError(error instanceof Error ? error.message : "تعذر تحميل السندات");
-      }
-    }).finally(() => {
-      if (!cancelled) setListLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [page, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to, listRefreshKey]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setSummaryStats(null);
-    db.getPaymentVoucherSummary({
-      search,
-      type: typeFilter,
-      paymentMethod: paymentMethodFilter,
-      accountId: accountFilter,
-      status: statusFilter,
-      dateFrom: dateFilter.from,
-      dateTo: dateFilter.to,
-    }).then((summary) => {
-      if (!cancelled) setSummaryStats(summary);
-    }).catch(() => {
-      // Keep the local calculation as an offline fallback.
-    });
-    return () => { cancelled = true; };
-  }, [search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter.from, dateFilter.to]);
-
-  const displayVouchers = serverVouchers ?? filteredVouchers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil((serverVouchers ? serverTotal : filteredVouchers.length) / PAGE_SIZE));
-  const displayedStats = summaryStats ?? stats;
+  const mergedVouchers = useMemo<DisplayPaymentVoucher[]>(() => (
+    [...filteredVouchers, ...instantSaleVouchers]
+      .sort((a, b) => new Date(b.voucherDate).getTime() - new Date(a.voucherDate).getTime())
+  ), [filteredVouchers, instantSaleVouchers]);
+  const displayVouchers: DisplayPaymentVoucher[] = mergedVouchers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(mergedVouchers.length / PAGE_SIZE));
+  const displayedStats = stats;
 
   if (loading) return <PageLoadingSkeleton type="table" />;
 
@@ -430,12 +459,7 @@ export default function PaymentsPage() {
   }[method || ""] || method || "نقدي");
 
   const canonicalPaymentMethod = (method?: string | null) => {
-    const value = (method || "").trim().toLowerCase();
-    if (["cash", "كاش", "نقدي", "نقدى", "نقدي (كاش)"].includes(value)) return "cash";
-    if (["bank_transfer", "bank", "electronic", "تحويل", "تحويل بنكي", "إنستاباي", "instapay"].includes(value)) return "bank_transfer";
-    if (["check", "cheque", "شيك", "شيك بنكي"].includes(value)) return "check";
-    if (["vodafone_cash", "vodafone", "فودافون كاش"].includes(value)) return "vodafone_cash";
-    return "other";
+    return normalizePaymentMethod(method);
   };
 
   const reportFilters = {
@@ -667,13 +691,7 @@ export default function PaymentsPage() {
 
           {/* Vouchers List */}
           <div className="flex flex-col gap-3">
-            {listLoading ? (
-              <div className="space-y-3" aria-live="polite" aria-label="جاري تحميل السندات">
-                {[1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse rounded-2xl border border-foreground/10 bg-card/50" />)}
-              </div>
-            ) : listError ? (
-              <EmptyState icon={RefreshCw} title="تعذر تحميل السندات" hint={listError} action={<Button type="button" variant="outline" onClick={() => setListRefreshKey((key) => key + 1)} className="rounded-xl">إعادة المحاولة</Button>} />
-            ) : displayVouchers.length === 0 ? (
+            {displayVouchers.length === 0 ? (
               <EmptyState
                 icon={Banknote}
                 title="لا توجد حركات مالية في الفترة المحددة"
@@ -681,6 +699,7 @@ export default function PaymentsPage() {
                 action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" onClick={() => openNewVoucher("receipt")} className="rounded-xl">إضافة سند قبض</Button><Button type="button" variant="outline" onClick={() => openNewVoucher("payment")} className="rounded-xl">إضافة سند صرف</Button></div>}
               />
             ) : displayVouchers.map((voucher, idx) => {
+              const isInstantSale = Boolean(voucher.isInstantSale);
               const customer = customers.find(c => c.id === voucher.customerId);
               const supplier = suppliers.find(s => s.id === voucher.supplierId);
               const partyName = customer?.name || supplier?.name || "جهة غير محددة";
@@ -706,7 +725,7 @@ export default function PaymentsPage() {
                         <div className="flex items-center gap-2 mb-0.5">
                           <span className="font-bold text-lg truncate">{partyName}</span>
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted font-bold text-muted-foreground uppercase">
-                            {voucher.type === "receipt" ? "سند قبض" : "سند صرف"}
+                            {isInstantSale ? "تحصيل فاتورة فورية" : voucher.type === "receipt" ? "سند قبض" : "سند صرف"}
                           </span>
                           <span className="text-[10px] font-bold text-muted-foreground">#{voucher.voucherNumber || voucher.id.slice(0, 8)}</span>
                           <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-bold", voucher.status === "voided" ? "bg-danger/10 text-danger" : "bg-success/10 text-success")}>
@@ -719,8 +738,8 @@ export default function PaymentsPage() {
                             {format(new Date(voucher.voucherDate), "dd MMMM yyyy", { locale: ar })}
                           </span>
                           <span className="text-[11px]">إنشاء: {format(new Date(voucher.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</span>
-                          <span className={cn("text-[10px] font-bold", voucher.paymentId ? "text-primary" : "text-muted-foreground")}>
-                            {voucher.paymentId ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
+                          <span className={cn("text-[10px] font-bold", voucher.paymentId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
+                            {voucher.paymentId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
                           </span>
                           <span className="flex items-center gap-1 truncate max-w-[200px]">
                             <Receipt className="h-3 w-3" />
@@ -755,7 +774,6 @@ export default function PaymentsPage() {
                             try {
                               await db.restorePaymentVoucher(voucher.id);
                               toast.success("تمت استعادة السند إلى البرنامج");
-                              setListRefreshKey((key) => key + 1);
                             } catch (error) {
                               toast.error(error instanceof Error ? error.message : "تعذر استعادة السند");
                             }
@@ -775,7 +793,6 @@ export default function PaymentsPage() {
                             try {
                               await db.voidPaymentVoucherWithPayment(voucher.id);
                               toast.success("تم إلغاء الدفعة وتحديث الفاتورة والعميل");
-                              setListRefreshKey((key) => key + 1);
                             } catch (error) {
                               toast.error(error instanceof Error ? error.message : "تعذر إلغاء الدفعة المرتبطة");
                             }
@@ -786,7 +803,7 @@ export default function PaymentsPage() {
                           <Wallet className="h-4 w-4" />
                         </Button>
                       )}
-                      <Button
+                      {!isInstantSale && <Button
                         variant="ghost"
                         size="icon"
                         disabled={voucher.status === "voided" || Boolean(voucher.paymentId)}
@@ -795,7 +812,7 @@ export default function PaymentsPage() {
                         title={voucher.paymentId ? "عدّل الدفعة من شاشة الفاتورة" : "تعديل السند"}
                       >
                         <Pencil className="h-4 w-4" />
-                      </Button>
+                      </Button>}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -828,7 +845,7 @@ export default function PaymentsPage() {
                       >
                         <History className="h-4 w-4" />
                       </Button>
-                      <Button 
+                      {!isInstantSale && <Button
                         variant="ghost" 
                         size="icon" 
                         onClick={async () => {
@@ -843,7 +860,7 @@ export default function PaymentsPage() {
                         className="h-10 w-10 rounded-full text-danger opacity-100 transition-opacity hover:bg-danger/10 sm:opacity-0 sm:group-hover:opacity-100"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
                 </Reveal>
