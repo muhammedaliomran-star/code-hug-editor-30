@@ -170,6 +170,14 @@ export function DataTab({ form, set }: TabProps) {
       toast.success(
         `تم الاسترجاع: ${report.inserted} سجل، وتم تخطي ${report.skipped} سجل`,
       );
+      if ((report.skippedDetails?.length ?? 0) > 0) {
+        toast.warning("تفاصيل السجلات المتخطاة", {
+          description: report.skippedDetails
+            ?.slice(0, 3)
+            .map((item) => `${TABLE_LABELS[item.table] ?? item.table}${item.key ? ` (${item.key})` : ""}: ${item.reason}`)
+            .join(" • "),
+        });
+      }
       if (report.failed.length > 0)
         toast.error(`تعذر استرجاع ${report.failed.length} سجل`);
       try {
