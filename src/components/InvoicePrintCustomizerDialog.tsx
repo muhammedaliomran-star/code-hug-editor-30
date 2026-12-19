@@ -171,11 +171,13 @@ export function InvoicePrintCustomizerDialog({
     `;
 
     const html = pdfDocument({
-      docTitle: `إيصال فاتورة ${invNo} — ${shopSettings.shopName || "سجلي"}`,
+      docTitle: `إيصال فاتورة ${invNo} — ${shopSettings.shopName || "سِجلّي"}`,
       badge: isThermal ? undefined : "فاتورة بيع معتمدة",
-      title: isThermal ? (shopSettings.shopName || "إيصال كاشير") : "فاتورة بيع رسمية",
+      title: isThermal ? "" : "فاتورة بيع رسمية",
       lede: isThermal ? undefined : "نسخة العميل المعتمدة متضمنة بيانات الشراء والأقساط.",
-      brandSub: shopSettings.shopName || undefined,
+      brandName: shopSettings.shopName || undefined,
+      brandLogoUrl: shopSettings.logoUrl || undefined,
+      brandSub: shopSettings.shopName ? "إيصال مبيعات" : undefined,
       paper: paperFormat,
       meta: [
         { label: "رقم الفاتورة", value: esc(invNo) },
@@ -196,6 +198,7 @@ export function InvoicePrintCustomizerDialog({
       ],
       body,
       footerNote: isThermal ? undefined : (shopSettings.footerNote || undefined),
+      hideFooter: isThermal,
     });
 
     openPdfDocument(html, { autoPrint: true });

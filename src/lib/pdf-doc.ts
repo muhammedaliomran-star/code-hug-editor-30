@@ -50,6 +50,7 @@ export const pdfCss = `
   .doc-id { display: flex; align-items: center; gap: 12px; }
   .doc-id svg { display: block; flex: none; }
   .brand { font-family: 'Cairo', sans-serif; font-size: 25px; font-weight: 900; letter-spacing: -0.6px; line-height: 1.05; }
+  .brand-logo { width: 44px; height: 44px; object-fit: contain; border-radius: 13px; display: block; }
   .brand em { font-style: normal; color: var(--brand); }
   .brand-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; letter-spacing: .3px; }
   .doc-meta { text-align: left; font-size: 10.5px; color: var(--muted); line-height: 1.9; min-width: 190px; }
@@ -166,7 +167,7 @@ export const thermalCss = `
   .sheet { max-width: 80mm; border-radius: 0; padding: 8px 6px; box-shadow: none; }
   .sheet::before { display: none; }
   .doc-head { flex-direction: column; align-items: center; gap: 6px; text-align: center; padding-bottom: 10px; }
-  .doc-id svg { width: 30px; height: 30px; }
+  .doc-id svg, .brand-logo { width: 30px; height: 30px; }
   .brand { font-size: 19px; }
   .doc-meta { text-align: center; min-width: 0; line-height: 1.7; }
   h1.doc-title { font-size: 16px; text-align: center; }
@@ -181,12 +182,15 @@ export const thermalCss = `
   @media print { .sheet { max-width: none; } }
 `;
 
-export function pdfHeader(opts: { brandSub?: string; meta: PdfMeta[] }): string {
+export function pdfHeader(opts: { brandName?: string; brandLogoUrl?: string; brandSub?: string; meta: PdfMeta[] }): string {
+  const mark = opts.brandLogoUrl
+    ? `<img class="brand-logo" src="${esc(opts.brandLogoUrl)}" alt="${esc(opts.brandName || "شعار المحل")}" />`
+    : brandMarkSvg;
   return `<header class="doc-head">
   <div class="doc-id">
-    ${brandMarkSvg}
+    ${mark}
     <div>
-      <div class="brand">سِجلّ<em>ي</em></div>
+      <div class="brand">${esc(opts.brandName || "سِجلّي")}</div>
       <div class="brand-sub">${opts.brandSub ?? "نظام إدارة العملاء والأقساط"}</div>
     </div>
   </div>
@@ -208,6 +212,8 @@ export function pdfDocument(opts: {
   title: string;
   lede?: string;
   brandSub?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
   meta: PdfMeta[];
   kpis?: PdfKpi[];
   body: string;
@@ -221,6 +227,7 @@ export function pdfDocument(opts: {
   kickCashDrawer?: boolean;
   /** قيمة الباركود المطبوعة أسفل المستند. */
   barcodeValue?: string;
+  hideFooter?: boolean;
 }): string {
   const thermal = opts.paper === "thermal";
   return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/>
@@ -231,15 +238,15 @@ ${pdfFontLink}
 </head><body>
 <div class="noprint"><button onclick="window.print()"><span>طباعة / حفظ PDF</span><span class="ico">🖨</span></button></div>
 <main class="sheet">
-${pdfHeader({ brandSub: opts.brandSub, meta: opts.meta })}
+${pdfHeader({ brandName: opts.brandName, brandLogoUrl: opts.brandLogoUrl, brandSub: opts.brandSub, meta: opts.meta })}
 <hr class="rule"/>
 ${opts.badge ? `<div class="eyebrow">${opts.badge}</div>` : ""}
-<h1 class="doc-title">${opts.title}</h1>
+${opts.title ? `<h1 class="doc-title">${opts.title}</h1>` : ""}
 ${opts.lede ? `<p class="doc-lede">${opts.lede}</p>` : ""}
 ${opts.kpis?.length ? pdfKpis(opts.kpis) : ""}
 ${opts.body}
 ${opts.footerNote ? `<div class="note">${opts.footerNote}</div>` : ""}
-<footer class="doc-foot"><span>تم إصدار هذا المستند آلياً من تطبيق سِجلّي</span><span>${new Date().toLocaleString("en-US")}</span></footer>
+${opts.hideFooter ? "" : `<footer class="doc-foot"><span>تم إصدار هذا المستند آلياً من تطبيق سِجلّي</span><span>${new Date().toLocaleString("en-US")}</span></footer>`}
 </main>
 
 </body></html>`;
