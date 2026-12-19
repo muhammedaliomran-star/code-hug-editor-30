@@ -23,6 +23,19 @@ const STORAGE_KEY = "segilly_offline_write_queue_v1";
 const MAX_RETRIES = 5;
 const MAX_ITEMS = 200;
 
+/** Convert Supabase/PostgREST errors into a useful, user-visible message. */
+export function formatOfflineError(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const value = error as Record<string, unknown>;
+    const message = value.message ?? value.error_description ?? value.details ?? value.hint;
+    if (message) return String(message);
+    try { return JSON.stringify(error); } catch { return "خطأ غير معروف أثناء المزامنة"; }
+  }
+  return String(error ?? "خطأ غير معروف أثناء المزامنة");
+}
+
 /**
  * Tables whose rows have no `id` column, so a plain upsert would insert and
  * violate a unique constraint instead of updating. Kept in sync with the
@@ -125,7 +138,7 @@ export async function retryOfflineQueueItem(id: string): Promise<void> {
     dequeueOffline(id);
   } catch (error) {
     writeQueue(readQueue().map((entry) => entry.id === id
-      ? { ...entry, retries: entry.retries + 1, lastError: error instanceof Error ? error.message : String(error) }
+      ? { ...entry, retries: entry.retries + 1, lastError: formatOfflineError(error) }
       : entry));
     throw error;
   }
@@ -157,7 +170,7 @@ export async function syncOfflineQueue(
       remaining.push({
         ...item,
         retries: item.retries + 1,
-        lastError: error instanceof Error ? error.message : String(error),
+        lastError: formatOfflineError(error),
       });
     }
   }

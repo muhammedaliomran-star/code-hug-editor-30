@@ -892,7 +892,15 @@ export default function PaymentsPage() {
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-2xl bg-muted/50 p-3 text-sm">
               <span>{offlineQueue.length ? `يوجد ${offlineQueue.length} عملية بانتظار المزامنة` : "لا توجد عمليات معلقة"}</span>
-              <Button variant="outline" size="sm" onClick={async () => { await drainOfflineQueue(); refreshOfflineQueue(); }} disabled={!offlineQueue.length}>
+              <Button variant="outline" size="sm" onClick={async () => {
+                const before = offlineQueue.length;
+                const synced = await drainOfflineQueue();
+                refreshOfflineQueue();
+                const remaining = getOfflineQueue().length;
+                if (remaining === 0) toast.success(`تمت مزامنة ${synced || before} عملية بنجاح`);
+                else if (synced > 0) toast.warning(`تمت مزامنة ${synced} عملية، وما زالت ${remaining} تحتاج معالجة`);
+                else toast.error("تعذرت مزامنة العمليات. افتح تفاصيل كل عملية لمعرفة سبب الخطأ.");
+              }} disabled={!offlineQueue.length}>
                 <RefreshCw className="ms-2 h-4 w-4" />مزامنة الكل
               </Button>
             </div>
@@ -903,7 +911,7 @@ export default function PaymentsPage() {
                   <div className="text-xs text-muted-foreground">محاولات: {item.retries} · {format(new Date(item.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</div>
                   {item.lastError && <div className="mt-1 truncate text-[11px] text-danger" title={item.lastError}>آخر خطأ: {item.lastError}</div>}
                 </div>
-                <Button variant="outline" size="sm" onClick={async () => { try { await retryOfflineQueueItem(item.id); toast.success("تمت المزامنة"); } catch { toast.error("تعذرت المزامنة، سيبقى العنصر في الطابور"); } refreshOfflineQueue(); }}>
+                <Button variant="outline" size="sm" onClick={async () => { try { await retryOfflineQueueItem(item.id); toast.success("تمت المزامنة"); } catch (error) { toast.error(error instanceof Error ? error.message : "تعذرت المزامنة، راجع آخر خطأ أسفل العملية"); } refreshOfflineQueue(); }}>
                   إعادة المحاولة
                 </Button>
               </div>
