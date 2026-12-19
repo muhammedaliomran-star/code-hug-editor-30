@@ -59,7 +59,80 @@ export async function buildBackup(): Promise<BackupPayload> {
   return { app: "segilly", version: 2, exportedAt: new Date().toISOString(), exportedBy: userId, tables };
 }
 
-export type RestoreReport = { inserted: number; skipped: number; failed: Array<{ table: string; error: string }> };
+export type BackupSkipDetail = { table: string; key?: string; reason: string };
+export type RestoreReport = {
+  inserted: number;
+  skipped: number;
+  failed: Array<{ table: string; error: string }>;
+  skippedDetails?: BackupSkipDetail[];
+};
+
+export type BackupOperation = {
+  id?: string;
+  operation_type: "export_json" | "export_excel" | "restore" | "dry_run" | "auto_export";
+  status: "success" | "failed";
+  source: "manual" | "automatic";
+  table_count?: number;
+  row_count?: number;
+  inserted_count?: number;
+  skipped_count?: number;
+  failed_count?: number;
+  skipped_details?: BackupSkipDetail[];
+  error_message?: string | null;
+  file_size?: number | null;
+  created_at?: string;
+};
+
+const BACKUP_STATUS_KEY = "segilly_backup_status_v1";
+
+function writeLocalBackupStatus(operation: BackupOperation) {
+  try {
+    localStorage.setItem(BACKUP_STATUS_KEY, JSON.stringify({ ...operation, created_at: new Date().toISOString() }));
+  } catch {
+    // Local status is only a UI fallback; the database operation is authoritative.
+  }
+}
+
+export function getLocalBackupStatus(): BackupOperation | null {
+  try {
+    const value = localStorage.getItem(BACKUP_STATUS_KEY);
+    return value ? (JSON.parse(value) as BackupOperation) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function recordBackupOperation(operation: BackupOperation): Promise<void> {
+  writeLocalBackupStatus(operation);
+  const userId = await currentUserId();
+  const { error } = await (supabase as any).from("backup_operations").insert({
+    user_id: userId,
+    operation_type: operation.operation_type,
+    status: operation.status,
+    source: operation.source,
+    table_count: operation.table_count ?? null,
+    row_count: operation.row_count ?? null,
+    inserted_count: operation.inserted_count ?? null,
+    skipped_count: operation.skipped_count ?? null,
+    failed_count: operation.failed_count ?? null,
+    skipped_details: operation.skipped_details ?? [],
+    error_message: operation.error_message ?? null,
+    file_size: operation.file_size ?? null,
+  });
+  if (error) throw error;
+}
+
+export async function listBackupOperations(limit = 10): Promise<BackupOperation[]> {
+  const userId = await currentUserId();
+  const { data, error } = await (supabase as any)
+    .from("backup_operations")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as BackupOperation[];
+}
 
 // ==================== Phase 2 (#15): deep validation + id remap ====================
 
@@ -240,19 +313,66 @@ export async function restoreJsonBackup(value: unknown): Promise<RestoreReport> 
   const tables = remapBackupIds(payload.tables as Record<string, unknown[]>);
   const { restoreBackup } = await import("./backup.functions");
   const { callServerFn, friendlyServerFnError } = await import("./health");
-  let result: { ok: boolean; inserted: number; skipped: number; failed: Array<{ table: string; error: string }> };
+  let result: RestoreReport & { ok: boolean };
   try {
     result = await callServerFn(() =>
       restoreBackup({ data: { tables, exportedBy: payload.exportedBy ?? null } }),
     );
   } catch (e) {
+    await recordBackupOperation({ operation_type: "restore", status: "failed", source: "manual", error_message: e instanceof Error ? e.message : "تعذر الاسترجاع" }).catch(() => undefined);
     throw new Error(friendlyServerFnError(e, "تعذر الاسترجاع"));
   }
   if (!result.ok) {
     const first = result.failed[0];
+    await recordBackupOperation({
+      operation_type: "restore",
+      status: "failed",
+      source: "manual",
+      table_count: deep.tableCount,
+      row_count: deep.totalRows,
+      skipped_count: result.skipped,
+      failed_count: result.failed.length,
+      skipped_details: result.skippedDetails ?? [],
+      error_message: first ? `${first.table}: ${first.error}` : "تعذر الاسترجاع — راجع البيانات",
+    }).catch(() => undefined);
     throw new Error(first ? `${first.table}: ${first.error}` : "تعذر الاسترجاع — راجع البيانات");
   }
-  return { inserted: result.inserted, skipped: result.skipped, failed: result.failed };
+  await recordBackupOperation({
+    operation_type: "restore",
+    status: "success",
+    source: "manual",
+    table_count: deep.tableCount,
+    row_count: deep.totalRows,
+    inserted_count: result.inserted,
+    skipped_count: result.skipped,
+    failed_count: result.failed.length,
+    skipped_details: result.skippedDetails ?? [],
+  }).catch(() => undefined);
+  return { inserted: result.inserted, skipped: result.skipped, failed: result.failed, skippedDetails: result.skippedDetails };
+}
+
+/** Server-side dry run: validates the remapped payload and reports conflicts without writing. */
+export async function dryRunBackupRestore(value: unknown): Promise<RestoreReport & { ok: boolean; tableCount: number; totalRows: number }> {
+  await requireBackupAccess();
+  const deep = validateBackupDeep(value);
+  if (!deep.valid) throw new Error(deep.error ?? "ملف النسخة غير صالح");
+  const payload = value as BackupPayload;
+  const tables = remapBackupIds(payload.tables as Record<string, unknown[]>);
+  const { restoreBackup } = await import("./backup.functions");
+  const { callServerFn } = await import("./health");
+  const result = await callServerFn(() => restoreBackup({ data: { tables, exportedBy: payload.exportedBy ?? null, dryRun: true } }));
+  await recordBackupOperation({
+    operation_type: "dry_run",
+    status: result.ok ? "success" : "failed",
+    source: "manual",
+    table_count: deep.tableCount,
+    row_count: deep.totalRows,
+    skipped_count: result.skipped,
+    failed_count: result.failed.length,
+    skipped_details: result.skippedDetails ?? [],
+    error_message: result.failed[0]?.error ?? null,
+  }).catch(() => undefined);
+  return { ...result, tableCount: deep.tableCount, totalRows: deep.totalRows };
 }
 
 export function downloadBlob(content: BlobPart, filename: string, type: string) {
@@ -267,21 +387,34 @@ export function downloadBlob(content: BlobPart, filename: string, type: string) 
 const stamp = () => new Date().toISOString().slice(0, 10);
 
 export async function downloadJsonBackup() {
-  const backup = await buildBackup();
-  downloadBlob(JSON.stringify(backup, null, 2), `segilly-backup-${stamp()}.json`, "application/json");
-  return backup;
+  try {
+    const backup = await buildBackup();
+    const content = JSON.stringify(backup, null, 2);
+    downloadBlob(content, `segilly-backup-${stamp()}.json`, "application/json");
+    await recordBackupOperation({ operation_type: "export_json", status: "success", source: "manual", table_count: Object.keys(backup.tables).length, row_count: Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0), file_size: new Blob([content]).size });
+    return backup;
+  } catch (e) {
+    await recordBackupOperation({ operation_type: "export_json", status: "failed", source: "manual", error_message: e instanceof Error ? e.message : "تعذر التصدير" }).catch(() => undefined);
+    throw e;
+  }
 }
 
 /** One sheet per table, opens in Excel / Google Sheets. */
 export async function downloadExcelBackup() {
-  const [{ utils, write }, backup] = await Promise.all([import("xlsx"), buildBackup()]);
-  const wb = utils.book_new();
-  for (const [name, rows] of Object.entries(backup.tables)) {
-    const ws = utils.json_to_sheet(rows.length ? (rows as object[]) : [{}]);
-    utils.book_append_sheet(wb, ws, name.slice(0, 31));
+  try {
+    const [{ utils, write }, backup] = await Promise.all([import("xlsx"), buildBackup()]);
+    const wb = utils.book_new();
+    for (const [name, rows] of Object.entries(backup.tables)) {
+      const ws = utils.json_to_sheet(rows.length ? (rows as object[]) : [{}]);
+      utils.book_append_sheet(wb, ws, name.slice(0, 31));
+    }
+    const out = write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+    downloadBlob(out, `segilly-backup-${stamp()}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    await recordBackupOperation({ operation_type: "export_excel", status: "success", source: "manual", table_count: Object.keys(backup.tables).length, row_count: Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0), file_size: out.byteLength });
+  } catch (e) {
+    await recordBackupOperation({ operation_type: "export_excel", status: "failed", source: "manual", error_message: e instanceof Error ? e.message : "تعذر التصدير" }).catch(() => undefined);
+    throw e;
   }
-  const out = write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
-  downloadBlob(out, `segilly-backup-${stamp()}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
 /** Row counts per table — used by the settings "data" tab. */
@@ -411,15 +544,18 @@ export async function executeAutoBackup(
     const userId = await currentUserId();
     if (!isAutoBackupDue(frequency, userId)) return null;
     const backup = await buildBackup();
+    const content = JSON.stringify(backup, null, 2);
     downloadBlob(
-      JSON.stringify(backup, null, 2),
+      content,
       `segilly-backup-${stamp()}.json`,
       "application/json",
     );
     markAutoBackupDone(userId);
+    await recordBackupOperation({ operation_type: "auto_export", status: "success", source: "automatic", table_count: Object.keys(backup.tables).length, row_count: Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0), file_size: new Blob([content]).size });
     return backup;
   } catch (e) {
     console.error("Auto-backup failed:", e);
+    await recordBackupOperation({ operation_type: "auto_export", status: "failed", source: "automatic", error_message: e instanceof Error ? e.message : "تعذر النسخ التلقائي" }).catch(() => undefined);
     return null;
   }
 }

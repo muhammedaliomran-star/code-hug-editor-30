@@ -48,10 +48,13 @@ declare
   v_cols text[];
   v_has_user boolean;
   v_primary_key text;
+  v_is_user_scoped boolean;
+  v_conflict boolean;
   v_inserted int := 0;
   v_skipped int := 0;
   v_total int := 0;
   v_errors jsonb := '[]'::jsonb;
+  v_skipped_details jsonb := '[]'::jsonb;
   v_seen jsonb := '{}'::jsonb;
 begin
   perform public.assert_backup_manager();
@@ -114,17 +117,6 @@ begin
     );
   end if;
 
-  if p_dry_run then
-    return jsonb_build_object(
-      'ok', true,
-      'tableCount', (select count(*) from jsonb_object_keys(p_tables)),
-      'totalRows', v_total,
-      'inserted', 0,
-      'skipped', 0,
-      'failed', '[]'::jsonb
-    );
-  end if;
-
   foreach v_key in array v_order loop
     v_rows := p_tables -> v_key;
     if v_rows is null or jsonb_array_length(v_rows) = 0 then continue; end if;
@@ -133,6 +125,10 @@ begin
       where table_schema = 'public' and table_name = v_key
     ) then
       v_skipped := v_skipped + jsonb_array_length(v_rows);
+      v_skipped_details := v_skipped_details || jsonb_build_object(
+        'table', v_key,
+        'reason', 'الجدول غير موجود في قاعدة البيانات الحالية'
+      );
       continue;
     end if;
 
@@ -147,6 +143,7 @@ begin
         and c.table_name = v_key
         and c.column_name = 'user_id'
     ) into v_has_user;
+    v_is_user_scoped := v_has_user;
 
     for v_row in select * from jsonb_array_elements(v_rows) loop
       select jsonb_object_agg(j.k, j.v)
@@ -159,6 +156,29 @@ begin
         v_clean := v_clean || jsonb_build_object('user_id', v_user::text);
       end if;
 
+      if p_dry_run then
+        if v_is_user_scoped then
+          execute format(
+            'select exists (select 1 from public.%I t where t.%I::text = $1 and t.user_id = $2)',
+            v_key, v_primary_key
+          ) into v_conflict using v_clean ->> v_primary_key, v_user::text;
+        else
+          execute format(
+            'select exists (select 1 from public.%I t where t.%I::text = $1)',
+            v_key, v_primary_key
+          ) into v_conflict using v_clean ->> v_primary_key;
+        end if;
+        if v_conflict then
+          v_skipped := v_skipped + 1;
+          v_skipped_details := v_skipped_details || jsonb_build_object(
+            'table', v_key,
+            'key', v_clean ->> v_primary_key,
+            'reason', 'السجل موجود مسبقًا وسيتم تخطيه'
+          );
+        end if;
+        continue;
+      end if;
+
       begin
         execute format(
           'insert into public.%I select * from jsonb_populate_recordset(null::public.%I, $1)',
@@ -167,6 +187,11 @@ begin
         v_inserted := v_inserted + 1;
       exception when unique_violation then
         v_skipped := v_skipped + 1;
+        v_skipped_details := v_skipped_details || jsonb_build_object(
+          'table', v_key,
+          'key', coalesce(v_clean ->> v_primary_key, ''),
+          'reason', 'تعارض مع سجل موجود مسبقًا'
+        );
       when others then
         raise exception 'فشل إدخال سجل في %: %', v_key, sqlerrm;
       end;
@@ -180,6 +205,7 @@ begin
     'totalRows', v_total,
     'inserted', v_inserted,
     'skipped', v_skipped,
+    'skippedDetails', v_skipped_details,
     'failed', '[]'::jsonb
   );
 end;

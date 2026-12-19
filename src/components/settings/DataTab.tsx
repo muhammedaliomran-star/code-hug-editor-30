@@ -37,6 +37,10 @@ import {
   resetInventoryStock,
   resetCustomerOpeningBalances,
   dataCounts,
+  dryRunBackupRestore,
+  getLocalBackupStatus,
+  listBackupOperations,
+  type BackupOperation,
   restoreJsonBackup,
   validateBackupDeep,
   wipeAllData,
@@ -74,7 +78,10 @@ export function DataTab({ form, set }: TabProps) {
     payload: unknown;
     tableCount: number;
     totalRows: number;
+    dryRun?: { skipped: number; skippedDetails?: Array<{ table: string; key?: string; reason: string }> };
   } | null>(null);
+  const [backupOperations, setBackupOperations] = useState<BackupOperation[]>([]);
+  const [localBackupStatus, setLocalBackupStatus] = useState<BackupOperation | null>(null);
 
   // Phase 2 (#15): manager-PIN re-auth, valid 10 minutes (session only)
   const [pin, setPin] = useState("");
@@ -114,6 +121,13 @@ export function DataTab({ form, set }: TabProps) {
 
   useEffect(load, [load]);
 
+  const loadBackupOperations = useCallback(() => {
+    setLocalBackupStatus(getLocalBackupStatus());
+    listBackupOperations(10).then(setBackupOperations).catch(() => setBackupOperations([]));
+  }, []);
+
+  useEffect(loadBackupOperations, [loadBackupOperations]);
+
   const run = async (
     key: string,
     fn: () => Promise<unknown>,
@@ -141,6 +155,7 @@ export function DataTab({ form, set }: TabProps) {
       toast.error(e instanceof Error ? e.message : "حصلت مشكلة");
     } finally {
       setBusy(null);
+      loadBackupOperations();
     }
   };
 
@@ -173,6 +188,7 @@ export function DataTab({ form, set }: TabProps) {
         // best-effort
       }
       load();
+      loadBackupOperations();
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "تعذر استرجاع النسخة");
     } finally {
@@ -224,6 +240,20 @@ export function DataTab({ form, set }: TabProps) {
                 </span>
               )}
             </div>
+            <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-bold text-muted-foreground">حالة آخر نسخة</span>
+                <span className={localBackupStatus?.status === "success" ? "text-emerald-500 font-black" : localBackupStatus?.status === "failed" ? "text-danger font-black" : "text-muted-foreground font-bold"}>
+                  {!localBackupStatus ? "لا توجد نسخة مسجلة" : localBackupStatus.status === "success" ? "ناجحة" : "فاشلة"}
+                </span>
+              </div>
+              {localBackupStatus?.created_at && (
+                <div className="mt-1 text-muted-foreground">
+                  {new Date(localBackupStatus.created_at).toLocaleString("ar-EG")}
+                  {localBackupStatus.error_message ? ` — ${localBackupStatus.error_message}` : ""}
+                </div>
+              )}
+            </div>
           </div>
         </Section>
 
@@ -265,6 +295,9 @@ export function DataTab({ form, set }: TabProps) {
           hint="تصدير وتنزيل كافة بياناتك أو كشف الحركة المحاسبية في ملفات Excel و JSON."
         >
           <div className="grid gap-2.5">
+            <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              ⚠️ ملف Excel مخصص للعرض والتقارير فقط ولا يمكن استخدامه لاسترجاع البيانات. استخدم «نسخة كاملة JSON» للاستعادة.
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <Button
                 variant="secondary"
@@ -331,14 +364,27 @@ export function DataTab({ form, set }: TabProps) {
                     });
                     return;
                   }
-                  // Phase 0 (#15): preview first — actual restore happens after explicit confirmation
-                  setRestorePreview({
-                    payload,
-                    tableCount: validation.tableCount ?? 0,
-                    totalRows: validation.totalRows ?? 0,
-                  });
+                  setBusy("dry-run");
+                  try {
+                    const dryRun = await dryRunBackupRestore(payload);
+                    setRestorePreview({
+                      payload,
+                      tableCount: validation.tableCount ?? 0,
+                      totalRows: validation.totalRows ?? 0,
+                      dryRun,
+                    });
+                    if (dryRun.skipped > 0) {
+                      toast.warning(`الفحص اكتشف ${dryRun.skipped} تعارضًا قبل الاسترجاع`);
+                    } else {
+                      toast.success("فحص النسخة اكتمل ولا توجد تعارضات معروفة");
+                    }
+                    loadBackupOperations();
+                  } finally {
+                    setBusy(null);
+                  }
                 } catch (error: unknown) {
                   toast.error(error instanceof Error ? error.message : "تعذر قراءة ملف النسخة");
+                  setBusy(null);
                 }
               }}
             />
@@ -350,6 +396,29 @@ export function DataTab({ form, set }: TabProps) {
             >
               <Upload className="w-4 h-4" /> استرجاع بيانات من ملف JSON
             </Button>
+            {backupOperations.length > 0 && (
+              <div className="mt-2 rounded-2xl border border-foreground/10 bg-foreground/[0.02] p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-black">آخر عمليات النسخ والاسترجاع</span>
+                  <Button variant="ghost" size="sm" className="h-7 rounded-lg text-[10px]" onClick={loadBackupOperations}>
+                    <RotateCcw className="ml-1 h-3 w-3" /> تحديث
+                  </Button>
+                </div>
+                <div className="grid gap-1.5">
+                  {backupOperations.slice(0, 5).map((operation) => (
+                    <div key={operation.id ?? `${operation.operation_type}-${operation.created_at}`} className="flex items-center justify-between gap-2 rounded-xl bg-foreground/[0.03] px-2.5 py-2 text-[10px]">
+                      <span className={operation.status === "success" ? "text-emerald-500 font-bold" : "text-danger font-bold"}>
+                        {operation.status === "success" ? "ناجحة" : "فاشلة"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {operation.operation_type === "dry_run" ? "فحص استرجاع" : operation.operation_type === "restore" ? "استرجاع" : operation.operation_type === "export_excel" ? "تصدير Excel" : operation.operation_type === "auto_export" ? "نسخ تلقائي" : "تصدير JSON"}
+                      </span>
+                      <span className="text-muted-foreground">{operation.created_at ? new Date(operation.created_at).toLocaleString("ar-EG") : ""}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </Section>
 
@@ -458,6 +527,22 @@ export function DataTab({ form, set }: TabProps) {
               <br />
               سيتم دمج البيانات في حسابك الحالي — البيانات الموجودة لن تُستبدل،
               ولن تُستورد أي بيانات ملكية من حساب آخر.
+              <br />
+              <br />
+              نتيجة الفحص المسبق: {" "}
+              <strong className={restorePreview?.dryRun?.skipped ? "text-amber-500" : "text-emerald-500"}>
+                {restorePreview?.dryRun?.skipped ?? 0} تعارض
+              </strong>
+              {(restorePreview?.dryRun?.skippedDetails?.length ?? 0) > 0 && (
+                <span className="block mt-2 rounded-xl bg-amber-500/[0.08] p-2 text-amber-700 dark:text-amber-300">
+                  {restorePreview?.dryRun?.skippedDetails?.slice(0, 5).map((item, index) => (
+                    <span key={`${item.table}-${item.key}-${index}`} className="block">
+                      • {TABLE_LABELS[item.table] ?? item.table}{item.key ? ` (${item.key})` : ""}: {item.reason}
+                    </span>
+                  ))}
+                  {(restorePreview?.dryRun?.skippedDetails?.length ?? 0) > 5 && <span className="block mt-1">… توجد تعارضات أخرى في سجل العمليات</span>}
+                </span>
+              )}
               <br />
               <br />
               أدخل <strong className="text-foreground">PIN المدير</strong> للتأكيد

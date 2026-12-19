@@ -50,6 +50,7 @@ export type ServerRestoreResult = {
   inserted: number;
   skipped: number;
   failed: Array<{ table: string; error: string }>;
+  skippedDetails?: Array<{ table: string; key?: string; reason: string }>;
 };
 
 /**
