@@ -25,12 +25,12 @@ const MAX_ITEMS = 200;
 
 /** Convert Supabase/PostgREST errors into a useful, user-visible message. */
 export function formatOfflineError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
+  if (error instanceof Error && error.message) return formatOfflineError(error.message);
   if (typeof error === "string") return error;
   if (error && typeof error === "object") {
     const value = error as Record<string, unknown>;
-    const message = value.message ?? value.error_description ?? value.details ?? value.hint;
-    if (message) return String(message);
+    const message = value.message ?? value.error_description ?? value.details ?? value.hint ?? value.code;
+    if (message) return formatOfflineError(message);
     try { return JSON.stringify(error); } catch { return "خطأ غير معروف أثناء المزامنة"; }
   }
   return String(error ?? "خطأ غير معروف أثناء المزامنة");
@@ -80,6 +80,9 @@ function readQueue(): OfflineQueueItem[] {
     // Older product writes supplied product_code from the UI. Remove it so
     // Supabase can assign the next value from the database sequence safely.
     return items.map((item) => {
+      if (item.lastError === "[object Object]") {
+        return { ...item, lastError: "رسالة الخطأ القديمة غير قابلة للعرض — اضغط إعادة المحاولة لمعرفة السبب الحقيقي" };
+      }
       if (item.tableName !== "stock_items" || item.operation !== "upsert") return item;
       const payload = { ...((item.payload ?? {}) as Record<string, unknown>) };
       if (!("product_code" in payload)) return item;

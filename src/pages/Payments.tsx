@@ -26,7 +26,7 @@ import { usePrivacy } from "@/lib/privacy";
 import { DatePickerField } from "@/components/DatePickerField";
 import { getTreasuryAccounts } from "@/lib/cashbox-system";
 import { downloadPaymentVouchersReportPdf, exportPaymentsToExcel, printPaymentVoucherA4 } from "@/lib/payment-docs";
-import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, type OfflineQueueItem } from "@/lib/offline-queue";
+import { getOfflineQueue, retryOfflineQueueItem, drainOfflineQueue, formatOfflineError, type OfflineQueueItem } from "@/lib/offline-queue";
 import { useShopSettings } from "@/lib/store";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -899,7 +899,12 @@ export default function PaymentsPage() {
                 const remaining = getOfflineQueue().length;
                 if (remaining === 0) toast.success(`تمت مزامنة ${synced || before} عملية بنجاح`);
                 else if (synced > 0) toast.warning(`تمت مزامنة ${synced} عملية، وما زالت ${remaining} تحتاج معالجة`);
-                else toast.error("تعذرت مزامنة العمليات. افتح تفاصيل كل عملية لمعرفة سبب الخطأ.");
+                else {
+                  const failed = getOfflineQueue().filter((entry) => entry.lastError).slice(0, 2);
+                  toast.error("تعذرت مزامنة العمليات", {
+                    description: failed.map((entry) => formatOfflineError(entry.lastError)).join(" • ") || "افتح تفاصيل كل عملية لمعرفة السبب.",
+                  });
+                }
               }} disabled={!offlineQueue.length}>
                 <RefreshCw className="ms-2 h-4 w-4" />مزامنة الكل
               </Button>
