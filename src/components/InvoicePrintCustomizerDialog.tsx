@@ -56,6 +56,16 @@ export function InvoicePrintCustomizerDialog({
     const cur = shopSettings.currency || "ج.م";
     const invNo = invoiceNumber(allInvoices, inv.id, shopSettings.invoicePrefix);
     const remaining = Math.max(0, inv.total - inv.paid);
+    const customerInvoices = allInvoices.filter((item) =>
+      item.customerId === customer.id &&
+      !item.deleted &&
+      !item.archived &&
+      item.status !== "cancelled",
+    );
+    const customerAccountDue = Math.max(
+      0,
+      (customer.openingBalance || 0) + customerInvoices.reduce((sum, item) => sum + Math.max(0, (item.total || 0) - (item.paid || 0)), 0),
+    );
     const issuedAtLabel = format(new Date(inv.createdAt), "dd/MM/yyyy HH:mm");
     const isThermal = paperFormat === "thermal";
 
@@ -135,6 +145,7 @@ export function InvoicePrintCustomizerDialog({
           <tbody>
             ${isThermal ? `<tr><th>الإجمالي</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td></tr>` : `<tr><th>إجمالي الفاتورة</th><td class="num font-bold">${fmt(inv.total)} ${esc(cur)}</td><th>المدفوع / المقدم</th><td class="num ok">${fmt(inv.downPayment || inv.paid)} ${esc(cur)}</td></tr>`}
             ${!isThermal ? `<tr><th>المسدد حتى الآن</th><td class="num ok">${fmt(inv.paid)} ${esc(cur)}</td><th>المتبقي المستحق</th><td class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>` : `<tr><th>المتبقي</th><td colspan="3" class="num ${remaining > 0 ? "due" : "ok"} font-bold">${fmt(remaining)} ${esc(cur)}</td></tr>`}
+            <tr><th colspan="2">إجمالي المستحق على العميل بعد الفاتورة</th><td colspan="2" class="num ${customerAccountDue > 0 ? "due" : "ok"} font-bold">${fmt(customerAccountDue)} ${esc(cur)}</td></tr>
           </tbody>
         </table>
       </div>
