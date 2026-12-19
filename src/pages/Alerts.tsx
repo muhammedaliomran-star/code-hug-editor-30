@@ -659,11 +659,10 @@ function AlertsPage() {
                 return (
                   <motion.div
                     key={inv.id}
-                    layout
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ duration: 0.25, delay: Math.min(idx * 0.03, 0.3) }}
+                    transition={{ opacity: { duration: 0.18 }, y: { duration: 0.18 }, scale: { duration: 0.18 }, delay: Math.min(idx * 0.03, 0.3) }}
                     onClick={() => markOneAlertRead(alertKey)}
                     className={cn(
                       "rounded-2xl border p-4 sm:p-5 transition-all shadow-2xs hover:shadow-xs",
@@ -766,13 +765,13 @@ function AlertsPage() {
                     )}
 
                     {/* Action Bar */}
-                    <div className="mt-4 pt-3.5 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="mt-4 pt-3.5 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap" onClick={(event) => event.stopPropagation()}>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {/* 1. Quick Pay */}
                         <Button
                           size="sm"
                           className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs shadow-xs"
-                          onClick={() => openPay(inv.id, dueAmount)}
+                          onClick={(event) => { event.stopPropagation(); openPay(inv.id, dueAmount); }}
                         >
                           <Wallet className="w-3.5 h-3.5" /> تسجيل دفعة
                         </Button>
