@@ -1179,16 +1179,18 @@ export const db = {
     const { error } = await (supabase.rpc as any)("update_sales_draft_items", {
       p_draft_id: id,
       p_customer_id: input.customerId ?? null,
-      p_total: input.total,
+      // sales_drafts stores monetary values in piasters, just like the
+      // create_sales_draft RPC. Keep resumed drafts in the same unit.
+      p_total: (input.total ?? 0) * 100,
       p_discount_pct: input.discountPct ?? 0,
-      p_discount_amount: input.discountAmount ?? 0,
+      p_discount_amount: (input.discountAmount ?? 0) * 100,
       p_tax_pct: input.taxPct ?? 0,
-      p_tax_amount: input.taxAmount ?? 0,
+      p_tax_amount: (input.taxAmount ?? 0) * 100,
       p_notes: input.notes ?? null,
       p_items: input.items.map((item) => ({
         name: item.name,
-        cost: item.cost,
-        price: item.price,
+        cost: (item.cost ?? 0) * 100,
+        price: (item.price ?? 0) * 100,
         quantity: item.quantity,
         discount_pct: item.discountPct ?? 0,
         tax_pct: item.taxPct ?? 0,

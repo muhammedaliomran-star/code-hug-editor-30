@@ -350,12 +350,13 @@ function InvoicesPage() {
       if (i.deleted) { deleted++; continue; }
       if (i.archived) { archived++; continue; }
       if (i.status === "cancelled") { cancelled++; continue; }
+      if (Number(i.total ?? 0) <= 0) continue;
       const remaining = i.total - i.paid;
       if (remaining <= 0) settled++;
       else if (daysLate(i) > 0) { overdue++; active++; }
       else active++;
     }
-    return { active, overdue, settled, cancelled, archived, deleted, all: data.invoices.filter((i) => !i.deleted).length };
+    return { active, overdue, settled, cancelled, archived, deleted, all: data.invoices.filter((i) => !i.deleted && Number(i.total ?? 0) > 0).length };
   }, [data.invoices, data.returns]);
 
   const stats = useMemo(() => {
@@ -365,7 +366,7 @@ function InvoicesPage() {
     
     let totalPaid = 0;
     let totalSales = 0;
-    const liveInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled");
+    const liveInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
     let invoiceCount = liveInvoices.length;
     let overdueCount = 0;
     let monthCollections = 0;
@@ -436,6 +437,7 @@ function InvoicesPage() {
         if (tab === "deleted") return Boolean(i.deleted);
         if (tab === "archived") return Boolean(i.archived) && !i.deleted;
         if (i.deleted || (i.archived && tab !== "all")) return false;
+        if (Number(i.total ?? 0) <= 0) return false;
         if (tab === "cancelled") return i.status === "cancelled";
         if (i.status === "cancelled") return false;
         if (tab === "active") return remaining > 0;

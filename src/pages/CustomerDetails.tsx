@@ -78,7 +78,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   // شاشة الفواتير تستبعد المحذوف والمؤرشف والملغى؛ يجب أن يطبق حساب العميل
   // نفس القاعدة حتى لا تعود الفاتورة المحذوفة للظهور من خلال RPC الحساب.
   const invoices = (remoteDetails?.invoices ?? data.invoices.filter((invoice) => invoice.customerId === c.id))
-    .filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled")
+    .filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const invoiceIds = new Set(invoices.map((invoice) => invoice.id));
   const customerPayments = (remoteDetails?.payments ?? data.payments)
