@@ -22,7 +22,10 @@ export function CustomerDebtSettlementDialog({
   useEffect(() => {
     if (open) {
       setKind("write_off");
-      setAmount(balance.toFixed(2));
+      // Start with a practical partial-settlement amount while keeping the
+      // field fully editable. If the balance is below 50, use the balance so
+      // the default value is valid immediately.
+      setAmount(Math.min(50, Math.max(0, balance)).toFixed(2));
       setReason("إعفاء من مديونية العميل");
       setNotes("");
       if (customer) void db.listCustomerBalanceAdjustments(customer.id).then(setAdjustments).catch(() => setAdjustments([]));
