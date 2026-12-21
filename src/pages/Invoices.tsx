@@ -402,13 +402,14 @@ function InvoicesPage() {
     
     let totalPaid = 0;
     let totalSales = 0;
-    const liveInvoices = periodInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
-    let invoiceCount = liveInvoices.length;
+    const periodLiveInvoices = periodInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
+    const collectionInvoices = branchScopedInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
+    let invoiceCount = periodLiveInvoices.length;
     let overdueCount = 0;
     let periodCollections = 0;
     let activeSalesTotal = 0;
     let monthSales = 0;
-    for (const i of liveInvoices) {
+    for (const i of periodLiveInvoices) {
       totalSales += i.total;
       totalPaid += i.paid;
       const remaining = i.total - i.paid;
@@ -421,34 +422,30 @@ function InvoicesPage() {
       }
     }
 
-    // Keep this card aligned with the Payments page. The old implementation
-    // read only `payments`, which omitted independent receipt vouchers and
-    // therefore showed a smaller number than the actual cash collected.
-    const linkedInvoiceNumbers = new Set(
-      data.paymentVouchers
-        .filter((voucher) => voucher.invoiceNumber !== null && voucher.invoiceNumber !== undefined)
-        .map((voucher) => String(voucher.invoiceNumber)),
-    );
+    // Invoice collections only: down payments are counted on invoice date,
+    // while later payments are counted on their actual payment date. Standalone
+    // customer receipt vouchers and opening-balance receipts are intentionally
+    // excluded from this card.
+    const inPeriod = (value: string) => {
+      const d = new Date(`${value.slice(0, 10)}T12:00:00`);
+      return (!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd);
+    };
 
-    for (const voucher of data.paymentVouchers) {
-      if (voucher.type !== "receipt" || (voucher.status ?? "active") !== "active") continue;
-      const d = new Date(`${voucher.voucherDate.slice(0, 10)}T12:00:00`);
-      if ((!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd)) {
-        periodCollections += Number(voucher.amount) || 0;
-      }
+    for (const payment of data.payments) {
+      if (payment.voided || !collectionInvoices.some((invoice) => invoice.id === payment.invoiceId)) continue;
+      if (inPeriod(payment.paidAt)) periodCollections += Number(payment.amount) || 0;
     }
 
-    // A fully paid cash invoice is displayed as a receipt on the Payments
-    // page when it has no linked voucher. Add it here too, but only once.
-    for (const invoice of liveInvoices) {
+    // A down payment is stored on the invoice baseline rather than in
+    // `payments`, so count it using the invoice issue date. A fully paid cash
+    // invoice with no payment rows contributes its total once.
+    for (const invoice of collectionInvoices) {
       const invoiceDate = invoice.date || invoice.createdAt;
-      const invoiceNo = String(invoiceNumber(data.invoices, invoice.id));
-      const isInstantSale = invoice.monthlyInstallment <= 0
-        && invoice.total > 0
-        && invoice.paid >= invoice.total - 0.01;
-      const d = new Date(`${invoiceDate.slice(0, 10)}T12:00:00`);
-      if (isInstantSale && !linkedInvoiceNumbers.has(invoiceNo)
-        && (!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd)) {
+      if (!inPeriod(invoiceDate)) continue;
+      const hasInvoicePayments = data.payments.some((payment) => payment.invoiceId === invoice.id && !payment.voided);
+      const baseline = Number(invoice.downPayment ?? 0);
+      if (baseline > 0) periodCollections += baseline;
+      else if (!hasInvoicePayments && invoice.monthlyInstallment <= 0 && invoice.paid >= invoice.total - 0.01) {
         periodCollections += invoice.total;
       }
     }
@@ -466,7 +463,7 @@ function InvoicesPage() {
       avgInvoiceValue, 
       monthSales 
     };
-  }, [periodInvoices, data.invoices, data.paymentVouchers, dateFrom, dateTo]);
+  }, [periodInvoices, branchScopedInvoices, data.invoices, data.payments, dateFrom, dateTo]);
 
   const collectionsLabel = datePreset === "today"
     ? "تحصيلات اليوم"
