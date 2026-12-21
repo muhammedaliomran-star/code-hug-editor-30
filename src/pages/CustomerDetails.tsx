@@ -53,8 +53,19 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [statusFilter, setStatusFilter] = useState<DetailsStatus>("all");
   const [paymentYear, setPaymentYear] = useState(new Date().getFullYear());
   const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<number[]>(() => Array.from({ length: 12 }, (_, index) => index));
+  const [manualPaidMonths, setManualPaidMonths] = useState<Record<string, boolean>>({});
   const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
+
+  useEffect(() => {
+    if (!customerId || typeof window === "undefined") return;
+    try {
+      const stored = window.localStorage.getItem(`customer-payment-month-marks:${customerId}`);
+      setManualPaidMonths(stored ? JSON.parse(stored) : {});
+    } catch {
+      setManualPaidMonths({});
+    }
+  }, [customerId]);
 
   useEffect(() => {
     if (!customerId) return;
@@ -170,6 +181,17 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const partialAnnualMonths = dueAnnualMonths.filter((item) => item.status === "partial").length;
   const overdueAnnualMonths = dueAnnualMonths.filter((item) => item.status === "overdue").length;
   const annualCompliance = dueAnnualMonths.length > 0 ? Math.round((paidAnnualMonths / dueAnnualMonths.length) * 100) : 0;
+  const manuallyMarkedCount = annualPaymentMonths.filter((item) => manualPaidMonths[`${paymentYear}-${item.month}`]).length;
+  const toggleManualPaidMonth = (month: number) => {
+    if (!customerId) return;
+    const key = `${paymentYear}-${month}`;
+    setManualPaidMonths((current) => {
+      const next = { ...current, [key]: !current[key] };
+      if (!next[key]) delete next[key];
+      window.localStorage.setItem(`customer-payment-month-marks:${customerId}`, JSON.stringify(next));
+      return next;
+    });
+  };
   const nextInvoiceInstallment = installmentRows.filter(({ row }) => row.status !== "paid").sort((a, b) => a.row.dueDate.getTime() - b.row.dueDate.getTime())[0];
   const nextLegacyInstallment = legacyInstallments.filter((row) => row.remainingAmount > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
   const nextInstallment = nextLegacyInstallment || nextInvoiceInstallment;
@@ -250,7 +272,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
           <div>
             <div className="mb-1 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary"><CalendarDays className="h-3.5 w-3.5" />تقييم سنوي</div>
             <h2 className="text-lg font-black">سجل سداد العميل السنوي</h2>
-            <p className="mt-1 text-xs text-muted-foreground">يُحسب الشهر من القسط المستحق وتوزيع السداد عليه، وليس من تاريخ حركة الدفع فقط.</p>
+            <p className="mt-1 text-xs text-muted-foreground">علّم يدويًا الشهور التي تعرف أن العميل سددها. هذه العلامة للمراجعة فقط ولا تسجل دفعة مالية.</p>
           </div>
           <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground">السنة
             <select value={paymentYear} onChange={(event) => setPaymentYear(Number(event.target.value))} className="h-10 rounded-xl bg-foreground/[0.04] px-3 text-sm font-black text-foreground ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">
@@ -263,7 +285,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
           {ARABIC_MONTHS.map((monthName, month) => <button key={monthName} type="button" onClick={() => setSelectedPaymentMonths((current) => current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.includes(month) ? "bg-foreground/[0.08] text-foreground ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>{monthName}</button>)}
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <AnnualMetric label="نسبة الالتزام" value={`${annualCompliance}%`} tone={annualCompliance >= 90 ? "text-success" : annualCompliance >= 75 ? "text-warning" : "text-danger"} />
+          <AnnualMetric label="الشهور المعلّمة" value={`${manuallyMarkedCount} شهر`} tone="text-success" />
+          <AnnualMetric label="نسبة الالتزام المحسوبة" value={`${annualCompliance}%`} tone={annualCompliance >= 90 ? "text-success" : annualCompliance >= 75 ? "text-warning" : "text-danger"} />
           <AnnualMetric label="شهور مدفوعة بالكامل" value={`${paidAnnualMonths} شهر`} tone="text-success" />
           <AnnualMetric label="شهور جزئية" value={`${partialAnnualMonths} شهر`} tone="text-warning" />
           <AnnualMetric label="شهور متأخرة" value={`${overdueAnnualMonths} شهر`} tone="text-danger" />
@@ -274,7 +297,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
             const tone = item.status === "paid" ? "border-success/30 bg-success/[0.08]" : item.status === "partial" ? "border-warning/30 bg-warning/[0.08]" : item.status === "overdue" ? "border-danger/30 bg-danger/[0.08]" : item.status === "upcoming" ? "border-primary/25 bg-primary/[0.06]" : "border-foreground/10 bg-foreground/[0.025]";
             const icon = item.status === "paid" ? <CheckCircle2 className="h-4 w-4 text-success" /> : item.status === "partial" ? <Clock3 className="h-4 w-4 text-warning" /> : item.status === "overdue" ? <AlertCircle className="h-4 w-4 text-danger" /> : <CalendarDays className="h-4 w-4 text-muted-foreground" />;
             const label = item.status === "paid" ? "مدفوع بالكامل" : item.status === "partial" ? "مدفوع جزئيًا" : item.status === "overdue" ? "متأخر" : item.status === "upcoming" ? "قادم" : item.status === "paper" ? "سداد ورقي" : "لا يوجد قسط";
-            return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}{item.paperAmount > 0 && <span className="ms-1 text-primary">· ورقي {fmt(item.paperAmount)}</span>}</div></div>;
+            const marked = Boolean(manualPaidMonths[`${paymentYear}-${item.month}`]);
+            return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${marked ? "border-success/50 bg-success/[0.12]" : tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{marked ? <CheckCircle2 className="h-4 w-4 text-success" /> : icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع الفعلي <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}{item.paperAmount > 0 && <span className="ms-1 text-primary">· ورقي {fmt(item.paperAmount)}</span>}</div><button type="button" onClick={() => toggleManualPaidMonth(item.month)} aria-pressed={marked} className={`mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[11px] font-black ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${marked ? "bg-success text-success-foreground ring-success/40" : "bg-foreground/[0.04] text-muted-foreground ring-foreground/10 hover:bg-success/10 hover:text-success"}`}><CheckCircle2 className="h-3.5 w-3.5" />{marked ? "تم التعليم كسداد · إلغاء" : "علّم الشهر كمدفوع"}</button></div>;
           })}
         </div>
         {visibleAnnualPaymentMonths.length === 0 && <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">حدد شهرًا واحدًا على الأقل لعرض حالته.</div>}
