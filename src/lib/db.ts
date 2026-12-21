@@ -688,6 +688,19 @@ function isOfflineMutationError(error: unknown): boolean {
   return /failed to fetch|network|offline|timed out|timeout|fetch failed|load failed/.test(message);
 }
 
+function explainCustomerSettlementError(error: unknown): Error {
+  const raw = error as { message?: string; details?: string; hint?: string; code?: string } | null;
+  const message = String(raw?.message ?? raw?.details ?? raw?.hint ?? error ?? "").trim();
+  if (/PGRST202|42883|function .*apply_customer_balance_adjustment|could not find the function|schema cache/i.test(`${raw?.code ?? ""} ${message}`)) {
+    return new Error("ميزة تسوية الحساب غير مفعّلة على قاعدة البيانات. شغّل Migration رقم 20270133000000_customer_balance_settlements.sql على Supabase ثم أعد تحميل التطبيق.");
+  }
+  if (/لا تملك صلاحية|صلاحية تسوية|manager|owner/i.test(message)) {
+    return new Error("تسوية الحساب متاحة للمالك أو المدير فقط.");
+  }
+  if (message) return new Error(message);
+  return new Error("تعذر تسجيل التسوية. افتح تفاصيل الخطأ أو راجع اتصال قاعدة البيانات.");
+}
+
 async function enqueueFinancialRpc(name: string, args: Record<string, unknown>): Promise<void> {
   const { enqueueOffline } = await import("@/lib/offline-queue");
   enqueueOffline({
@@ -1044,7 +1057,7 @@ export const db = {
         balanceAfter: Number(data?.balance_after ?? 0) / 100,
       };
     } catch (error) {
-      if (!isOfflineMutationError(error)) throw error;
+      if (!isOfflineMutationError(error)) throw explainCustomerSettlementError(error);
       await enqueueFinancialRpc("apply_customer_balance_adjustment", args);
       throw new Error("تم حفظ طلب التسوية للمزامنة عند عودة الإنترنت");
     }
@@ -1056,7 +1069,7 @@ export const db = {
       if (error) throw error;
       await fetchAll();
     } catch (error) {
-      if (!isOfflineMutationError(error)) throw error;
+      if (!isOfflineMutationError(error)) throw explainCustomerSettlementError(error);
       await enqueueFinancialRpc("void_customer_balance_adjustment", args);
       throw new Error("تم حفظ طلب الإلغاء للمزامنة عند عودة الإنترنت");
     }
