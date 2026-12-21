@@ -53,11 +53,6 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [statusFilter, setStatusFilter] = useState<DetailsStatus>("all");
   const [paymentYear, setPaymentYear] = useState(new Date().getFullYear());
   const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<number[]>(() => Array.from({ length: 12 }, (_, index) => index));
-  const [annualPaymentTarget, setAnnualPaymentTarget] = useState<any | null>(null);
-  const [annualPaymentChoice, setAnnualPaymentChoice] = useState(0);
-  const [annualPaymentAmount, setAnnualPaymentAmount] = useState("");
-  const [annualPaymentDate, setAnnualPaymentDate] = useState(new Date().toISOString().slice(0, 10));
-  const [annualPaymentSubmitting, setAnnualPaymentSubmitting] = useState(false);
   const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
 
@@ -167,21 +162,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     const hasPastDue = [...invoiceRows.map((item) => item.row.dueDate), ...legacyRows.map((row) => new Date(`${String(row.dueDate).slice(0, 10)}T00:00:00`))].some((dueDate) => dueDate < today);
     const paperAmount = paperPayments.filter((payment) => String(payment.paperMonth).slice(0, 7) === `${paymentYear}-${String(month + 1).padStart(2, "0")}`).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const status = dueAmount <= 0 ? (paperAmount > 0 ? "paper" : "none") : remainingAmount <= 0 ? "paid" : paidAmount > 0 ? "partial" : hasPastDue ? "overdue" : "upcoming";
-    return {
-      month,
-      label: ARABIC_MONTHS[month],
-      dueAmount,
-      paidAmount,
-      remainingAmount,
-      paperAmount,
-      status,
-      targets: invoiceRows.filter(({ row }) => row.remainingAmount > 0).map(({ invoice, row }) => ({
-        invoiceId: invoice.id,
-        invoiceNumber: invoiceNumber(invoices, invoice.id),
-        dueDate: row.dueDate.toISOString().slice(0, 10),
-        remainingAmount: row.remainingAmount,
-      })),
-    };
+    return { month, label: ARABIC_MONTHS[month], dueAmount, paidAmount, remainingAmount, paperAmount, status };
   });
   const visibleAnnualPaymentMonths = annualPaymentMonths.filter((item) => selectedPaymentMonths.includes(item.month));
   const dueAnnualMonths = annualPaymentMonths.filter((item) => item.dueAmount > 0);
@@ -189,7 +170,6 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const partialAnnualMonths = dueAnnualMonths.filter((item) => item.status === "partial").length;
   const overdueAnnualMonths = dueAnnualMonths.filter((item) => item.status === "overdue").length;
   const annualCompliance = dueAnnualMonths.length > 0 ? Math.round((paidAnnualMonths / dueAnnualMonths.length) * 100) : 0;
-  const selectedAnnualTarget = annualPaymentTarget?.targets?.[annualPaymentChoice] ?? null;
   const nextInvoiceInstallment = installmentRows.filter(({ row }) => row.status !== "paid").sort((a, b) => a.row.dueDate.getTime() - b.row.dueDate.getTime())[0];
   const nextLegacyInstallment = legacyInstallments.filter((row) => row.remainingAmount > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
   const nextInstallment = nextLegacyInstallment || nextInvoiceInstallment;
@@ -227,41 +207,6 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const toggleFreeze = async () => {
     try { await db.updateCustomer(c.id, { frozen: !c.frozen }); toast.success(c.frozen ? "تم إلغاء تجميد العميل" : "تم تجميد العميل ومنع البيع الآجل له"); }
     catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تغيير حالة العميل"); }
-  };
-
-  const openAnnualPayment = (month: any) => {
-    if (!month.targets?.length) return;
-    setAnnualPaymentTarget(month);
-    setAnnualPaymentChoice(0);
-    setAnnualPaymentAmount(String(month.targets[0].remainingAmount));
-    setAnnualPaymentDate(new Date().toISOString().slice(0, 10));
-  };
-
-  const submitAnnualPayment = async () => {
-    if (!selectedAnnualTarget) return;
-    const amount = Number(annualPaymentAmount);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > selectedAnnualTarget.remainingAmount) {
-      toast.error(`أدخل مبلغًا صحيحًا لا يتجاوز ${fmt(selectedAnnualTarget.remainingAmount)} ج.م`);
-      return;
-    }
-    setAnnualPaymentSubmitting(true);
-    try {
-      await db.recordInvoicePaymentForInstallment({
-        invoiceId: selectedAnnualTarget.invoiceId,
-        customerId: c.id,
-        amount,
-        installmentDueDate: selectedAnnualTarget.dueDate,
-        paidAt: `${annualPaymentDate}T12:00:00`,
-        description: `تحصيل قسط شهر ${annualPaymentTarget.label}`,
-      });
-      toast.success(`تم تسجيل سداد شهر ${annualPaymentTarget.label}`);
-      setAnnualPaymentTarget(null);
-      setDetailsRefresh((value) => value + 1);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تسجيل سداد الشهر المحدد");
-    } finally {
-      setAnnualPaymentSubmitting(false);
-    }
   };
 
   const openLegacyPayment = (row: any) => {
@@ -329,7 +274,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
             const tone = item.status === "paid" ? "border-success/30 bg-success/[0.08]" : item.status === "partial" ? "border-warning/30 bg-warning/[0.08]" : item.status === "overdue" ? "border-danger/30 bg-danger/[0.08]" : item.status === "upcoming" ? "border-primary/25 bg-primary/[0.06]" : "border-foreground/10 bg-foreground/[0.025]";
             const icon = item.status === "paid" ? <CheckCircle2 className="h-4 w-4 text-success" /> : item.status === "partial" ? <Clock3 className="h-4 w-4 text-warning" /> : item.status === "overdue" ? <AlertCircle className="h-4 w-4 text-danger" /> : <CalendarDays className="h-4 w-4 text-muted-foreground" />;
             const label = item.status === "paid" ? "مدفوع بالكامل" : item.status === "partial" ? "مدفوع جزئيًا" : item.status === "overdue" ? "متأخر" : item.status === "upcoming" ? "قادم" : item.status === "paper" ? "سداد ورقي" : "لا يوجد قسط";
-            return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}{item.paperAmount > 0 && <span className="ms-1 text-primary">· ورقي {fmt(item.paperAmount)}</span>}</div>{item.targets.length > 0 && <Button type="button" size="sm" variant="outline" className="mt-3 h-8 w-full rounded-lg text-[11px]" onClick={() => openAnnualPayment(item)}><Banknote className="me-1 h-3.5 w-3.5" />تسجيل سداد</Button>}</div>;
+            return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}{item.paperAmount > 0 && <span className="ms-1 text-primary">· ورقي {fmt(item.paperAmount)}</span>}</div></div>;
           })}
         </div>
         {visibleAnnualPaymentMonths.length === 0 && <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">حدد شهرًا واحدًا على الأقل لعرض حالته.</div>}
@@ -344,7 +289,6 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       <TabsContent value="installments" className="bezel-shell"><div className="bezel-core space-y-4 p-4 sm:p-5"><h2 className="font-black">جدول الأقساط</h2>{paperPayments.length > 0 && <PaperLedgerTable rows={paperPayments} />}{filteredLegacyInstallments.length > 0 && <LegacyInstallmentTable rows={filteredLegacyInstallments} onPay={openLegacyPayment} />}{filteredInvoices.filter((invoice) => invoice.monthlyInstallment > 0).length === 0 && filteredLegacyInstallments.length === 0 && paperPayments.length === 0 ? <EmptyMessage title="لا توجد أقساط أو سجلات ورقية" /> : filteredInvoices.filter((invoice) => invoice.monthlyInstallment > 0).map((invoice) => <div key={invoice.id} className="rounded-xl border border-foreground/10 p-3"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="font-bold">فاتورة #{invoiceNumber(invoices, invoice.id)}</span><span className="text-xs text-muted-foreground">{fmt(invoice.monthlyInstallment)} ج.م شهريًا</span></div><InstallmentScheduleMatrix inv={invoice} customer={c} payments={filteredPayments} /></div>)}</div></TabsContent>
       <TabsContent value="timeline" className="bezel-shell"><div className="bezel-core p-5"><h2 className="mb-4 flex items-center gap-2 font-black"><History className="h-5 w-5 text-primary" />الخط الزمني للحساب</h2>{timeline.length === 0 ? <EmptyMessage title="لا توجد حركات مالية لهذا العميل" /> : <div className="relative space-y-3 border-e-2 border-border/60 pe-5">{timeline.map((entry) => <div key={entry.id} className="relative rounded-xl border border-foreground/10 p-4"><span className="absolute -end-[27px] top-5 h-3 w-3 rounded-full border-2 border-background bg-primary" /><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{entry.kind === "purchase" ? "فاتورة بيع" : entry.kind === "opening" ? "رصيد افتتاحي" : "دفعة"}</span><span className="text-xs text-muted-foreground">{isoToDDMMYYYY(entry.date.slice(0, 10))}</span></div><div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{entry.description}</span><strong className={entry.kind === "payment" ? "text-success" : "text-danger"}>{entry.kind === "payment" ? "−" : "+"} {fmt(entry.amount)} ج.م</strong></div><div className="mt-2 border-t border-foreground/10 pt-2 text-xs text-muted-foreground">الرصيد بعد الحركة: <b className="text-foreground">{fmt(entry.runningBalance)} ج.م</b></div></div>)}</div>}</div></TabsContent>
     </Tabs>
-    <Dialog open={Boolean(annualPaymentTarget)} onOpenChange={(open) => !open && !annualPaymentSubmitting && setAnnualPaymentTarget(null)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>تسجيل سداد شهر {annualPaymentTarget?.label}</DialogTitle><DialogDescription>سيتم ربط الدفعة بالشهر المحدد حتى يظهر في التقييم السنوي بشكل صحيح.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">القسط/الفاتورة<select value={String(annualPaymentChoice)} onChange={(event) => { const next = Number(event.target.value); setAnnualPaymentChoice(next); setAnnualPaymentAmount(String(annualPaymentTarget?.targets?.[next]?.remainingAmount ?? "")); }} disabled={annualPaymentSubmitting} className="mt-1 flex h-11 w-full rounded-2xl bg-foreground/[0.035] px-4 text-sm ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">{annualPaymentTarget?.targets?.map((target: any, index: number) => <option key={`${target.invoiceId}-${target.dueDate}`} value={index}>فاتورة #{target.invoiceNumber} · استحقاق {isoToDDMMYYYY(target.dueDate)} · متبقي {fmt(target.remainingAmount)} ج.م</option>)}</select></label><label className="block text-sm font-bold">تاريخ السداد<DatePickerField value={annualPaymentDate} onChange={setAnnualPaymentDate} placeholder="اختر تاريخ السداد" disabled={annualPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ المدفوع<Input type="number" min="0.01" step="0.01" max={selectedAnnualTarget?.remainingAmount ?? undefined} value={annualPaymentAmount} onChange={(event) => setAnnualPaymentAmount(event.target.value)} disabled={annualPaymentSubmitting} /></label><div className="rounded-xl bg-foreground/[0.04] p-3 text-sm">سيتم تسجيلها على شهر <b>{annualPaymentTarget?.label}</b>، والمتبقي قبل السداد: <b>{fmt(selectedAnnualTarget?.remainingAmount ?? 0)} ج.م</b></div></div><DialogFooter><Button variant="outline" onClick={() => setAnnualPaymentTarget(null)} disabled={annualPaymentSubmitting}>إلغاء</Button><Button onClick={submitAnnualPayment} disabled={annualPaymentSubmitting}>{annualPaymentSubmitting ? "جاري التسجيل..." : "تأكيد سداد الشهر"}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={Boolean(legacyPaymentRow)} onOpenChange={(open) => !open && !legacyPaymentSubmitting && setLegacyPaymentRow(null)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>تسجيل سداد قسط قديم</DialogTitle><DialogDescription>حدد تاريخ السداد الحقيقي والمبلغ المدفوع للقسط رقم {legacyPaymentRow?.installmentNumber}.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">تاريخ السداد<DatePickerField value={legacyPaymentDate} onChange={setLegacyPaymentDate} placeholder="اختر تاريخ السداد" disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ المدفوع<Input type="number" min="0.01" step="0.01" max={legacyPaymentRow?.remainingAmount ?? undefined} value={legacyPaymentAmount} onChange={(event) => setLegacyPaymentAmount(event.target.value)} disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">ملاحظات اختيارية<Input value={legacyPaymentNotes} onChange={(event) => setLegacyPaymentNotes(event.target.value)} disabled={legacyPaymentSubmitting} placeholder="مثال: تم السداد من الدفتر الورقي" /></label><div className="rounded-xl bg-foreground/[0.04] p-3 text-sm">المتبقي قبل السداد: <b>{fmt(legacyPaymentRow?.remainingAmount ?? 0)} ج.م</b></div></div><DialogFooter><Button variant="outline" onClick={() => setLegacyPaymentRow(null)} disabled={legacyPaymentSubmitting}>إلغاء</Button><Button onClick={payLegacyInstallment} disabled={legacyPaymentSubmitting}>{legacyPaymentSubmitting ? "جاري التسجيل..." : "تأكيد السداد"}</Button></DialogFooter></DialogContent></Dialog>
     <ViewInvoiceDialog inv={viewInvoice} invoiceNo={viewInvoice ? invoiceNumber(invoices, viewInvoice.id) : undefined} customer={c} items={data.invoiceItems.filter((item) => item.invoiceId === viewInvoice?.id)} payments={customerPayments} onClose={() => setViewInvoice(null)} />
   </main></PageTransition></AppShell>;

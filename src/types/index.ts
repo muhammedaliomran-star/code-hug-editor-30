@@ -170,7 +170,6 @@ export interface Payment {
   paymentMethod?: string;
   accountId?: string | null;
   referenceNumber?: string | null;
-  installmentDueDate?: string | null;
   voided?: boolean;
 }
 
