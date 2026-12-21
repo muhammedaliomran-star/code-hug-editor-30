@@ -24,12 +24,13 @@ import { StarRating } from "@/components/StarRating";
 import { usePrivacy } from "@/lib/privacy";
 import { useLocation, useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
-import { ArrowRight, Banknote, BookOpen, CalendarDays, Eye, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, WalletCards, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Banknote, BookOpen, CalendarDays, CheckCircle2, Clock3, Eye, FileDown, Filter, History, Lock, Pencil, Phone, Receipt, RotateCcw, Share2, User, WalletCards, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 type DetailsStatus = "all" | "paid" | "partial" | "overdue" | "cancelled";
 const LEGACY_MONTHLY_INSTALLMENT = 500;
+const ARABIC_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 
 export default function CustomerDetailsPage({ customerId: customerIdProp }: { customerId?: string } = {}) {
   const data = useDB();
@@ -50,6 +51,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [statusFilter, setStatusFilter] = useState<DetailsStatus>("all");
+  const [paymentYear, setPaymentYear] = useState(new Date().getFullYear());
+  const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<number[]>(() => Array.from({ length: 12 }, (_, index) => index));
   const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
 
@@ -146,6 +149,27 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const timelinePayments = filteredPayments.filter((payment) => !(payment as any).downPayment);
   const timeline = buildTimeline(c, filteredInvoices, timelinePayments);
   const installmentRows = invoices.flatMap((invoice) => calculateInstallmentSchedule(invoice, payments).map((row) => ({ invoice, row })));
+  const annualPaymentMonths = Array.from({ length: 12 }, (_, month) => {
+    const invoiceRows = installmentRows.filter(({ row }) => row.dueDate.getFullYear() === paymentYear && row.dueDate.getMonth() === month);
+    const legacyRows = legacyInstallments.filter((row) => {
+      const dueDate = new Date(`${String(row.dueDate).slice(0, 10)}T00:00:00`);
+      return dueDate.getFullYear() === paymentYear && dueDate.getMonth() === month;
+    });
+    const dueAmount = invoiceRows.reduce((sum, item) => sum + Number(item.row.dueAmount || 0), 0) + legacyRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const paidAmount = invoiceRows.reduce((sum, item) => sum + Number(item.row.paidAmount || 0), 0) + legacyRows.reduce((sum, row) => sum + Number(row.paidAmount || 0), 0);
+    const remainingAmount = Math.max(0, dueAmount - paidAmount);
+    const today = new Date();
+    const hasPastDue = [...invoiceRows.map((item) => item.row.dueDate), ...legacyRows.map((row) => new Date(`${String(row.dueDate).slice(0, 10)}T00:00:00`))].some((dueDate) => dueDate < today);
+    const paperAmount = paperPayments.filter((payment) => String(payment.paperMonth).slice(0, 7) === `${paymentYear}-${String(month + 1).padStart(2, "0")}`).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const status = dueAmount <= 0 ? (paperAmount > 0 ? "paper" : "none") : remainingAmount <= 0 ? "paid" : paidAmount > 0 ? "partial" : hasPastDue ? "overdue" : "upcoming";
+    return { month, label: ARABIC_MONTHS[month], dueAmount, paidAmount, remainingAmount, paperAmount, status };
+  });
+  const visibleAnnualPaymentMonths = annualPaymentMonths.filter((item) => selectedPaymentMonths.includes(item.month));
+  const dueAnnualMonths = annualPaymentMonths.filter((item) => item.dueAmount > 0);
+  const paidAnnualMonths = dueAnnualMonths.filter((item) => item.status === "paid").length;
+  const partialAnnualMonths = dueAnnualMonths.filter((item) => item.status === "partial").length;
+  const overdueAnnualMonths = dueAnnualMonths.filter((item) => item.status === "overdue").length;
+  const annualCompliance = dueAnnualMonths.length > 0 ? Math.round((paidAnnualMonths / dueAnnualMonths.length) * 100) : 0;
   const nextInvoiceInstallment = installmentRows.filter(({ row }) => row.status !== "paid").sort((a, b) => a.row.dueDate.getTime() - b.row.dueDate.getTime())[0];
   const nextLegacyInstallment = legacyInstallments.filter((row) => row.remainingAmount > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
   const nextInstallment = nextLegacyInstallment || nextInvoiceInstallment;
@@ -220,6 +244,43 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><MetricCard mini icon={Receipt} label="إجمالي المديونية" value={metrics.totalCharged} tone="info" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={Banknote} label="إجمالي المسدد" value={metrics.totalPaid} tone="positive" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={Receipt} label="المتبقي" value={metrics.balance} tone={metrics.balance > 0 ? "danger" : "positive"} format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={WalletCards} label="إجمالي الخصومات والتسويات" value={c.balanceAdjustment ?? 0} tone="warning" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={CalendarDays} label="أقصى تأخير" value={metrics.worstLate} tone={metrics.worstLate > 0 ? "warning" : "neutral"} format={(value) => value ? `${value} يوم` : "—"} /></section>
     <section className="grid gap-2 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4 sm:grid-cols-3"><div><div className="text-xs text-muted-foreground">مقدمات الفواتير</div><b className="text-success">{fmt(downPaymentTotal)} ج.م</b></div><div><div className="text-xs text-muted-foreground">دفعات لاحقة</div><b className="text-success">{fmt(laterPaymentsTotal)} ج.م</b></div><div><div className="text-xs text-muted-foreground">سندات قبض مستقلة</div><b className="text-success">{fmt(standaloneReceiptTotal)} ج.م</b></div></section>
     <section className="grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-success/20 bg-success/5 p-4"><div className="text-xs text-muted-foreground">آخر دفعة</div><div className="mt-1 text-lg font-black text-success">{lastPayment ? `${fmt(lastPayment.amount)} ج.م` : "لا توجد دفعات"}</div><div className="text-xs text-muted-foreground">{lastPayment ? isoToDDMMYYYY(lastPayment.paidAt.slice(0, 10)) : "سجّل أول دفعة للعميل"}</div></div><div className="rounded-2xl border border-warning/20 bg-warning/5 p-4"><div className="text-xs text-muted-foreground">القسط القادم</div><div className="mt-1 text-lg font-black text-warning">{nextInstallment ? `${fmt(nextLegacyInstallment ? nextLegacyInstallment.remainingAmount : nextInvoiceInstallment!.row.remainingAmount)} ج.م` : "لا يوجد قسط قادم"}</div><div className="text-xs text-muted-foreground">{nextInstallment ? `${isoToDDMMYYYY((nextLegacyInstallment ? nextLegacyInstallment.dueDate : nextInvoiceInstallment!.row.dueDate.toISOString()).slice(0, 10))} · ${nextLegacyInstallment ? "حساب قديم" : `فاتورة #${invoiceNumber(invoices, nextInvoiceInstallment!.invoice.id)}`}` : "الحساب مسدد أو لا توجد فاتورة تقسيط"}</div></div></section>
+    <section className="bezel-shell">
+      <div className="bezel-core space-y-5 p-4 sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="mb-1 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary"><CalendarDays className="h-3.5 w-3.5" />تقييم سنوي</div>
+            <h2 className="text-lg font-black">سجل سداد العميل السنوي</h2>
+            <p className="mt-1 text-xs text-muted-foreground">يُحسب الشهر من القسط المستحق وتوزيع السداد عليه، وليس من تاريخ حركة الدفع فقط.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground">السنة
+            <select value={paymentYear} onChange={(event) => setPaymentYear(Number(event.target.value))} className="h-10 rounded-xl bg-foreground/[0.04] px-3 text-sm font-black text-foreground ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">
+              {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - 5 + index).map((year) => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="تحديد شهور التقييم">
+          <button type="button" onClick={() => setSelectedPaymentMonths(Array.from({ length: 12 }, (_, index) => index))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.length === 12 ? "bg-primary text-primary-foreground ring-primary/40" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>كل الشهور</button>
+          {ARABIC_MONTHS.map((monthName, month) => <button key={monthName} type="button" onClick={() => setSelectedPaymentMonths((current) => current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.includes(month) ? "bg-foreground/[0.08] text-foreground ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>{monthName}</button>)}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <AnnualMetric label="نسبة الالتزام" value={`${annualCompliance}%`} tone={annualCompliance >= 90 ? "text-success" : annualCompliance >= 75 ? "text-warning" : "text-danger"} />
+          <AnnualMetric label="شهور مدفوعة بالكامل" value={`${paidAnnualMonths} شهر`} tone="text-success" />
+          <AnnualMetric label="شهور جزئية" value={`${partialAnnualMonths} شهر`} tone="text-warning" />
+          <AnnualMetric label="شهور متأخرة" value={`${overdueAnnualMonths} شهر`} tone="text-danger" />
+          <AnnualMetric label="إجمالي المدفوع" value={`${fmt(dueAnnualMonths.reduce((sum, item) => sum + item.paidAmount, 0))} ج.م`} tone="text-primary" />
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          {visibleAnnualPaymentMonths.map((item) => {
+            const tone = item.status === "paid" ? "border-success/30 bg-success/[0.08]" : item.status === "partial" ? "border-warning/30 bg-warning/[0.08]" : item.status === "overdue" ? "border-danger/30 bg-danger/[0.08]" : item.status === "upcoming" ? "border-primary/25 bg-primary/[0.06]" : "border-foreground/10 bg-foreground/[0.025]";
+            const icon = item.status === "paid" ? <CheckCircle2 className="h-4 w-4 text-success" /> : item.status === "partial" ? <Clock3 className="h-4 w-4 text-warning" /> : item.status === "overdue" ? <AlertCircle className="h-4 w-4 text-danger" /> : <CalendarDays className="h-4 w-4 text-muted-foreground" />;
+            const label = item.status === "paid" ? "مدفوع بالكامل" : item.status === "partial" ? "مدفوع جزئيًا" : item.status === "overdue" ? "متأخر" : item.status === "upcoming" ? "قادم" : item.status === "paper" ? "سداد ورقي" : "لا يوجد قسط";
+            return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}{item.paperAmount > 0 && <span className="ms-1 text-primary">· ورقي {fmt(item.paperAmount)}</span>}</div></div>;
+          })}
+        </div>
+        {visibleAnnualPaymentMonths.length === 0 && <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">حدد شهرًا واحدًا على الأقل لعرض حالته.</div>}
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-muted-foreground"><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-success" />مدفوع بالكامل</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-warning" />جزئي</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-danger" />متأخر</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-primary" />قادم</span></div>
+      </div>
+    </section>
     <section className="grid gap-4 lg:grid-cols-[0.85fr_1.5fr]"><div className="bezel-shell"><div className="bezel-core p-4 sm:p-5"><div className="mb-2 flex items-center justify-between"><h2 className="font-black">حالة الشهور</h2><span className="text-xs text-muted-foreground">الدفتر والقسط القديم</span></div><div className="relative h-56"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={paperStats.donut} dataKey="value" nameKey="name" innerRadius={62} outerRadius={84} paddingAngle={3} stroke="none">{paperStats.donut.map((entry) => <Cell key={entry.name} fill={entry.color} />)}</Pie><Tooltip formatter={(value: any, name: any) => [`${Number(value)} شهر`, name]} /></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-2xl font-black tabular-nums">{paperStats.paidMonths}</span><span className="text-xs text-muted-foreground">شهر مدفوع</span></div></div><div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{paperStats.donut.map((entry) => <span key={entry.name} className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color }} />{entry.name}</span>)}</div></div></div><div className="bezel-shell"><div className="bezel-core p-4 sm:p-5"><div className="mb-2 flex items-center justify-between"><h2 className="font-black">دفعات الدفتر الورقي</h2><span className="text-xs text-muted-foreground">آخر 12 شهرًا</span></div><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={paperStats.monthly} margin={{ top: 12, right: 4, left: -18, bottom: 0 }}><CartesianGrid vertical={false} stroke="hsl(var(--border) / 0.35)" /><XAxis dataKey="label" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value: any) => [`${fmt(Number(value))} ج.م`, "السداد"]} cursor={{ fill: "hsl(var(--foreground) / 0.04)" }} /><Bar dataKey="amount" fill="#6675ee" radius={[4, 4, 0, 0]} maxBarSize={16} /></BarChart></ResponsiveContainer></div><div className="mt-2 text-center text-xs text-muted-foreground">إجمالي السداد الورقي المسجل: <b className="text-foreground">{fmt(paperStats.paperTotal)} ج.م</b></div></div></div></section>
     <section className="bezel-shell"><div className="bezel-core space-y-3 p-4"><div className="flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-black"><Filter className="h-4 w-4 text-primary" />تصفية كشف الحساب</h2>{(dateFrom || dateTo || statusFilter !== "all") && <Button variant="ghost" size="sm" onClick={() => { setDateFrom(""); setDateTo(""); setStatusFilter("all"); }}><X className="me-1 h-4 w-4" />مسح الفلاتر</Button>}</div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><label className="space-y-1 text-xs font-bold text-muted-foreground">من تاريخ<DatePickerField value={dateFrom} onChange={setDateFrom} placeholder="اختر تاريخ البداية" /></label><label className="space-y-1 text-xs font-bold text-muted-foreground">إلى تاريخ<DatePickerField value={dateTo} onChange={setDateTo} placeholder="اختر تاريخ النهاية" /></label><label className="space-y-1 text-xs font-bold text-muted-foreground">الحالة<select className="mt-1 flex h-11 w-full rounded-2xl bg-foreground/[0.035] px-4 text-sm ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as DetailsStatus)}><option value="all">كل الحالات</option><option value="paid">مسدد</option><option value="partial">جزئي / مستحق</option><option value="overdue">متأخر</option><option value="cancelled">ملغى</option></select></label><div className="flex items-end text-xs text-muted-foreground sm:col-span-2 lg:col-span-2">عرض {filteredInvoices.length} فاتورة و{filteredPayments.length} دفعة من كشف العميل</div></div></div></section>
     <Tabs value={tab} onValueChange={setTab} className="space-y-4"><TabsList className="grid h-auto w-full grid-cols-2 gap-1 overflow-hidden rounded-2xl p-1 sm:grid-cols-4"><TabsTrigger value="invoices"><Receipt className="me-2 h-4 w-4" />الفواتير</TabsTrigger><TabsTrigger value="payments"><Banknote className="me-2 h-4 w-4" />الدفعات</TabsTrigger><TabsTrigger value="installments"><CalendarDays className="me-2 h-4 w-4" />الأقساط</TabsTrigger><TabsTrigger value="timeline"><History className="me-2 h-4 w-4" />سجل الحساب</TabsTrigger></TabsList>
@@ -235,6 +296,10 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
 
 function CustomerDetailsLoading() {
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl"><div className="h-10 w-2/3 animate-pulse rounded-xl bg-foreground/10" /><div className="h-32 animate-pulse rounded-3xl bg-foreground/10" /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /><div className="h-24 animate-pulse rounded-2xl bg-foreground/10" /></div><div className="h-64 animate-pulse rounded-3xl bg-foreground/10" /></main></PageTransition></AppShell>;
+}
+
+function AnnualMetric({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-3 text-right"><span className="block text-[11px] text-muted-foreground">{label}</span><strong className={`mt-1 block text-lg font-black tabular-nums ${tone}`}>{value}</strong></div>;
 }
 
 function LegacyInstallmentTable({ rows, onPay }: { rows: any[]; onPay: (row: any) => void }) {
