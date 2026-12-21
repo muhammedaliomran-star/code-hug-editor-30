@@ -40,6 +40,7 @@ function SalesDraftsPage() {
   const [datePreset, setDatePreset] = useState<DraftDatePreset>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -101,6 +102,7 @@ function SalesDraftsPage() {
   }, [data.customers, dateFrom, dateTo, drafts, filter, query]);
 
   const cancel = async (draft: SalesDraft) => {
+    if (cancellingId) return;
     const approved = await confirm({
       title: "إلغاء المسودة وتحرير الحجز",
       description: `سيتم تحرير ${reservationQuantity(draft)} وحدة${draft.depositTotal > 0 ? ` ورد العربون ${fmt(draft.depositTotal)} ج.م` : ""}. هل تريد المتابعة؟`,
@@ -108,12 +110,15 @@ function SalesDraftsPage() {
       confirmLabel: "إلغاء المسودة",
     });
     if (!approved) return;
+    setCancellingId(draft.id);
     try {
       await db.cancelSalesDraft(draft.id, true);
+      await load();
       setDrafts((current) => current.filter((item) => item.id !== draft.id));
       setSelectedDraft(null);
       toast.success("تم إلغاء المسودة وتحرير الكمية");
     } catch (error: any) { toast.error(error?.message ?? "تعذر إلغاء المسودة"); }
+    finally { setCancellingId(null); }
   };
 
   const continueDraft = (draft: SalesDraft) => {
