@@ -88,10 +88,10 @@ function InvoicesPage() {
   const { activeBranchId, activeBranch, mainBranchId, isAllBranches } = useActiveBranch();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
-  // The invoices screen opens on today's completed sales by default. The
-  // payment-type filter remains "all", so both cash and installment invoices
-  // are included.
-  const [tab, setTab] = useState<Tab>("settled");
+  // The sales total includes every invoice in the selected period. Start on
+  // the matching "all" view so fully-paid invoices are not hidden by the
+  // active-only tab on first load.
+  const [tab, setTab] = useState<Tab>("all");
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [viewInv, setViewInv] = useState<Invoice | null>(null);
   const [editInv, setEditInv] = useState<Invoice | null>(null);
@@ -344,9 +344,29 @@ function InvoicesPage() {
     navigate({ to: "/invoices/new" });
   };
 
+  // This is the single source of truth for the period shown on this page.
+  // Previously the cards used every invoice while the table used the selected
+  // date range, which made a paid invoice appear in the total but disappear
+  // from the list.
+  const periodInvoices = useMemo(() => {
+    const fromTs = dateFrom
+      ? new Date(dateFrom.getFullYear(), dateFrom.getMonth(), dateFrom.getDate()).getTime()
+      : null;
+    const toTs = dateTo
+      ? new Date(dateTo.getFullYear(), dateTo.getMonth(), dateTo.getDate(), 23, 59, 59, 999).getTime()
+      : null;
+
+    return data.invoices.filter((invoice) => {
+      const createdAt = new Date(invoice.createdAt).getTime();
+      if (fromTs !== null && createdAt < fromTs) return false;
+      if (toTs !== null && createdAt > toTs) return false;
+      return true;
+    });
+  }, [data.invoices, dateFrom, dateTo]);
+
   const counts = useMemo(() => {
     let active = 0, overdue = 0, settled = 0, cancelled = 0, archived = 0, deleted = 0;
-    for (const i of data.invoices) {
+    for (const i of periodInvoices) {
       if (i.deleted) { deleted++; continue; }
       if (i.archived) { archived++; continue; }
       if (i.status === "cancelled") { cancelled++; continue; }
@@ -356,8 +376,8 @@ function InvoicesPage() {
       else if (daysLate(i) > 0) { overdue++; active++; }
       else active++;
     }
-    return { active, overdue, settled, cancelled, archived, deleted, all: data.invoices.filter((i) => !i.deleted && Number(i.total ?? 0) > 0).length };
-  }, [data.invoices, data.returns]);
+    return { active, overdue, settled, cancelled, archived, deleted, all: periodInvoices.filter((i) => !i.deleted && Number(i.total ?? 0) > 0).length };
+  }, [periodInvoices]);
 
   const stats = useMemo(() => {
     const now = new Date();
@@ -366,13 +386,12 @@ function InvoicesPage() {
     
     let totalPaid = 0;
     let totalSales = 0;
-    const liveInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
+    const liveInvoices = periodInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
     let invoiceCount = liveInvoices.length;
     let overdueCount = 0;
     let monthCollections = 0;
     let activeSalesTotal = 0;
     let monthSales = 0;
-
     for (const i of liveInvoices) {
       totalSales += i.total;
       totalPaid += i.paid;
@@ -391,7 +410,6 @@ function InvoicesPage() {
       const d = new Date(p.paidAt);
       if (d >= monthStart && d <= monthEnd) monthCollections += p.amount;
     }
-
     const collectionRate = totalSales > 0 ? (totalPaid / totalSales) * 100 : 0;
     const avgInvoiceValue = invoiceCount > 0 ? totalSales / invoiceCount : 0;
 
@@ -406,7 +424,7 @@ function InvoicesPage() {
       avgInvoiceValue, 
       monthSales 
     };
-  }, [data.invoices, data.payments]);
+  }, [periodInvoices, data.payments]);
 
   const applyDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
