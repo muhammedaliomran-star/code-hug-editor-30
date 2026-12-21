@@ -413,10 +413,33 @@ function InvoicesPage() {
       }
     }
 
-    for (const p of data.payments) {
-      if (p.voided) continue;
-      const d = new Date(p.paidAt);
-      if (d >= monthStart && d <= monthEnd) monthCollections += p.amount;
+    // Keep this card aligned with the Payments page. The old implementation
+    // read only `payments`, which omitted independent receipt vouchers and
+    // therefore showed a smaller number than the actual cash collected.
+    const linkedInvoiceNumbers = new Set(
+      data.paymentVouchers
+        .filter((voucher) => voucher.invoiceNumber !== null && voucher.invoiceNumber !== undefined)
+        .map((voucher) => String(voucher.invoiceNumber)),
+    );
+
+    for (const voucher of data.paymentVouchers) {
+      if (voucher.type !== "receipt" || (voucher.status ?? "active") !== "active") continue;
+      const d = new Date(`${voucher.voucherDate.slice(0, 10)}T12:00:00`);
+      if (d >= monthStart && d <= monthEnd) monthCollections += Number(voucher.amount) || 0;
+    }
+
+    // A fully paid cash invoice is displayed as a receipt on the Payments
+    // page when it has no linked voucher. Add it here too, but only once.
+    for (const invoice of liveInvoices) {
+      const invoiceDate = invoice.date || invoice.createdAt;
+      const invoiceNo = String(invoiceNumber(data.invoices, invoice.id));
+      const isInstantSale = invoice.monthlyInstallment <= 0
+        && invoice.total > 0
+        && invoice.paid >= invoice.total - 0.01;
+      const d = new Date(`${invoiceDate.slice(0, 10)}T12:00:00`);
+      if (isInstantSale && !linkedInvoiceNumbers.has(invoiceNo) && d >= monthStart && d <= monthEnd) {
+        monthCollections += invoice.total;
+      }
     }
     const collectionRate = totalSales > 0 ? (totalPaid / totalSales) * 100 : 0;
     const avgInvoiceValue = invoiceCount > 0 ? totalSales / invoiceCount : 0;
@@ -432,7 +455,7 @@ function InvoicesPage() {
       avgInvoiceValue, 
       monthSales 
     };
-  }, [periodInvoices, data.payments]);
+  }, [periodInvoices, data.invoices, data.paymentVouchers]);
 
   const applyDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
