@@ -391,13 +391,21 @@ function InvoicesPage() {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    // Cards must use the same date range selected above. Previously this card
+    // always used the current month, even when the page was filtered to today.
+    const periodStart = dateFrom
+      ? new Date(dateFrom.getFullYear(), dateFrom.getMonth(), dateFrom.getDate())
+      : null;
+    const periodEnd = dateTo
+      ? new Date(dateTo.getFullYear(), dateTo.getMonth(), dateTo.getDate(), 23, 59, 59, 999)
+      : null;
     
     let totalPaid = 0;
     let totalSales = 0;
     const liveInvoices = periodInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
     let invoiceCount = liveInvoices.length;
     let overdueCount = 0;
-    let monthCollections = 0;
+    let periodCollections = 0;
     let activeSalesTotal = 0;
     let monthSales = 0;
     for (const i of liveInvoices) {
@@ -425,7 +433,9 @@ function InvoicesPage() {
     for (const voucher of data.paymentVouchers) {
       if (voucher.type !== "receipt" || (voucher.status ?? "active") !== "active") continue;
       const d = new Date(`${voucher.voucherDate.slice(0, 10)}T12:00:00`);
-      if (d >= monthStart && d <= monthEnd) monthCollections += Number(voucher.amount) || 0;
+      if ((!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd)) {
+        periodCollections += Number(voucher.amount) || 0;
+      }
     }
 
     // A fully paid cash invoice is displayed as a receipt on the Payments
@@ -437,8 +447,9 @@ function InvoicesPage() {
         && invoice.total > 0
         && invoice.paid >= invoice.total - 0.01;
       const d = new Date(`${invoiceDate.slice(0, 10)}T12:00:00`);
-      if (isInstantSale && !linkedInvoiceNumbers.has(invoiceNo) && d >= monthStart && d <= monthEnd) {
-        monthCollections += invoice.total;
+      if (isInstantSale && !linkedInvoiceNumbers.has(invoiceNo)
+        && (!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd)) {
+        periodCollections += invoice.total;
       }
     }
     const collectionRate = totalSales > 0 ? (totalPaid / totalSales) * 100 : 0;
@@ -449,13 +460,23 @@ function InvoicesPage() {
       totalSales, 
       invoiceCount, 
       overdueCount, 
-      monthCollections, 
+      periodCollections,
       activeSalesTotal, 
       collectionRate, 
       avgInvoiceValue, 
       monthSales 
     };
-  }, [periodInvoices, data.invoices, data.paymentVouchers]);
+  }, [periodInvoices, data.invoices, data.paymentVouchers, dateFrom, dateTo]);
+
+  const collectionsLabel = datePreset === "today"
+    ? "تحصيلات اليوم"
+    : datePreset === "week"
+      ? "تحصيلات الأسبوع"
+      : datePreset === "month"
+        ? "تحصيلات الشهر"
+        : datePreset === "custom"
+          ? "تحصيلات الفترة"
+          : "إجمالي التحصيلات";
 
   const applyDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
@@ -664,7 +685,7 @@ function InvoicesPage() {
         </div>
         <div className="grid auto-rows-fr grid-cols-2 gap-3 lg:grid-cols-5">
           <MetricCard mini className="h-full" icon={AlertCircle} label="الفواتير المتأخرة" value={stats.overdueCount} tone="danger" format={(n) => String(Math.round(n))} masked={privacy} />
-          <MetricCard mini className="h-full" icon={CalendarDays} label="تحصيلات الشهر" value={stats.monthCollections} tone="positive" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
+          <MetricCard mini className="h-full" icon={CalendarDays} label={collectionsLabel} value={stats.periodCollections} tone="positive" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
           <MetricCard mini className="h-full" icon={TrendingUp} label="نسبة التحصيل" value={stats.collectionRate} tone={stats.collectionRate >= 80 ? "positive" : stats.collectionRate > 0 ? "warning" : "neutral"} format={(n) => `%${n.toFixed(1)}`} masked={privacy} />
           <MetricCard mini className="h-full" icon={FileText} label="متوسط الفاتورة" value={stats.avgInvoiceValue} format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
           <MetricCard mini className="h-full" icon={CalendarDays} label="مبيعات الشهر" value={stats.monthSales} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
