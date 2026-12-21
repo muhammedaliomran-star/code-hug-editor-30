@@ -1179,6 +1179,29 @@ export const db = {
     expiresAt?: string | null;
   }): Promise<{ id: string; draftNumber: number }> {
     const id = input.id ?? crypto.randomUUID();
+    // Resuming a draft must update the existing record. Calling
+    // create_sales_draft with an existing id intentionally used to be a no-op,
+    // which made the editor look successful while keeping the old items.
+    if (input.id) {
+      await this.updateSalesDraftItems(input.id, {
+        customerId: input.customerId,
+        total: input.total,
+        discountPct: input.discountPct,
+        discountAmount: input.discountAmount,
+        taxPct: input.taxPct,
+        taxAmount: input.taxAmount,
+        notes: input.notes,
+        items: input.items,
+        expiresAt: input.expiresAt,
+        deposit: input.deposit,
+        depositMethod: input.depositMethod,
+        depositAccountId: input.depositAccountId,
+        depositReference: input.depositReference,
+      });
+      const drafts = await this.listSalesDrafts();
+      const updated = drafts.find((draft) => draft.id === input.id);
+      return { id: input.id, draftNumber: updated?.draftNumber ?? 0 };
+    }
     const rpcArgs = {
       p_draft_id: id,
       p_customer_id: input.customerId ?? null,
@@ -1245,6 +1268,10 @@ export const db = {
     notes?: string | null;
     items: Array<{ name: string; cost: number; price: number; quantity: number; discountPct?: number; taxPct?: number; stockId?: string | null }>;
     expiresAt?: string | null;
+    deposit?: number;
+    depositMethod?: string;
+    depositAccountId?: string | null;
+    depositReference?: string | null;
   }) {
     const { error } = await (supabase.rpc as any)("update_sales_draft_items", {
       p_draft_id: id,
@@ -1267,6 +1294,10 @@ export const db = {
         stock_item_id: item.stockId ?? null,
       })),
       p_expires_at: input.expiresAt ?? null,
+      p_deposit: (input.deposit ?? 0) * 100,
+      p_deposit_method: input.depositMethod ?? "cash",
+      p_deposit_account_id: input.depositAccountId ?? null,
+      p_deposit_reference: input.depositReference ?? null,
     });
     if (error) throw error;
     await fetchAll();

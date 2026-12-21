@@ -731,6 +731,9 @@ function NewInvoicePage() {
           taxAmount: taxValue,
           notes: productNotes,
           expiresAt: getDraftExpiry(draftExpiryPreset, draftCustomExpiry),
+          deposit: Math.max(0, Number(draftDeposit || 0)),
+          depositMethod: draftDepositMethod,
+          depositReference: draftDepositReference || null,
           items: invoiceInput.items,
         }), await db.convertSalesDraft(activeDraftId, {
           invoiceId: workflowInvoiceId,
