@@ -2287,21 +2287,27 @@ export const db = {
     await fetchAll();
   },
   async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null; paidAt?: string }): Promise<string> {
+    const invoice = cache.invoices.find((row) => row.id === invoiceId);
+    if (!invoice) throw new Error("الفاتورة غير موجودة");
     const rpcArgs = {
       p_invoice_id: invoiceId,
+      p_customer_id: invoice.customerId,
       p_amount: (amount ?? 0) * 100,
       p_payment_id: crypto.randomUUID(),
+      p_voucher_id: crypto.randomUUID(),
       p_paid_at: details?.paidAt ?? new Date().toISOString(),
       p_payment_method: details?.paymentMethod ?? "cash",
       p_account_id: details?.accountId ?? null,
-      p_reference_number: details?.referenceNumber ?? null,
+      p_description: details?.referenceNumber
+        ? `تحصيل دفعة فاتورة — ${details.referenceNumber}`
+        : "تحصيل دفعة فاتورة",
     };
     try {
-      const { error } = await supabase.rpc("record_invoice_payment", rpcArgs);
+      const { error } = await (supabase.rpc as any)("record_invoice_payment_with_voucher", rpcArgs);
       if (error) throw error;
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
-      await enqueueFinancialRpc("record_invoice_payment", rpcArgs);
+      await enqueueFinancialRpc("record_invoice_payment_with_voucher", rpcArgs);
       return rpcArgs.p_payment_id;
     }
     await fetchAll();

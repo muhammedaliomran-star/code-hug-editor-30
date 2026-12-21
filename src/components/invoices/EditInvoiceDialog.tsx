@@ -90,6 +90,25 @@ export function EditInvoiceDialog({ inv, invoiceNo, onClose }: { inv: Invoice | 
           stockId: p.stockId ?? null,
         })),
       });
+
+      // The invoice workflow stores the down payment in the invoice baseline,
+      // but it is not a `payments` row. Record only the newly added amount as
+      // a receipt voucher so it appears in Payments and treasury exactly once.
+      const addedDownPayment = Math.max(0, Number(down || 0) - Number(inv.downPayment || 0));
+      if (addedDownPayment > 0) {
+        await data.addPaymentVoucher({
+          customerId: inv.customerId,
+          supplierId: null,
+          amount: addedDownPayment,
+          type: "receipt",
+          paymentMethod: inv.downPaymentMethod || "cash",
+          accountId: inv.downPaymentAccountId || "acc-cash-main",
+          description: `مقدم تعديل فاتورة${invoiceNo ? ` #${invoiceNo}` : ""}`,
+          voucherDate: format(new Date(), "yyyy-MM-dd"),
+          paymentId: null,
+          status: "active",
+        });
+      }
       toast.success("تم تحديث الفاتورة");
       onClose();
     } catch (error: any) {
