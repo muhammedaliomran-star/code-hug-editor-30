@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { useDB, db, fmt } from "@/lib/store";
 import type { SalesDraft } from "@/types";
 import { DatePickerField } from "@/components/DatePickerField";
@@ -30,7 +29,6 @@ export default function SalesDrafts() {
 
 function SalesDraftsPage() {
   const data = useDB();
-  const confirm = useConfirm();
   const [drafts, setDrafts] = useState<SalesDraft[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get("filter") ?? "");
@@ -103,12 +101,12 @@ function SalesDraftsPage() {
 
   const cancel = async (draft: SalesDraft) => {
     if (cancellingId) return;
-    const approved = await confirm({
-      title: "إلغاء المسودة وتحرير الحجز",
-      description: `سيتم تحرير ${reservationQuantity(draft)} وحدة${draft.depositTotal > 0 ? ` ورد العربون ${fmt(draft.depositTotal)} ج.م` : ""}. هل تريد المتابعة؟`,
-      tone: "danger",
-      confirmLabel: "إلغاء المسودة",
-    });
+    // This action can be launched from inside the draft details Dialog. Using
+    // the global nested AlertDialog here could leave the second modal unable
+    // to receive focus/clicks, making the button appear unresponsive.
+    const approved = window.confirm(
+      `سيتم تحرير ${reservationQuantity(draft)} وحدة${draft.depositTotal > 0 ? ` ورد العربون ${fmt(draft.depositTotal)} ج.م` : ""}. هل تريد إلغاء المسودة؟`,
+    );
     if (!approved) return;
     setCancellingId(draft.id);
     try {
