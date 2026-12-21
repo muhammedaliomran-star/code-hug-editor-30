@@ -344,6 +344,14 @@ function InvoicesPage() {
     navigate({ to: "/invoices/new" });
   };
 
+  const branchScopedInvoices = useMemo(() => {
+    if (branchFilter !== "all") {
+      return data.invoices.filter((invoice) => getInvoiceBranchId(invoice.id) === branchFilter);
+    }
+    if (isAllBranches || activeBranchId === "all") return data.invoices;
+    return getInvoicesForBranch(activeBranchId, data.invoices, mainBranchId);
+  }, [data.invoices, branchFilter, isAllBranches, activeBranchId, mainBranchId]);
+
   // This is the single source of truth for the period shown on this page.
   // Previously the cards used every invoice while the table used the selected
   // date range, which made a paid invoice appear in the total but disappear
@@ -356,13 +364,13 @@ function InvoicesPage() {
       ? new Date(dateTo.getFullYear(), dateTo.getMonth(), dateTo.getDate(), 23, 59, 59, 999).getTime()
       : null;
 
-    return data.invoices.filter((invoice) => {
-      const createdAt = new Date(invoice.createdAt).getTime();
+    return branchScopedInvoices.filter((invoice) => {
+      const createdAt = new Date(invoice.date || invoice.createdAt).getTime();
       if (fromTs !== null && createdAt < fromTs) return false;
       if (toTs !== null && createdAt > toTs) return false;
       return true;
     });
-  }, [data.invoices, dateFrom, dateTo]);
+  }, [branchScopedInvoices, dateFrom, dateTo]);
 
   const counts = useMemo(() => {
     let active = 0, overdue = 0, settled = 0, cancelled = 0, archived = 0, deleted = 0;
@@ -486,7 +494,10 @@ function InvoicesPage() {
       .sort((a, b) => +new Date(b.date || b.createdAt) - +new Date(a.date || a.createdAt));
   }, [data, q, tab, dateFrom, dateTo, customerFilter, paymentFilter, invoicePaymentStatusFilter, branchFilter, isAllBranches, activeBranchId, mainBranchId, shopSettings.invoicePrefix]);
 
-  const serverPagingEligible = true;
+  // Invoice branch assignments are maintained locally for backwards
+  // compatibility. Server-side paging cannot see that mapping and can omit
+  // valid invoices from the page, so use the already unified local result.
+  const serverPagingEligible = false;
   useEffect(() => {
     if (!serverPagingEligible) {
       setServerPageRows(null);
