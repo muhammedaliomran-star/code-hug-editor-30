@@ -68,7 +68,7 @@ export function getCustomerAccountSummary(customer: Customer, invoices: Invoice[
   const customerInvoices = invoices.filter((inv) => inv.customerId === customer.id);
   const totalInvoiced = customerInvoices.reduce((sum, inv) => sum + (inv.total || 0), 0);
   const totalPaid = customerInvoices.reduce((sum, inv) => sum + (inv.paid || 0), 0);
-  const currentDebt = Math.max(0, (customer.openingBalance || 0) + totalInvoiced - totalPaid);
+  const currentDebt = Math.max(0, (customer.openingBalance || 0) + totalInvoiced - totalPaid - Math.max(0, customer.balanceAdjustment || 0));
 
   const activeInvoices = customerInvoices.filter(
     (inv) => inv.status !== "cancelled" && (inv.paid || 0) < inv.total,

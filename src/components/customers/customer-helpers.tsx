@@ -63,10 +63,11 @@ export function customerMetrics(invoices: Invoice[], c: Customer, standaloneRece
   const mine = invoices.filter((i) => i.customerId === c.id);
   const totalCharged = mine.reduce((s, i) => s + i.total, 0) + (c.openingBalance || 0);
   const totalPaid = mine.reduce((s, i) => s + i.paid, 0) + standaloneReceipts;
-  const balance = Math.max(0, totalCharged - totalPaid);
+  const adjustment = Math.max(0, c.balanceAdjustment ?? 0);
+  const balance = Math.max(0, totalCharged - totalPaid - adjustment);
   const worstLate = Math.max(0, ...mine.map(daysLate));
   const paidPct =
-    totalCharged > 0 ? Math.min(100, Math.round((totalPaid / totalCharged) * 100)) : 0;
+    totalCharged > 0 ? Math.min(100, Math.round(((totalPaid + adjustment) / totalCharged) * 100)) : 0;
   return { balance, worstLate, paidPct, totalCharged, totalPaid };
 }
 

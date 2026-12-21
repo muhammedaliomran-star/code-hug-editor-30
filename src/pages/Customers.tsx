@@ -92,6 +92,7 @@ import { StarRating } from "@/components/StarRating";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CustomerTypeBadge } from "@/components/CustomerTypeBadge";
 import { recordAuditLog } from "@/lib/audit";
+import { CustomerDebtSettlementDialog } from "@/components/customers/CustomerDebtSettlementDialog";
 
 // Extracted components
 import { CustomerDialog } from "@/components/customers/CustomerDialog";
@@ -154,6 +155,7 @@ function CustomersPage() {
   const [permanentDeleteCustomer, setPermanentDeleteCustomer] = useState<Customer | null>(null);
   const [permanentDeletePin, setPermanentDeletePin] = useState("");
   const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
+  const [settlementFor, setSettlementFor] = useState<{ customer: Customer; balance: number } | null>(null);
 
   useEffect(() => {
     const requestedFilter = new URLSearchParams(location.search).get("filter");
@@ -852,6 +854,11 @@ function CustomersPage() {
                            <span className={cn(privacy && "privacy-blur")}>مسدد<br /><b className="text-success">{fmt(m.totalPaid)} ج.م</b></span>
                            <span className={cn(privacy && "privacy-blur")}>متبقي<br /><b className={overdue7 ? "text-danger" : "text-foreground"}>{fmt(Math.max(0, m.balance))} ج.م</b></span>
                          </div>
+                         {(c.balanceAdjustment ?? 0) > 0 && (
+                           <div className="mt-2 rounded-lg bg-warning/10 px-2 py-1 text-center text-[10px] font-bold text-warning">
+                             تسوية حساب: {fmt(c.balanceAdjustment ?? 0)} ج.م
+                           </div>
+                         )}
                          <Progress value={m.paidPct} className="mt-2.5 h-1" />
                       </div>
 
@@ -877,6 +884,11 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setHistoryFor(c)}>
                               <Eye className="me-2 h-4 w-4 text-primary" /> سجل المدفوعات
                             </DropdownMenuItem>
+                            {m.balance > 0.01 && !c.archived && (
+                              <DropdownMenuItem onClick={() => setSettlementFor({ customer: c, balance: m.balance })}>
+                                <Wallet className="me-2 h-4 w-4 text-warning" /> تسوية/خصم من الحساب
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem asChild>
                               <Link to="/customers/$customerId" params={{ customerId: c.id }}>
                                 <Info className="me-2 h-4 w-4" /> تفاصيل العميل
@@ -1062,6 +1074,12 @@ function CustomersPage() {
         balance={cardFor?.balance ?? 0}
         open={!!cardFor}
         onOpenChange={(o) => !o && setCardFor(null)}
+      />
+      <CustomerDebtSettlementDialog
+        customer={settlementFor?.customer ?? null}
+        balance={settlementFor?.balance ?? 0}
+        open={!!settlementFor}
+        onOpenChange={(open) => !open && setSettlementFor(null)}
       />
     </>
   );

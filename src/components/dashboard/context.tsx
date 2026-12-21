@@ -184,7 +184,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       .filter((invoice) => invoice.customerId === customer.id && isActiveInvoice(invoice))
       .reduce((subtotal, invoice) => subtotal + Math.max(0, invoice.total - invoice.paid), 0);
     const openingDebt = Math.max(0, (customer.openingBalance || 0) - (standaloneReceiptsByCustomer.get(customer.id) ?? 0));
-    return sum + invoiceDebt + openingDebt;
+    return sum + Math.max(0, invoiceDebt + openingDebt - Math.max(0, customer.balanceAdjustment || 0));
   }, 0);
 
   const rangeCollections = useMemo(() => {

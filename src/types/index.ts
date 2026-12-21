@@ -107,6 +107,8 @@ export interface Customer {
   creditLimit: number;
   dueDay: number;
   openingBalance: number;
+  /** Cumulative approved customer-level discounts/write-offs, in display currency. */
+  balanceAdjustment?: number;
   nationalId?: string;
   paperLedgerNumber?: string;
   segment?: CustomerSegment;
@@ -504,6 +506,9 @@ export interface DBState {
   carriers: ShipmentCarrier[];
   zones: ShippingZone[];
   shipments: Shipment[];
+  applyCustomerBalanceAdjustment: (input: { customerId: string; amount: number; kind?: "discount" | "write_off"; reason: string; notes?: string | null; operationId?: string }) => Promise<{ adjustmentId: string; appliedAmount: number; balanceAfter: number }>;
+  voidCustomerBalanceAdjustment: (adjustmentId: string, reason?: string) => Promise<void>;
+  listCustomerBalanceAdjustments: (customerId: string) => Promise<Array<{ id: string; amount: number; kind: "discount" | "write_off"; reason: string; notes: string | null; status: "active" | "voided"; createdAt: string; voidedAt: string | null; voidReason: string | null }>>;
 
   loading: boolean;
   fetchErrors: string[];

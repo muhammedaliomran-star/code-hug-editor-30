@@ -124,6 +124,13 @@ describe("getCustomerAccountSummary", () => {
     expect(result.currentDebt).toBe(0);
   });
 
+  it("subtracts an approved customer-level discount from current debt", () => {
+    const customer = makeCustomer({ balanceAdjustment: 2500 });
+    const invoices = [makeInvoice({ total: 5000, paid: 0 })];
+    const result = getCustomerAccountSummary(customer, invoices);
+    expect(result.currentDebt).toBe(2500);
+  });
+
   it("counts active vs completed invoices", () => {
     const customer = makeCustomer();
     const invoices = [

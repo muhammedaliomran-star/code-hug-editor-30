@@ -194,7 +194,9 @@ async function fetchAllInner() {
       notes: r.notes, frozen: r.frozen,
       address: r.address, joiningDate: r.joining_date,
       creditLimit: Number(r.credit_limit ?? 0) / 100, dueDay: r.due_day ?? 1,
-      openingBalance: Number(r.opening_balance ?? 0) / 100, nationalId: r.national_id,
+      openingBalance: Number(r.opening_balance ?? 0) / 100,
+      balanceAdjustment: Number((r as any).balance_adjustment ?? 0) / 100,
+      nationalId: r.national_id,
       customerCode: r.customer_code, paperLedgerNumber: r.paper_ledger_number,
       segment: r.customer_segment ?? "regular", assignedStaffId: r.assigned_staff_id,
       preferredContact: r.preferred_contact ?? "whatsapp", preferredPaymentMethod: r.preferred_payment_method ?? "cash",
@@ -457,7 +459,9 @@ export async function invalidateCache(table?: string) {
         notes: r.notes, frozen: r.frozen,
         address: r.address, joiningDate: r.joining_date,
         creditLimit: Number(r.credit_limit ?? 0) / 100, dueDay: r.due_day ?? 1,
-        openingBalance: Number(r.opening_balance ?? 0) / 100, nationalId: r.national_id,
+        openingBalance: Number(r.opening_balance ?? 0) / 100,
+        balanceAdjustment: Number((r as any).balance_adjustment ?? 0) / 100,
+        nationalId: r.national_id,
         customerCode: r.customer_code, paperLedgerNumber: r.paper_ledger_number,
         segment: r.customer_segment ?? "regular", assignedStaffId: r.assigned_staff_id,
         preferredContact: r.preferred_contact ?? "whatsapp", preferredPaymentMethod: r.preferred_payment_method ?? "cash",
@@ -705,6 +709,7 @@ export const db = {
         rating: Number(c.rating ?? 0), status: c.status ?? "neutral", customerType: c.customer_type ?? "installment",
         notes: c.notes ?? null, frozen: Boolean(c.frozen), address: c.address ?? null, joiningDate: c.joining_date,
         creditLimit: Number(c.credit_limit ?? 0) / 100, dueDay: Number(c.due_day ?? 1), openingBalance: Number(c.opening_balance ?? 0) / 100,
+        balanceAdjustment: Number(c.balance_adjustment ?? 0) / 100,
         nationalId: c.national_id ?? undefined, paperLedgerNumber: c.paper_ledger_number ?? undefined,
         createdAt: c.created_at,
       },
@@ -1018,6 +1023,58 @@ export const db = {
     }
     if (!updated) throw new Error("تعذر العثور على العميل أو لا تملك صلاحية تعديله");
     await fetchAll();
+  },
+  async applyCustomerBalanceAdjustment(input: { customerId: string; amount: number; kind?: "discount" | "write_off"; reason: string; notes?: string | null; operationId?: string }) {
+    const operationId = input.operationId ?? crypto.randomUUID();
+    const args = {
+      p_customer_id: input.customerId,
+      p_amount: Math.round((input.amount ?? 0) * 100),
+      p_kind: input.kind ?? "write_off",
+      p_reason: input.reason,
+      p_notes: input.notes ?? null,
+      p_operation_id: operationId,
+    };
+    try {
+      const { data, error } = await (supabase.rpc as any)("apply_customer_balance_adjustment", args);
+      if (error) throw error;
+      await fetchAll();
+      return {
+        adjustmentId: String(data?.adjustment_id ?? ""),
+        appliedAmount: Number(data?.applied_amount ?? 0) / 100,
+        balanceAfter: Number(data?.balance_after ?? 0) / 100,
+      };
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("apply_customer_balance_adjustment", args);
+      throw new Error("تم حفظ طلب التسوية للمزامنة عند عودة الإنترنت");
+    }
+  },
+  async voidCustomerBalanceAdjustment(adjustmentId: string, reason = "إلغاء تسوية مديونية العميل") {
+    const args = { p_adjustment_id: adjustmentId, p_reason: reason };
+    try {
+      const { error } = await (supabase.rpc as any)("void_customer_balance_adjustment", args);
+      if (error) throw error;
+      await fetchAll();
+    } catch (error) {
+      if (!isOfflineMutationError(error)) throw error;
+      await enqueueFinancialRpc("void_customer_balance_adjustment", args);
+      throw new Error("تم حفظ طلب الإلغاء للمزامنة عند عودة الإنترنت");
+    }
+  },
+  async listCustomerBalanceAdjustments(customerId: string) {
+    const { data, error } = await (supabase.rpc as any)("list_customer_balance_adjustments", { p_customer_id: customerId });
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((row) => ({
+      id: row.id,
+      amount: Number(row.amount ?? 0) / 100,
+      kind: row.kind === "discount" ? ("discount" as const) : ("write_off" as const),
+      reason: row.reason ?? "",
+      notes: row.notes ?? null,
+      status: row.status === "voided" ? ("voided" as const) : ("active" as const),
+      createdAt: row.created_at,
+      voidedAt: row.voided_at ?? null,
+      voidReason: row.void_reason ?? null,
+    }));
   },
   async removeCustomer(id: string) {
     const { error } = await supabase.from("customers").delete().eq("id", id);
@@ -3285,5 +3342,8 @@ export function useDB(): DBState {
     updateShipment: db.updateShipment,
     updateShipmentStatus: db.updateShipmentStatus,
     settleCarrierCollections: db.settleCarrierCollections,
+    applyCustomerBalanceAdjustment: db.applyCustomerBalanceAdjustment,
+    voidCustomerBalanceAdjustment: db.voidCustomerBalanceAdjustment,
+    listCustomerBalanceAdjustments: db.listCustomerBalanceAdjustments,
   };
 }

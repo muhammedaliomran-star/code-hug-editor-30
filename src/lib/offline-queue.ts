@@ -118,6 +118,8 @@ const ALLOWED_OFFLINE_RPCS = new Set([
   "create_sales_draft",
   "cancel_sales_draft",
   "convert_sales_draft",
+  "apply_customer_balance_adjustment",
+  "void_customer_balance_adjustment",
 ]);
 
 
