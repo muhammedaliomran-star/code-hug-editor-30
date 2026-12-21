@@ -230,6 +230,7 @@ async function fetchAllInner() {
       paymentMethod: (r as any).payment_method ?? "cash",
       accountId: (r as any).account_id ?? null,
       referenceNumber: (r as any).reference_number ?? null,
+      installmentDueDate: (r as any).installment_due_date ?? null,
       voided: Boolean((r as any).voided),
     })),
     expenses: (e.data ?? []).map((r: TableRow<"expenses">) => ({
@@ -3117,6 +3118,33 @@ export const db = {
     if (error) throw error;
     await fetchAll();
     return data?.id as string | undefined;
+  },
+  async recordInvoicePaymentForInstallment(input: {
+    invoiceId: string;
+    customerId: string;
+    amount: number;
+    installmentDueDate: string;
+    paidAt: string;
+    paymentMethod?: string;
+    accountId?: string | null;
+    description?: string | null;
+  }): Promise<{ paymentId: string; voucherId: string }> {
+    const rpcArgs = {
+      p_invoice_id: input.invoiceId,
+      p_customer_id: input.customerId,
+      p_amount: (input.amount ?? 0) * 100,
+      p_installment_due_date: input.installmentDueDate,
+      p_paid_at: input.paidAt,
+      p_payment_method: input.paymentMethod ?? "cash",
+      p_account_id: input.accountId ?? null,
+      p_description: input.description ?? "تحصيل قسط محدد",
+      p_payment_id: crypto.randomUUID(),
+      p_voucher_id: crypto.randomUUID(),
+    };
+    const { data, error } = await (supabase.rpc as any)("record_invoice_payment_for_installment", rpcArgs);
+    if (error) throw error;
+    await fetchAll();
+    return { paymentId: data?.payment_id ?? rpcArgs.p_payment_id, voucherId: data?.voucher_id ?? rpcArgs.p_voucher_id };
   },
   async updateWarehouseItem(id: string, patch: Partial<{
     name: string; quantity: number; unitCost: number; salePrice: number;

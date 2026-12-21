@@ -16,7 +16,7 @@ export interface InstallmentRow {
   daysLate: number;
 }
 
-export function calculateInstallmentSchedule(inv: Invoice, payments: { invoiceId: string; amount: number; paidAt: string }[]): InstallmentRow[] {
+export function calculateInstallmentSchedule(inv: Invoice, payments: { invoiceId: string; amount: number; paidAt: string; installmentDueDate?: string | null }[]): InstallmentRow[] {
   if (!inv || inv.monthlyInstallment <= 0) return [];
 
   const totalCredit = Math.max(0, inv.total - inv.downPayment);
@@ -29,7 +29,13 @@ export function calculateInstallmentSchedule(inv: Invoice, payments: { invoiceId
   // In our system, inv.paid includes downPayment + subsequent payments.
   const paidForInstallments = Math.max(0, inv.paid - inv.downPayment);
 
-  let remainingPool = paidForInstallments;
+  const explicitlyAllocated = payments
+    .filter((payment) => payment.invoiceId === inv.id && payment.installmentDueDate)
+    .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount || 0)), 0);
+  const unallocatedPool = payments
+    .filter((payment) => payment.invoiceId === inv.id && !payment.installmentDueDate)
+    .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount || 0)), 0);
+  let remainingPool = Math.max(0, unallocatedPool - Math.max(0, explicitlyAllocated - paidForInstallments));
   let remainingCredit = totalCredit;
   const rows: InstallmentRow[] = [];
 
@@ -50,8 +56,12 @@ export function calculateInstallmentSchedule(inv: Invoice, payments: { invoiceId
     const dueAmount = Math.min(installmentAmount, remainingCredit);
     remainingCredit -= dueAmount;
 
-    const paidAmount = Math.min(dueAmount, remainingPool);
-    remainingPool = Math.max(0, remainingPool - paidAmount);
+    const explicitAmount = payments
+      .filter((payment) => payment.invoiceId === inv.id && payment.installmentDueDate && String(payment.installmentDueDate).slice(0, 10) === dueDate.toISOString().slice(0, 10))
+      .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount || 0)), 0);
+    const paidAmount = Math.min(dueAmount, explicitAmount + remainingPool);
+    const fifoAmount = Math.max(0, paidAmount - explicitAmount);
+    remainingPool = Math.max(0, remainingPool - fifoAmount);
 
     const remainingAmount = Math.max(0, dueAmount - paidAmount);
 
