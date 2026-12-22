@@ -10,6 +10,7 @@ type TableRow<T extends keyof Database["public"]["Tables"]> =
 type VoucherRow = TableRow<"payment_vouchers"> & {
   party_name?: string | null;
   party_phone?: string | null;
+  invoice_id?: string | null;
 };
 /** courier_token lands in generated types on next regen; read tolerantly meanwhile. */
 type CarrierRow = TableRow<"shipping_carriers"> & {
@@ -358,6 +359,7 @@ async function fetchAllInner() {
       paymentMethod: r.payment_method, description: r.description,
       voucherDate: r.voucher_date, createdAt: r.created_at, partyName: r.party_name, partyPhone: r.party_phone,
       paymentId: (r as any).payment_id ?? null,
+      invoiceId: (r as any).invoice_id ?? null,
       createdBy: (r as any).created_by ?? null,
       createdByName: (r as any).created_by_name ?? null,
       voucherNumber: r.voucher_number == null ? null : Number(r.voucher_number),
@@ -501,6 +503,7 @@ export async function invalidateCache(table?: string) {
         description: r.description, voucherDate: r.voucher_date, createdAt: r.created_at,
         partyName: r.party_name, partyPhone: r.party_phone,
         paymentId: (r as any).payment_id ?? null,
+        invoiceId: (r as any).invoice_id ?? null,
         accountId: (r as any).account_id ?? null,
         status: ((r as any).status ?? "active") as "active" | "voided",
         voidedAt: (r as any).voided_at ?? null,
@@ -1892,21 +1895,25 @@ export const db = {
     if (error) throw error;
     const rawRows = (data ?? []) as Array<any>;
     const paymentIds = rawRows.map((row) => row.payment_id).filter(Boolean);
+    const directInvoiceIds = rawRows.map((row) => row.invoice_id).filter(Boolean);
     const invoiceByPayment = new Map<string, string | number | null>();
+    const linkedInvoiceIds = new Set<string>(directInvoiceIds);
+    let linkedPaymentRows: Array<{ id: string; invoice_id: string | null }> = [];
     if (paymentIds.length) {
       const { data: payments, error: paymentsError } = await supabase
         .from("payments")
         .select("id,invoice_id")
         .in("id", paymentIds);
       if (paymentsError) throw paymentsError;
-      const invoiceIds = (payments ?? []).map((payment: any) => payment.invoice_id).filter(Boolean);
-      const { data: invoices, error: invoicesError } = invoiceIds.length
-        ? await supabase.from("invoices").select("id,invoice_number").in("id", invoiceIds)
-        : { data: [], error: null };
-      if (invoicesError) throw invoicesError;
-      const invoiceNumbers = new Map((invoices ?? []).map((invoice: any) => [invoice.id, invoice.invoice_number]));
-      for (const payment of payments ?? []) invoiceByPayment.set(payment.id, invoiceNumbers.get(payment.invoice_id) ?? null);
+      linkedPaymentRows = (payments ?? []) as Array<{ id: string; invoice_id: string | null }>;
+      for (const payment of linkedPaymentRows) if (payment.invoice_id) linkedInvoiceIds.add(payment.invoice_id);
     }
+    const { data: linkedInvoices, error: linkedInvoicesError } = linkedInvoiceIds.size
+      ? await supabase.from("invoices").select("id,invoice_number").in("id", Array.from(linkedInvoiceIds))
+      : { data: [], error: null };
+    if (linkedInvoicesError) throw linkedInvoicesError;
+    const invoiceNumbers = new Map((linkedInvoices ?? []).map((invoice: any) => [invoice.id, invoice.invoice_number]));
+    for (const payment of linkedPaymentRows) invoiceByPayment.set(payment.id, invoiceNumbers.get(payment.invoice_id) ?? null);
     const rows = rawRows.map((row) => ({
       id: row.id,
       customerId: row.customer_id,
@@ -1918,9 +1925,12 @@ export const db = {
       voucherDate: row.voucher_date,
       createdAt: row.created_at,
       paymentId: row.payment_id ?? null,
+      invoiceId: row.invoice_id ?? null,
       createdBy: row.created_by ?? null,
       createdByName: row.created_by_name ?? null,
-      invoiceNumber: row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
+      invoiceNumber: row.invoice_id
+        ? invoiceNumbers.get(row.invoice_id) ?? null
+        : row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
       voucherNumber: row.voucher_number == null ? null : Number(row.voucher_number),
       accountId: row.account_id ?? null,
       status: (row.status ?? "active") as "active" | "voided",

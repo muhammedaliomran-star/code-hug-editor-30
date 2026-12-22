@@ -781,8 +781,8 @@ export default function PaymentsPage() {
                             {format(new Date(voucher.voucherDate), "dd MMMM yyyy", { locale: ar })}
                           </span>
                           <span className="text-[11px]">إنشاء: {format(new Date(voucher.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</span>
-                          <span className={cn("text-[10px] font-bold", voucher.paymentId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
-                            {voucher.paymentId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
+                          <span className={cn("text-[10px] font-bold", voucher.paymentId || voucher.invoiceId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
+                            {voucher.paymentId || voucher.invoiceId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
                           </span>
                           <span className="flex items-center gap-1 truncate max-w-[200px]">
                             <Receipt className="h-3 w-3" />
