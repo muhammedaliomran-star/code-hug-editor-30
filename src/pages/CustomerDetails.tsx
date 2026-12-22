@@ -54,6 +54,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [paymentYear, setPaymentYear] = useState(new Date().getFullYear());
   const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<number[]>(() => Array.from({ length: 12 }, (_, index) => index));
   const [manualPaidMonths, setManualPaidMonths] = useState<Record<string, boolean>>({});
+  const [manualPaymentStartDate, setManualPaymentStartDate] = useState("");
   const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
 
@@ -62,8 +63,10 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     try {
       const stored = window.localStorage.getItem(`customer-payment-month-marks:${customerId}`);
       setManualPaidMonths(stored ? JSON.parse(stored) : {});
+      setManualPaymentStartDate(window.localStorage.getItem(`customer-payment-review-start:${customerId}`) ?? "");
     } catch {
       setManualPaidMonths({});
+      setManualPaymentStartDate("");
     }
   }, [customerId]);
 
@@ -161,7 +164,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const timeline = buildTimeline(c, filteredInvoices, timelinePayments);
   const installmentRows = invoices.flatMap((invoice) => calculateInstallmentSchedule(invoice, payments).map((row) => ({ invoice, row })));
   const firstInvoiceDate = invoices.map((invoice) => invoice.date || invoice.createdAt).filter(Boolean).sort()[0];
-  const customerStartDate = c.joiningDate || firstInvoiceDate || c.createdAt;
+  const automaticStartDate = c.joiningDate || firstInvoiceDate || c.createdAt;
+  const customerStartDate = manualPaymentStartDate || automaticStartDate;
   const customerStart = new Date(`${String(customerStartDate).slice(0, 10)}T00:00:00`);
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
@@ -197,6 +201,13 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       window.localStorage.setItem(`customer-payment-month-marks:${customerId}`, JSON.stringify(next));
       return next;
     });
+  };
+  const updateManualPaymentStartDate = (value: string) => {
+    setManualPaymentStartDate(value);
+    if (!customerId || typeof window === "undefined") return;
+    const storageKey = `customer-payment-review-start:${customerId}`;
+    if (value) window.localStorage.setItem(storageKey, value);
+    else window.localStorage.removeItem(storageKey);
   };
   const nextInvoiceInstallment = installmentRows.filter(({ row }) => row.status !== "paid").sort((a, b) => a.row.dueDate.getTime() - b.row.dueDate.getTime())[0];
   const nextLegacyInstallment = legacyInstallments.filter((row) => row.remainingAmount > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
@@ -285,11 +296,17 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
             <p className="mt-1 text-xs text-muted-foreground">علّم يدويًا الشهور التي تعرف أن العميل سددها. هذه العلامة للمراجعة فقط ولا تسجل دفعة مالية.</p>
             <p className="mt-2 text-xs font-bold text-primary">بداية التعامل: {isoToDDMMYYYY(String(customerStartDate).slice(0, 10))} · الفترة المحسوبة: {eligibleAnnualPaymentMonths.length > 0 ? `${eligibleAnnualPaymentMonths[0].label} – ${eligibleAnnualPaymentMonths[eligibleAnnualPaymentMonths.length - 1].label}` : "لا توجد شهور مكتملة بعد"}</p>
           </div>
-          <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground">السنة
-            <select value={paymentYear} onChange={(event) => setPaymentYear(Number(event.target.value))} className="h-10 rounded-xl bg-foreground/[0.04] px-3 text-sm font-black text-foreground ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">
-              {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - 5 + index).map((year) => <option key={year} value={year}>{year}</option>)}
-            </select>
-          </label>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs font-bold text-muted-foreground">السنة
+              <select value={paymentYear} onChange={(event) => setPaymentYear(Number(event.target.value))} className="mt-1 h-10 rounded-xl bg-foreground/[0.04] px-3 text-sm font-black text-foreground ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">
+                {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - 5 + index).map((year) => <option key={year} value={year}>{year}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-muted-foreground">بداية فترة التقييم
+              <DatePickerField value={manualPaymentStartDate} onChange={updateManualPaymentStartDate} placeholder="تلقائي من بيانات العميل" />
+            </label>
+            {manualPaymentStartDate && <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => updateManualPaymentStartDate("")}>رجوع للتلقائي</Button>}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="تحديد شهور التقييم">
           <button type="button" onClick={() => setSelectedPaymentMonths(eligibleAnnualPaymentMonths.map((item) => item.month))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.length === eligibleAnnualPaymentMonths.length ? "bg-primary text-primary-foreground ring-primary/40" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>كل الشهور المكتملة</button>
