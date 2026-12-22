@@ -977,6 +977,10 @@ function InvoicesPage() {
                           <div className={cn("text-numeric font-bold", privacy && "privacy-blur")}>{fmt(inv.total)}</div>
                         </div>
                         <div className="flex flex-col text-right">
+                          <div className="text-[10px] text-muted-foreground mb-0.5">المدفوع</div>
+                          <div className={cn("text-numeric font-bold text-success", privacy && "privacy-blur")}>{fmt(inv.paid)}</div>
+                        </div>
+                        <div className="flex flex-col text-right">
                           <div className="text-[10px] text-muted-foreground mb-0.5">المتبقي</div>
                           <div className={cn("text-numeric text-xl font-extrabold", remaining > 0 ? "text-danger" : "text-success", privacy && "privacy-blur")}>{fmt(remaining)}</div>
                         </div>
