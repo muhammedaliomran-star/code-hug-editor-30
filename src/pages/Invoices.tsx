@@ -971,18 +971,18 @@ function InvoicesPage() {
 
                     {/* المبالغ */}
                     <div className="min-w-0 w-full md:w-auto">
-                      <div className="flex items-center justify-between md:justify-start gap-4">
-                        <div className="flex flex-col text-right">
+                      <div className="grid grid-cols-3 items-center gap-4">
+                        <div className="flex flex-col items-center text-center">
                           <div className="text-[10px] text-muted-foreground mb-0.5">الإجمالي</div>
-                          <div className={cn("text-numeric font-bold", privacy && "privacy-blur")}>{fmt(inv.total)}</div>
+                          <div className={cn("text-numeric font-bold tabular-nums", privacy && "privacy-blur")}>{fmt(inv.total)}</div>
                         </div>
-                        <div className="flex flex-col text-right">
+                        <div className="flex flex-col items-center text-center">
                           <div className="text-[10px] text-muted-foreground mb-0.5">المدفوع</div>
-                          <div className={cn("text-numeric font-bold text-success", privacy && "privacy-blur")}>{fmt(inv.paid)}</div>
+                          <div className={cn("text-numeric font-bold tabular-nums text-success", privacy && "privacy-blur")}>{fmt(inv.paid)}</div>
                         </div>
-                        <div className="flex flex-col text-right">
+                        <div className="flex flex-col items-center text-center">
                           <div className="text-[10px] text-muted-foreground mb-0.5">المتبقي</div>
-                          <div className={cn("text-numeric text-xl font-extrabold", remaining > 0 ? "text-danger" : "text-success", privacy && "privacy-blur")}>{fmt(remaining)}</div>
+                          <div className={cn("text-numeric text-xl font-extrabold tabular-nums", remaining > 0 ? "text-danger" : "text-success", privacy && "privacy-blur")}>{fmt(remaining)}</div>
                         </div>
                       </div>
                     </div>
