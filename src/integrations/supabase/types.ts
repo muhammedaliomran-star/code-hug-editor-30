@@ -4930,6 +4930,10 @@ export type Database = {
       update_sales_draft_items: {
         Args: {
           p_customer_id?: string
+          p_deposit?: number
+          p_deposit_account_id?: string
+          p_deposit_method?: string
+          p_deposit_reference?: string
           p_discount_amount?: number
           p_discount_pct?: number
           p_draft_id: string
