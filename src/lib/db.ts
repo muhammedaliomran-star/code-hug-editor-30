@@ -750,6 +750,43 @@ export const db = {
     };
   },
 
+  async getCustomerInstallmentPlan(customerId: string): Promise<any | null> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_installment_plan", { p_customer_id: customerId });
+    if (error) throw error;
+    if (!data) return null;
+    return {
+      id: data.id,
+      customerId: data.customer_id,
+      mode: data.mode ?? "flexible",
+      monthlyAmount: Number(data.monthly_amount_cents ?? 0) / 100,
+      targetMonths: Number(data.target_months ?? 0),
+      firstDueDate: data.first_due_date,
+      isActive: Boolean(data.is_active),
+      updatedAt: data.updated_at,
+    };
+  },
+
+  async saveCustomerInstallmentPlan(customerId: string, plan: { monthlyAmount: number; targetMonths: number; firstDueDate: string; mode?: "flexible" | "fixed" }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("upsert_customer_installment_plan", {
+      p_customer_id: customerId,
+      p_monthly_amount: plan.monthlyAmount,
+      p_target_months: plan.targetMonths,
+      p_first_due_date: plan.firstDueDate,
+      p_mode: plan.mode ?? "flexible",
+    });
+    if (error) throw error;
+    return {
+      id: data?.id,
+      customerId: data?.customer_id ?? customerId,
+      mode: data?.mode ?? plan.mode ?? "flexible",
+      monthlyAmount: Number(data?.monthly_amount_cents ?? Math.round(plan.monthlyAmount * 100)) / 100,
+      targetMonths: Number(data?.target_months ?? plan.targetMonths),
+      firstDueDate: data?.first_due_date ?? plan.firstDueDate,
+      isActive: Boolean(data?.is_active ?? true),
+      updatedAt: data?.updated_at ?? new Date().toISOString(),
+    };
+  },
+
   async getCustomerPaperLedger(customerId: string): Promise<{ customer: any; legacyInstallments: any[]; paperPayments: any[] }> {
     const { data, error } = await (supabase.rpc as any)("get_customer_paper_ledger", { p_customer_id: customerId });
     if (error) throw error;

@@ -55,6 +55,12 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const [selectedPaymentMonths, setSelectedPaymentMonths] = useState<number[]>(() => Array.from({ length: 12 }, (_, index) => index));
   const [manualPaidMonths, setManualPaidMonths] = useState<Record<string, boolean>>({});
   const [manualPaymentStartDate, setManualPaymentStartDate] = useState("");
+  const [installmentPlan, setInstallmentPlan] = useState<any | null>(null);
+  const [planDialogOpen, setPlanDialogOpen] = useState(false);
+  const [planMonthlyAmount, setPlanMonthlyAmount] = useState("");
+  const [planTargetMonths, setPlanTargetMonths] = useState("6");
+  const [planFirstDueDate, setPlanFirstDueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [planSaving, setPlanSaving] = useState(false);
   const customerId = customerIdProp ?? pathname.match(/^\/customers\/([^/]+)$/)?.[1];
   const customer = data.customers.find((item) => item.id === customerId);
 
@@ -69,6 +75,13 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       setManualPaymentStartDate("");
     }
   }, [customerId]);
+
+  useEffect(() => {
+    if (!customerId) return;
+    void db.getCustomerInstallmentPlan(customerId)
+      .then(setInstallmentPlan)
+      .catch(() => setInstallmentPlan(null));
+  }, [customerId, detailsRefresh]);
 
   useEffect(() => {
     if (!customerId) return;
@@ -252,6 +265,48 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تغيير حالة العميل"); }
   };
 
+  const planBalance = Math.max(0, Number(metrics.balance || 0));
+  const planMonthsNumber = Math.max(1, Number(planTargetMonths) || 1);
+  const planAmountNumber = Math.max(0, Number(planMonthlyAmount) || 0);
+  const recommendedPlanAmount = planMonthsNumber > 0 ? Math.ceil((planBalance / planMonthsNumber) * 100) / 100 : planBalance;
+  const currentPlanRecommendedAmount = installmentPlan?.targetMonths > 0 ? Math.ceil((planBalance / installmentPlan.targetMonths) * 100) / 100 : recommendedPlanAmount;
+  const plannedCoverage = planAmountNumber * planMonthsNumber;
+  const plannedLastInstallment = Math.max(0, planBalance - planAmountNumber * Math.max(0, planMonthsNumber - 1));
+
+  const openInstallmentPlan = () => {
+    const months = installmentPlan?.targetMonths || 6;
+    setPlanTargetMonths(String(months));
+    setPlanMonthlyAmount(String(Math.ceil((planBalance / months) * 100) / 100));
+    setPlanFirstDueDate(installmentPlan?.firstDueDate || new Date().toISOString().slice(0, 10));
+    setPlanDialogOpen(true);
+  };
+
+  const saveInstallmentPlan = async () => {
+    if (!customerId) return;
+    if (planBalance <= 0) { toast.error("لا توجد مديونية حالية لإنشاء خطة أقساط"); return; }
+    if (planAmountNumber <= 0 || planMonthsNumber <= 0 || !planFirstDueDate) { toast.error("أدخل مبلغ القسط وعدد الشهور وتاريخ أول قسط"); return; }
+    if (plannedCoverage < planBalance) {
+      toast.error(`الخطة لا تغطي كامل الرصيد. القسط المقترح هو ${fmt(recommendedPlanAmount)} ج.م`);
+      return;
+    }
+    try {
+      setPlanSaving(true);
+      const saved = await db.saveCustomerInstallmentPlan(customerId, {
+        monthlyAmount: planAmountNumber,
+        targetMonths: planMonthsNumber,
+        firstDueDate: planFirstDueDate,
+        mode: "flexible",
+      });
+      setInstallmentPlan(saved);
+      setPlanDialogOpen(false);
+      toast.success("تم حفظ خطة الأقساط المرنة. الفواتير والدفعات القديمة لم تتغير");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ خطة الأقساط");
+    } finally {
+      setPlanSaving(false);
+    }
+  };
+
   const openLegacyPayment = (row: any) => {
     setLegacyPaymentRow(row);
     setLegacyPaymentDate(new Date().toISOString().slice(0, 10));
@@ -281,12 +336,13 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
 
   return <AppShell><PageTransition><main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" dir="rtl">
     <PageHeader title={c.name} subtitle={`ملف العميل · كود ${getCustomerCode(c)}`} icon={<User className="h-6 w-6" />} action={<Button variant="outline" onClick={() => navigate("/customers")}><ArrowRight className="me-2 h-4 w-4" />العودة للعملاء</Button>} />
-    <section className="bezel-shell bezel-lift"><div className="bezel-core flex flex-col gap-5 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between"><div className="flex min-w-0 items-center gap-3 sm:gap-4"><div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-primary/12 text-xl font-black text-primary ring-1 ring-primary/25 sm:h-16 sm:w-16">{initials}</div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="truncate text-lg font-black sm:text-xl">{c.name}</h2><StatusBadge status={c.status} /><CustomerTypeBadge type={c.customerType} />{c.frozen && <Badge variant="outline">مجمد</Badge>}</div><div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground sm:gap-3 sm:text-sm"><span className="inline-flex items-center gap-1" dir="ltr"><Phone className="h-3.5 w-3.5" />{c.phone || "لا يوجد رقم هاتف"}</span><span>كود العميل: {getCustomerCode(c)}</span><span>رقم الدفتر: {c.paperLedgerNumber || "غير مسجل"}</span><StarRating value={c.rating} /></div></div></div><div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto"><QuickAddInvoice customerId={c.id} blocked={c.frozen || c.status === "defaulter"} /><QuickAddPayment invoices={invoices} /><Button className="w-full" variant="outline" onClick={() => navigate(`/paper-ledger?customerId=${encodeURIComponent(c.id)}`)}><BookOpen className="me-2 h-4 w-4" />سداد ورقي</Button><CustomerDialog customer={c} trigger={<Button className="w-full" variant="outline"><Pencil className="me-2 h-4 w-4" />تعديل البيانات</Button>} /><Button className="w-full" variant="outline" onClick={toggleFreeze}><Lock className="me-2 h-4 w-4" />{c.frozen ? "إلغاء التجميد" : "تجميد العميل"}</Button></div></div></section>
+    <section className="bezel-shell bezel-lift"><div className="bezel-core flex flex-col gap-5 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between"><div className="flex min-w-0 items-center gap-3 sm:gap-4"><div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-primary/12 text-xl font-black text-primary ring-1 ring-primary/25 sm:h-16 sm:w-16">{initials}</div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="truncate text-lg font-black sm:text-xl">{c.name}</h2><StatusBadge status={c.status} /><CustomerTypeBadge type={c.customerType} />{c.frozen && <Badge variant="outline">مجمد</Badge>}</div><div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground sm:gap-3 sm:text-sm"><span className="inline-flex items-center gap-1" dir="ltr"><Phone className="h-3.5 w-3.5" />{c.phone || "لا يوجد رقم هاتف"}</span><span>كود العميل: {getCustomerCode(c)}</span><span>رقم الدفتر: {c.paperLedgerNumber || "غير مسجل"}</span><StarRating value={c.rating} /></div></div></div><div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto"><QuickAddInvoice customerId={c.id} blocked={c.frozen || c.status === "defaulter"} /><QuickAddPayment invoices={invoices} /><Button className="w-full" variant="outline" onClick={openInstallmentPlan}><WalletCards className="me-2 h-4 w-4" />التحكم في أقساط العميل</Button><Button className="w-full" variant="outline" onClick={() => navigate(`/paper-ledger?customerId=${encodeURIComponent(c.id)}`)}><BookOpen className="me-2 h-4 w-4" />سداد ورقي</Button><CustomerDialog customer={c} trigger={<Button className="w-full" variant="outline"><Pencil className="me-2 h-4 w-4" />تعديل البيانات</Button>} /><Button className="w-full" variant="outline" onClick={toggleFreeze}><Lock className="me-2 h-4 w-4" />{c.frozen ? "إلغاء التجميد" : "تجميد العميل"}</Button></div></div></section>
     {remoteLoading && <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-2 text-xs text-muted-foreground"><RotateCcw className="h-4 w-4 animate-spin text-primary" />جاري تحديث بيانات العميل من قاعدة البيانات...</div>}
     {remoteError && customer && <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">تعذر تحديث البيانات الآن؛ يتم عرض آخر نسخة محفوظة محليًا.</div>}
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><MetricCard mini icon={Receipt} label="إجمالي المديونية" value={metrics.totalCharged} tone="info" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={Banknote} label="إجمالي المسدد" value={metrics.totalPaid} tone="positive" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={Receipt} label="المتبقي" value={metrics.balance} tone={metrics.balance > 0 ? "danger" : "positive"} format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={WalletCards} label="إجمالي الخصومات والتسويات" value={c.balanceAdjustment ?? 0} tone="warning" format={(value) => `${fmt(value)} ج.م`} masked={privacy} /><MetricCard mini icon={CalendarDays} label="أقصى تأخير" value={metrics.worstLate} tone={metrics.worstLate > 0 ? "warning" : "neutral"} format={(value) => value ? `${value} يوم` : "—"} /></section>
     <section className="grid gap-2 rounded-2xl border border-foreground/10 bg-foreground/[0.025] p-4 sm:grid-cols-3"><div><div className="text-xs text-muted-foreground">مقدمات الفواتير</div><b className="text-success">{fmt(downPaymentTotal)} ج.م</b></div><div><div className="text-xs text-muted-foreground">دفعات لاحقة</div><b className="text-success">{fmt(laterPaymentsTotal)} ج.م</b></div><div><div className="text-xs text-muted-foreground">سندات قبض مستقلة</div><b className="text-success">{fmt(standaloneReceiptTotal)} ج.م</b></div></section>
     <section className="grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-success/20 bg-success/5 p-4"><div className="text-xs text-muted-foreground">آخر دفعة</div><div className="mt-1 text-lg font-black text-success">{lastPayment ? `${fmt(lastPayment.amount)} ج.م` : "لا توجد دفعات"}</div><div className="text-xs text-muted-foreground">{lastPayment ? isoToDDMMYYYY(lastPayment.paidAt.slice(0, 10)) : "سجّل أول دفعة للعميل"}</div></div><div className="rounded-2xl border border-warning/20 bg-warning/5 p-4"><div className="text-xs text-muted-foreground">القسط القادم</div><div className="mt-1 text-lg font-black text-warning">{nextInstallment ? `${fmt(nextLegacyInstallment ? nextLegacyInstallment.remainingAmount : nextInvoiceInstallment!.row.remainingAmount)} ج.م` : "لا يوجد قسط قادم"}</div><div className="text-xs text-muted-foreground">{nextInstallment ? `${isoToDDMMYYYY((nextLegacyInstallment ? nextLegacyInstallment.dueDate : nextInvoiceInstallment!.row.dueDate.toISOString()).slice(0, 10))} · ${nextLegacyInstallment ? "حساب قديم" : `فاتورة #${invoiceNumber(invoices, nextInvoiceInstallment!.invoice.id)}`}` : "الحساب مسدد أو لا توجد فاتورة تقسيط"}</div></div></section>
+    {installmentPlan && <section className="rounded-2xl border border-primary/20 bg-primary/5 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-xs text-muted-foreground">خطة سداد العميل الحالية</div><div className="mt-1 font-black">قسط مرن مقترح حاليًا: <span className="text-primary">{fmt(currentPlanRecommendedAmount)} ج.م</span></div><div className="mt-1 text-xs text-muted-foreground">الخطة الأصلية: {fmt(installmentPlan.monthlyAmount)} ج.م × {installmentPlan.targetMonths} شهر · أول استحقاق {isoToDDMMYYYY(installmentPlan.firstDueDate)}</div></div><Button variant="outline" size="sm" onClick={openInstallmentPlan}>تعديل الخطة</Button></div></section>}
     <section className="bezel-shell">
       <div className="bezel-core space-y-5 p-4 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -338,6 +394,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
       <TabsContent value="installments" className="bezel-shell"><div className="bezel-core space-y-4 p-4 sm:p-5"><h2 className="font-black">جدول الأقساط</h2>{paperPayments.length > 0 && <PaperLedgerTable rows={paperPayments} />}{filteredLegacyInstallments.length > 0 && <LegacyInstallmentTable rows={filteredLegacyInstallments} onPay={openLegacyPayment} />}{filteredInvoices.filter((invoice) => invoice.monthlyInstallment > 0).length === 0 && filteredLegacyInstallments.length === 0 && paperPayments.length === 0 ? <EmptyMessage title="لا توجد أقساط أو سجلات ورقية" /> : filteredInvoices.filter((invoice) => invoice.monthlyInstallment > 0).map((invoice) => <div key={invoice.id} className="rounded-xl border border-foreground/10 p-3"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="font-bold">فاتورة #{invoiceNumber(invoices, invoice.id)}</span><span className="text-xs text-muted-foreground">{fmt(invoice.monthlyInstallment)} ج.م شهريًا</span></div><InstallmentScheduleMatrix inv={invoice} customer={c} payments={filteredPayments} /></div>)}</div></TabsContent>
       <TabsContent value="timeline" className="bezel-shell"><div className="bezel-core p-5"><h2 className="mb-4 flex items-center gap-2 font-black"><History className="h-5 w-5 text-primary" />الخط الزمني للحساب</h2>{timeline.length === 0 ? <EmptyMessage title="لا توجد حركات مالية لهذا العميل" /> : <div className="relative space-y-3 border-e-2 border-border/60 pe-5">{timeline.map((entry) => <div key={entry.id} className="relative rounded-xl border border-foreground/10 p-4"><span className="absolute -end-[27px] top-5 h-3 w-3 rounded-full border-2 border-background bg-primary" /><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{entry.kind === "purchase" ? "فاتورة بيع" : entry.kind === "opening" ? "رصيد افتتاحي" : "دفعة"}</span><span className="text-xs text-muted-foreground">{isoToDDMMYYYY(entry.date.slice(0, 10))}</span></div><div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{entry.description}</span><strong className={entry.kind === "payment" ? "text-success" : "text-danger"}>{entry.kind === "payment" ? "−" : "+"} {fmt(entry.amount)} ج.م</strong></div><div className="mt-2 border-t border-foreground/10 pt-2 text-xs text-muted-foreground">الرصيد بعد الحركة: <b className="text-foreground">{fmt(entry.runningBalance)} ج.م</b></div></div>)}</div>}</div></TabsContent>
     </Tabs>
+    <Dialog open={planDialogOpen} onOpenChange={(open) => !planSaving && setPlanDialogOpen(open)}><DialogContent dir="rtl" className="max-w-xl"><DialogHeader><DialogTitle>التحكم في أقساط العميل</DialogTitle><DialogDescription>خطة مرنة تعيد حساب القسط المقترح حسب الرصيد الحالي، بدون تعديل الفواتير أو الدفعات السابقة.</DialogDescription></DialogHeader><div className="space-y-4"><div className="grid grid-cols-2 gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4"><div><div className="text-xs text-muted-foreground">الرصيد الحالي</div><b className="text-lg text-danger">{fmt(planBalance)} ج.م</b></div><div><div className="text-xs text-muted-foreground">القسط المقترح حاليًا</div><b className="text-lg text-primary">{fmt(recommendedPlanAmount)} ج.م</b></div></div><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-bold">مبلغ القسط الشهري<Input type="number" min="0.01" step="0.01" value={planMonthlyAmount} onChange={(event) => setPlanMonthlyAmount(event.target.value)} disabled={planSaving} /></label><label className="block text-sm font-bold">عدد الشهور<Input type="number" min="1" step="1" value={planTargetMonths} onChange={(event) => setPlanTargetMonths(event.target.value)} disabled={planSaving} /></label></div><label className="block text-sm font-bold">تاريخ أول قسط<DatePickerField value={planFirstDueDate} onChange={setPlanFirstDueDate} placeholder="اختر تاريخ أول قسط" disabled={planSaving} /></label><div className="rounded-2xl border border-foreground/10 bg-foreground/[0.03] p-4 text-sm"><div className="flex items-center justify-between gap-3"><span>التغطية بالخطة</span><b className={plannedCoverage >= planBalance ? "text-success" : "text-danger"}>{fmt(plannedCoverage)} ج.م</b></div><div className="mt-2 flex items-center justify-between gap-3"><span>القسط الأخير المتوقع</span><b className="text-foreground">{fmt(plannedLastInstallment)} ج.م</b></div>{plannedCoverage < planBalance && <p className="mt-3 text-xs font-bold text-danger">المبلغ لا يغطي كامل الرصيد. استخدم القسط المقترح أو ارفع مبلغ القسط.</p>}{plannedCoverage >= planBalance && <p className="mt-3 text-xs text-muted-foreground">عند شراء جديد سيعاد اقتراح القسط على الرصيد الجديد، وتظل الدفعات السابقة محفوظة.</p>}</div></div><DialogFooter><Button variant="outline" onClick={() => setPlanDialogOpen(false)} disabled={planSaving}>إلغاء</Button><Button onClick={saveInstallmentPlan} disabled={planSaving}>{planSaving ? "جاري الحفظ..." : "حفظ خطة السداد"}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={Boolean(legacyPaymentRow)} onOpenChange={(open) => !open && !legacyPaymentSubmitting && setLegacyPaymentRow(null)}><DialogContent dir="rtl"><DialogHeader><DialogTitle>تسجيل سداد قسط قديم</DialogTitle><DialogDescription>حدد تاريخ السداد الحقيقي والمبلغ المدفوع للقسط رقم {legacyPaymentRow?.installmentNumber}.</DialogDescription></DialogHeader><div className="space-y-4"><label className="block text-sm font-bold">تاريخ السداد<DatePickerField value={legacyPaymentDate} onChange={setLegacyPaymentDate} placeholder="اختر تاريخ السداد" disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">المبلغ المدفوع<Input type="number" min="0.01" step="0.01" max={legacyPaymentRow?.remainingAmount ?? undefined} value={legacyPaymentAmount} onChange={(event) => setLegacyPaymentAmount(event.target.value)} disabled={legacyPaymentSubmitting} /></label><label className="block text-sm font-bold">ملاحظات اختيارية<Input value={legacyPaymentNotes} onChange={(event) => setLegacyPaymentNotes(event.target.value)} disabled={legacyPaymentSubmitting} placeholder="مثال: تم السداد من الدفتر الورقي" /></label><div className="rounded-xl bg-foreground/[0.04] p-3 text-sm">المتبقي قبل السداد: <b>{fmt(legacyPaymentRow?.remainingAmount ?? 0)} ج.م</b></div></div><DialogFooter><Button variant="outline" onClick={() => setLegacyPaymentRow(null)} disabled={legacyPaymentSubmitting}>إلغاء</Button><Button onClick={payLegacyInstallment} disabled={legacyPaymentSubmitting}>{legacyPaymentSubmitting ? "جاري التسجيل..." : "تأكيد السداد"}</Button></DialogFooter></DialogContent></Dialog>
     <ViewInvoiceDialog inv={viewInvoice} invoiceNo={viewInvoice ? invoiceNumber(invoices, viewInvoice.id) : undefined} customer={c} items={data.invoiceItems.filter((item) => item.invoiceId === viewInvoice?.id)} payments={customerPayments} onClose={() => setViewInvoice(null)} />
   </main></PageTransition></AppShell>;
