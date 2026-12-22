@@ -90,7 +90,12 @@ function AuthPage() {
       <div className="flex items-center justify-center p-6 sm:p-10 order-2 lg:order-1">
         <div className="glass-panel w-full max-w-md rounded-[2rem] p-7 sm:p-9 animate-[fade-in_0.6s_cubic-bezier(0.32,0.72,0,1)]">
         <div className="mb-8">
-          <a href="/landing" className="text-display text-2xl font-extrabold tracking-tight text-foreground">سِجلّي</a>
+          <a href="/landing" className="inline-flex items-center gap-2 text-foreground">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary/10 ring-1 ring-primary/20">
+              <img src="/segilly-logo-mark.png" alt="شعار سِجلّي" className="h-7 w-7 object-contain" />
+            </span>
+            <span className="text-display text-2xl font-extrabold tracking-tight">سِجلّي</span>
+          </a>
           <h1 className="text-title mt-6">
             {mode === "signin" ? "أهلاً بعودتك." : "افتح دفترك الجديد."}
           </h1>

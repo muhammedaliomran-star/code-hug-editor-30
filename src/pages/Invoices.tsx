@@ -1276,6 +1276,8 @@ function printReceipt(
     badge: "إيصال معتمد",
     title: "إيصال بيع بالتقسيط",
     lede: "إيصال رسمي يوضّح تفاصيل الفاتورة والأقساط.",
+    brandName: shop.logoUrl ? "" : "سِجلّي",
+    brandLogoUrl: shop.logoUrl || "/segilly-logo-mark.png",
     brandSub: shop.shopName || undefined,
     meta: [
       { label: "تاريخ الإصدار", value: today },

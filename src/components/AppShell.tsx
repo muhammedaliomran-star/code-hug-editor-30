@@ -1,4 +1,3 @@
-import logoMark from "@/assets/logo-mark.png";
 import { Link, useNavigate, useLocation } from "@/lib/router-compat";
 import type { ReactNode } from "react";
 import { LogOut, MoreHorizontal, Search, ChevronDown, Crown, AlertTriangle, RefreshCw, PanelRightClose, PanelRightOpen } from "lucide-react";
@@ -253,7 +252,7 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
         <div className={cn("glass flex h-full min-h-0 flex-col gap-4 overflow-hidden rounded-[1.75rem] transition-[padding] duration-300", sidebarCollapsed ? "p-2" : "p-4")}>
         <div className={cn("flex items-center gap-3", sidebarCollapsed ? "justify-center" : "justify-between")}>
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 ring-1 ring-primary/20">
-            <img src={logoMark} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
+            <img src="/segilly-logo-mark.png" alt="شعار سِجلّي" width={28} height={28} className="h-7 w-7 object-contain" />
           </span>
           {!sidebarCollapsed && <div>
             <div className="text-display text-2xl font-bold leading-none text-foreground">سِجلّي</div>
