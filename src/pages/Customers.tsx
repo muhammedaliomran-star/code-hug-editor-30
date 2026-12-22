@@ -851,7 +851,7 @@ function CustomersPage() {
                         </div>
                          <div className="mt-3 grid grid-cols-3 gap-2 text-[10px] font-bold text-muted-foreground">
                            <span className={cn(privacy && "privacy-blur")}>إجمالي<br /><b className="text-foreground">{fmt(m.totalCharged)} ج.م</b></span>
-                           <span className={cn(privacy && "privacy-blur")}>مسدد<br /><b className="text-success">{fmt(m.totalPaid)} ج.م</b></span>
+                           <span className={cn(privacy && "privacy-blur")}>المدفوع<br /><b className="text-success">{fmt(m.totalPaid)} ج.م</b></span>
                            <span className={cn(privacy && "privacy-blur")}>متبقي<br /><b className={overdue7 ? "text-danger" : "text-foreground"}>{fmt(Math.max(0, m.balance))} ج.م</b></span>
                          </div>
                          {(c.balanceAdjustment ?? 0) > 0 && (
