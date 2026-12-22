@@ -176,15 +176,9 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     return { month, label: ARABIC_MONTHS[month], dueAmount, paidAmount, remainingAmount, paperAmount, status };
   });
   const visibleAnnualPaymentMonths = annualPaymentMonths.filter((item) => selectedPaymentMonths.includes(item.month));
-  const dueAnnualMonths = annualPaymentMonths.filter((item) => item.dueAmount > 0);
-  const paidAnnualMonths = dueAnnualMonths.filter((item) => item.status === "paid").length;
-  const partialAnnualMonths = dueAnnualMonths.filter((item) => item.status === "partial").length;
-  const overdueAnnualMonths = dueAnnualMonths.filter((item) => item.status === "overdue").length;
-  const annualCompliance = dueAnnualMonths.length > 0 ? Math.round((paidAnnualMonths / dueAnnualMonths.length) * 100) : 0;
-  const manualRelevantMonths = dueAnnualMonths.length > 0 ? dueAnnualMonths : annualPaymentMonths;
-  const manuallyMarkedRelevantCount = manualRelevantMonths.filter((item) => manualPaidMonths[`${paymentYear}-${item.month}`]).length;
-  const manualCompliance = manualRelevantMonths.length > 0 ? Math.min(100, Math.round((manuallyMarkedRelevantCount / manualRelevantMonths.length) * 100)) : 0;
-  const manualUnmarkedCount = Math.max(0, manualRelevantMonths.length - manuallyMarkedRelevantCount);
+  const manuallyPaidCount = annualPaymentMonths.filter((item) => manualPaidMonths[`${paymentYear}-${item.month}`]).length;
+  const manuallyUnpaidCount = Math.max(0, annualPaymentMonths.length - manuallyPaidCount);
+  const manualCompliance = annualPaymentMonths.length > 0 ? Math.round((manuallyPaidCount / annualPaymentMonths.length) * 100) : 0;
   const toggleManualPaidMonth = (month: number) => {
     if (!customerId) return;
     const key = `${paymentYear}-${month}`;
@@ -287,23 +281,10 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
           <button type="button" onClick={() => setSelectedPaymentMonths(Array.from({ length: 12 }, (_, index) => index))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.length === 12 ? "bg-primary text-primary-foreground ring-primary/40" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>كل الشهور</button>
           {ARABIC_MONTHS.map((monthName, month) => <button key={monthName} type="button" onClick={() => setSelectedPaymentMonths((current) => current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.includes(month) ? "bg-foreground/[0.08] text-foreground ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>{monthName}</button>)}
         </div>
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs font-black text-primary"><CheckCircle2 className="h-4 w-4" />التقييم حسب العلامات اليدوية</div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <AnnualMetric label="الشهور المحددة يدويًا" value={`${manuallyMarkedRelevantCount} شهر`} tone="text-primary" />
-            <AnnualMetric label="الالتزام حسب التحديد اليدوي" value={`${manualCompliance}%`} tone={manualCompliance >= 90 ? "text-success" : manualCompliance >= 75 ? "text-warning" : "text-danger"} />
-            <AnnualMetric label="شهور مسددة حسب المراجعة" value={`${manuallyMarkedRelevantCount} شهر`} tone="text-success" />
-            <AnnualMetric label="شهور غير محددة" value={`${manualUnmarkedCount} شهر`} tone={manualUnmarkedCount > 0 ? "text-warning" : "text-success"} />
-          </div>
-        </div>
-        <div className="space-y-3 rounded-2xl border border-foreground/10 bg-foreground/[0.02] p-3">
-          <div className="flex items-center gap-2 text-xs font-black text-muted-foreground"><Banknote className="h-4 w-4" />البيانات المالية المسجلة داخل النظام</div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <AnnualMetric label="المدفوع فعليًا" value={`${fmt(dueAnnualMonths.reduce((sum, item) => sum + item.paidAmount, 0))} ج.م`} tone="text-success" />
-            <AnnualMetric label="الالتزام الفعلي" value={`${annualCompliance}%`} tone={annualCompliance >= 90 ? "text-success" : annualCompliance >= 75 ? "text-warning" : "text-danger"} />
-            <AnnualMetric label="شهور مدفوعة فعليًا" value={`${paidAnnualMonths} شهر`} tone="text-success" />
-            <AnnualMetric label="شهور جزئية أو متأخرة" value={`${partialAnnualMonths + overdueAnnualMonths} شهر`} tone={partialAnnualMonths + overdueAnnualMonths > 0 ? "text-warning" : "text-success"} />
-          </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <AnnualMetric label="عدد الشهور المدفوعة" value={`${manuallyPaidCount} شهر`} tone="text-success" />
+          <AnnualMetric label="عدد الشهور غير المدفوعة" value={`${manuallyUnpaidCount} شهر`} tone={manuallyUnpaidCount > 0 ? "text-warning" : "text-success"} />
+          <AnnualMetric label="نسبة الالتزام" value={`${manualCompliance}%`} tone={manualCompliance >= 90 ? "text-success" : manualCompliance >= 75 ? "text-warning" : "text-danger"} />
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {visibleAnnualPaymentMonths.map((item) => {
