@@ -160,6 +160,14 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   const timelinePayments = filteredPayments.filter((payment) => !(payment as any).downPayment);
   const timeline = buildTimeline(c, filteredInvoices, timelinePayments);
   const installmentRows = invoices.flatMap((invoice) => calculateInstallmentSchedule(invoice, payments).map((row) => ({ invoice, row })));
+  const firstInvoiceDate = invoices.map((invoice) => invoice.date || invoice.createdAt).filter(Boolean).sort()[0];
+  const customerStartDate = c.joiningDate || firstInvoiceDate || c.createdAt;
+  const customerStart = new Date(`${String(customerStartDate).slice(0, 10)}T00:00:00`);
+  const currentDate = new Date();
+  const currentYear = currentDate.getFullYear();
+  const currentMonth = currentDate.getMonth();
+  const lastCompletedMonth = paymentYear < currentYear ? 11 : paymentYear === currentYear ? currentMonth - 1 : -1;
+  const startMonthForYear = paymentYear === customerStart.getFullYear() ? customerStart.getMonth() : paymentYear > customerStart.getFullYear() ? 0 : 12;
   const annualPaymentMonths = Array.from({ length: 12 }, (_, month) => {
     const invoiceRows = installmentRows.filter(({ row }) => row.dueDate.getFullYear() === paymentYear && row.dueDate.getMonth() === month);
     const legacyRows = legacyInstallments.filter((row) => {
@@ -171,13 +179,15 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
     const remainingAmount = Math.max(0, dueAmount - paidAmount);
     const today = new Date();
     const hasPastDue = [...invoiceRows.map((item) => item.row.dueDate), ...legacyRows.map((row) => new Date(`${String(row.dueDate).slice(0, 10)}T00:00:00`))].some((dueDate) => dueDate < today);
-    const status = dueAmount <= 0 ? "none" : remainingAmount <= 0 ? "paid" : paidAmount > 0 ? "partial" : hasPastDue ? "overdue" : "upcoming";
-    return { month, label: ARABIC_MONTHS[month], dueAmount, paidAmount, remainingAmount, status };
+    const eligible = month >= startMonthForYear && month <= lastCompletedMonth;
+    const status = !eligible ? "none" : dueAmount <= 0 ? "none" : remainingAmount <= 0 ? "paid" : paidAmount > 0 ? "partial" : hasPastDue ? "overdue" : "upcoming";
+    return { month, label: ARABIC_MONTHS[month], dueAmount, paidAmount, remainingAmount, status, eligible };
   });
-  const visibleAnnualPaymentMonths = annualPaymentMonths.filter((item) => selectedPaymentMonths.includes(item.month));
-  const manuallyPaidCount = annualPaymentMonths.filter((item) => manualPaidMonths[`${paymentYear}-${item.month}`]).length;
-  const manuallyUnpaidCount = Math.max(0, annualPaymentMonths.length - manuallyPaidCount);
-  const manualCompliance = annualPaymentMonths.length > 0 ? Math.round((manuallyPaidCount / annualPaymentMonths.length) * 100) : 0;
+  const eligibleAnnualPaymentMonths = annualPaymentMonths.filter((item) => item.eligible);
+  const visibleAnnualPaymentMonths = eligibleAnnualPaymentMonths.filter((item) => selectedPaymentMonths.includes(item.month));
+  const manuallyPaidCount = eligibleAnnualPaymentMonths.filter((item) => manualPaidMonths[`${paymentYear}-${item.month}`]).length;
+  const manuallyUnpaidCount = Math.max(0, eligibleAnnualPaymentMonths.length - manuallyPaidCount);
+  const manualCompliance = eligibleAnnualPaymentMonths.length > 0 ? Math.round((manuallyPaidCount / eligibleAnnualPaymentMonths.length) * 100) : 0;
   const toggleManualPaidMonth = (month: number) => {
     if (!customerId) return;
     const key = `${paymentYear}-${month}`;
@@ -273,6 +283,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
             <div className="mb-1 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary"><CalendarDays className="h-3.5 w-3.5" />مراجعة يدوية</div>
             <h2 className="text-lg font-black">متابعة سداد العميل السنوي</h2>
             <p className="mt-1 text-xs text-muted-foreground">علّم يدويًا الشهور التي تعرف أن العميل سددها. هذه العلامة للمراجعة فقط ولا تسجل دفعة مالية.</p>
+            <p className="mt-2 text-xs font-bold text-primary">بداية التعامل: {isoToDDMMYYYY(String(customerStartDate).slice(0, 10))} · الفترة المحسوبة: {eligibleAnnualPaymentMonths.length > 0 ? `${eligibleAnnualPaymentMonths[0].label} – ${eligibleAnnualPaymentMonths[eligibleAnnualPaymentMonths.length - 1].label}` : "لا توجد شهور مكتملة بعد"}</p>
           </div>
           <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground">السنة
             <select value={paymentYear} onChange={(event) => setPaymentYear(Number(event.target.value))} className="h-10 rounded-xl bg-foreground/[0.04] px-3 text-sm font-black text-foreground ring-1 ring-inset ring-[var(--hairline)] focus:outline-none focus:ring-2 focus:ring-primary/45">
@@ -281,8 +292,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="تحديد شهور التقييم">
-          <button type="button" onClick={() => setSelectedPaymentMonths(Array.from({ length: 12 }, (_, index) => index))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.length === 12 ? "bg-primary text-primary-foreground ring-primary/40" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>كل الشهور</button>
-          {ARABIC_MONTHS.map((monthName, month) => <button key={monthName} type="button" onClick={() => setSelectedPaymentMonths((current) => current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.includes(month) ? "bg-foreground/[0.08] text-foreground ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>{monthName}</button>)}
+          <button type="button" onClick={() => setSelectedPaymentMonths(eligibleAnnualPaymentMonths.map((item) => item.month))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.length === eligibleAnnualPaymentMonths.length ? "bg-primary text-primary-foreground ring-primary/40" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>كل الشهور المكتملة</button>
+          {eligibleAnnualPaymentMonths.map(({ month, label }) => <button key={month} type="button" onClick={() => setSelectedPaymentMonths((current) => current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b))} className={`rounded-full px-3 py-2 text-xs font-bold ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${selectedPaymentMonths.includes(month) ? "bg-foreground/[0.08] text-foreground ring-primary/30" : "text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}>{label}</button>)}
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
           <AnnualMetric label="عدد الشهور المدفوعة" value={`${manuallyPaidCount} شهر`} tone="text-success" />
@@ -298,7 +309,7 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
             return <div key={item.month} className={`rounded-2xl border p-3 text-right transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${marked ? "border-primary/50 bg-primary/[0.12]" : tone}`}><div className="flex items-center justify-between gap-2"><span className="font-black">{item.label}</span>{marked ? <CheckCircle2 className="h-4 w-4 text-primary" /> : icon}</div><div className="mt-3 text-[11px] text-muted-foreground">المستحق <b className="text-foreground">{fmt(item.dueAmount)} ج.م</b></div><div className="mt-1 text-[11px] text-muted-foreground">المدفوع فعليًا <b className="text-success">{fmt(item.paidAmount)} ج.م</b></div><div className="mt-2 text-[11px] font-bold">{label}</div><button type="button" onClick={() => toggleManualPaidMonth(item.month)} aria-pressed={marked} className={`mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[11px] font-black ring-1 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${marked ? "bg-primary text-primary-foreground ring-primary/40" : "bg-foreground/[0.04] text-muted-foreground ring-foreground/10 hover:bg-primary/10 hover:text-primary"}`}><CheckCircle2 className="h-3.5 w-3.5" />{marked ? "محدد يدويًا · إلغاء التحديد" : "تحديد الشهر يدويًا"}</button></div>;
           })}
         </div>
-        {visibleAnnualPaymentMonths.length === 0 && <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">حدد شهرًا واحدًا على الأقل لعرض حالته.</div>}
+        {eligibleAnnualPaymentMonths.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">لا توجد شهور مكتملة للحساب في هذه السنة. الشهور قبل بداية التعامل والمستقبلية لا تدخل في التقييم.</div> : visibleAnnualPaymentMonths.length === 0 && <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">حدد شهرًا واحدًا على الأقل لعرض حالته.</div>}
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-muted-foreground"><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-primary" />تحديد يدوي</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-success" />مدفوع فعليًا</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-warning" />جزئي فعليًا</span><span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-danger" />متأخر فعليًا</span></div>
       </div>
     </section>
