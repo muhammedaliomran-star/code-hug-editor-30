@@ -942,7 +942,7 @@ function InvoicesPage() {
                   )}
                   style={{ animationDelay: `${Math.min(idx, 12) * 45}ms` }}
                 >
-                  <div className="bezel-core grid grid-cols-1 items-center gap-5 p-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto] md:gap-6">
+                  <div className="bezel-core grid grid-cols-1 items-center gap-5 p-5 md:grid-cols-[minmax(0,1fr)_360px_230px] md:gap-6">
                     {/* الهوية */}
                     <div className="flex min-w-0 items-center gap-3">
                       <Checkbox
