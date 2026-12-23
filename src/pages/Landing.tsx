@@ -110,7 +110,7 @@ const ORGANIZATION_JSON_LD = {
   name: "سِجلّي",
   alternateName: "Segilly",
   url: siteUrl("/landing"),
-  logo: siteUrl("/icon-512.png"),
+  logo: siteUrl("/segilly-app-icon-v2.png"),
   contactPoint: [
     {
       "@type": "ContactPoint",

@@ -147,8 +147,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
-      { rel: "apple-touch-icon", href: "/icon-192.png" },
+      { rel: "icon", type: "image/x-icon", href: "/segilly-favicon-v2.ico" },
+      { rel: "icon", type: "image/png", href: "/segilly-favicon-v2.png" },
+      { rel: "apple-touch-icon", href: "/segilly-app-icon-192-v2.png" },
 
 
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

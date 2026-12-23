@@ -17,7 +17,7 @@ export default defineConfig({
     plugins: [
       VitePWA({
         registerType: "autoUpdate",
-        includeAssets: ["favicon.ico", "favicon.png", "icon-192.png", "icon-512.png"],
+        includeAssets: ["favicon.ico", "favicon.png", "icon-192.png", "icon-512.png", "segilly-favicon-v2.ico", "segilly-favicon-v2.png", "segilly-app-icon-192-v2.png", "segilly-app-icon-v2.png", "segilly-app-icon-maskable-v2.png"],
         manifest: false, // We use our own manifest.webmanifest
         workbox: {
           // Take over immediately on redeploy: without this, an old broken

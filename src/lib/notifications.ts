@@ -50,8 +50,8 @@ export function sendNotification(title: string, body: string, options?: Notifica
     navigator.serviceWorker.ready.then((reg) => {
       reg.showNotification(title, {
         body,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
+        icon: "/segilly-app-icon-192-v2.png",
+        badge: "/segilly-app-icon-192-v2.png",
         dir: "rtl",
         lang: "ar",
         tag: options?.tag ?? "segilly-notification",
@@ -60,7 +60,7 @@ export function sendNotification(title: string, body: string, options?: Notifica
       } as NotificationOptions);
     });
   } else if (Notification.permission === "granted") {
-    new Notification(title, { body, icon: "/icon-192.png", dir: "rtl", lang: "ar" });
+    new Notification(title, { body, icon: "/segilly-app-icon-192-v2.png", dir: "rtl", lang: "ar" });
   } else {
     toast.info(title, { description: body });
   }
