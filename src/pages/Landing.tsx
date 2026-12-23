@@ -243,12 +243,12 @@ function Landing() {
           <Reveal className="max-w-2xl">
             <span className="mb-6 block text-xs font-semibold tracking-[0.14em] text-muted-foreground">نظام إدارة الفواتير والأقساط</span>
             <h1 className="text-hero">
-              دفترك كله.
+              برنامج إدارة فواتير وأقساط
               <br />
-              في مكان واحد.
+              للمحلات في مصر.
             </h1>
             <p className="text-lede mt-7 max-w-md">
-              من الفاتورة لآخر قسط — عملاء ومخزون ومصروفات، محسوبة بالمليم.
+              سِجلّي يجمع العملاء والفواتير والتحصيلات والمخزون والمصروفات في نظام عربي واحد، من أول الفاتورة لآخر قسط.
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-3">
               <Link to="/auth" className="group island-btn bg-primary text-primary-foreground">

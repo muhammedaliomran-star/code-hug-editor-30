@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { InfoPageLayout } from "@/components/InfoPageLayout";
+import { siteUrl } from "@/lib/site";
 
 function TermsPage() {
   return (
@@ -47,7 +48,7 @@ function TermsPage() {
 }
 
 export const Route = createFileRoute("/terms")({
-  ssr: false,
+  ssr: true,
   component: TermsPage,
   head: () => ({
     meta: [
@@ -65,6 +66,6 @@ export const Route = createFileRoute("/terms")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "/terms" }],
+    links: [{ rel: "canonical", href: siteUrl("/terms") }],
   }),
 });

@@ -10,13 +10,13 @@ export const Route = createFileRoute("/landing")({
   component: Landing,
   head: () => ({
     meta: [
-      { title: "سِجلّي — إدارة فواتير وأقساط المحلات" },
+      { title: "سِجلّي | برنامج إدارة فواتير وأقساط ومخزون للمحلات" },
       {
         name: "description",
         content:
-          "نظام عربي لإدارة العملاء والفواتير والأقساط والمخزون والمصروفات لمحلات البيع بالتقسيط في مصر.",
+          "برنامج عربي لإدارة فواتير العملاء والأقساط والمخزون والمصروفات لمحلات البيع بالتقسيط في مصر، مع متابعة التحصيلات والتقارير من مكان واحد.",
       },
-      { property: "og:title", content: "سِجلّي — إدارة فواتير وأقساط المحلات" },
+      { property: "og:title", content: "سِجلّي | برنامج إدارة فواتير وأقساط ومخزون للمحلات" },
       {
         property: "og:description",
         content:
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/landing")({
       { property: "og:locale", content: "ar_EG" },
       { name: "twitter:image", content: OG_IMAGE },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "سِجلّي — إدارة فواتير وأقساط المحلات" },
+      { name: "twitter:title", content: "سِجلّي | برنامج إدارة فواتير وأقساط ومخزون للمحلات" },
       {
         name: "twitter:description",
         content:
