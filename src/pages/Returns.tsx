@@ -333,8 +333,8 @@ function ReturnsPage() {
                             {returnType === "sale"
                               ? `فاتورة ${source.invoiceNumber ?? invoiceNumber(data.invoices, source.id)}`
                               : `شراء #${source.purchaseNumber ?? source.supplierInvoiceNumber ?? source.id.slice(0, 8)}`}
-                            {returnType === "sale" && data.customers.find((customer) => customer.id === source.customerId)?.name
-                              ? ` — ${data.customers.find((customer) => customer.id === source.customerId)?.name}`
+                            {returnType === "sale" && (source.customerName || data.customers.find((customer) => customer.id === source.customerId)?.name)
+                              ? ` — ${source.customerName || data.customers.find((customer) => customer.id === source.customerId)?.name}`
                               : ""}
                             {returnType === "supplier" && data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name
                               ? ` — ${data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name}`

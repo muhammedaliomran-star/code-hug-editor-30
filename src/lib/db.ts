@@ -1791,26 +1791,53 @@ export const db = {
   async listReturnSources(type: "sale" | "supplier", search = "", limit = 50) {
     const term = search.trim().replace(/[,%()]/g, " ");
     if (type === "sale") {
-      let query: any = supabase.from("invoices").select("id,invoice_number,total,date,created_at,customer_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
-      if (term) {
-        const parts = [`invoice_number.ilike.%${term}%`];
-        const customerResult = await supabase.from("customers").select("id").or(`name.ilike.%${term}%,phone.ilike.%${term}%`).limit(100);
+      const invoiceSelect = "id,invoice_number,total,date,created_at,customer_id";
+      const baseInvoices = () => supabase.from("invoices").select(invoiceSelect).eq("deleted", false);
+      let rows: any[] = [];
+      let customerNames = new Map<string, string>();
+
+      if (!term) {
+        const { data, error } = await baseInvoices().order("created_at", { ascending: false }).limit(limit);
+        if (error) throw error;
+        rows = data ?? [];
+      } else {
+        // Search customers first, then fetch their invoices in a separate query.
+        // Combining `customer_id.in (...)` with invoice-number OR conditions in
+        // one PostgREST expression was intermittently returning no rows.
+        const customerResult = await supabase
+          .from("customers")
+          .select("id,name,phone")
+          .or(`name.ilike.%${term}%,phone.ilike.%${term}%`)
+          .limit(100);
         if (customerResult.error) throw customerResult.error;
-        const customerIds = (customerResult.data ?? []).map((row: any) => row.id);
-        if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
-        if (/^\d+(\.\d+)?$/.test(term)) parts.push(`total.eq.${Math.round(Number(term) * 100)}`);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(term)) parts.push(`date.eq.${term}`);
-        query = query.or(parts.join(","));
+        const customerIds = (customerResult.data ?? []).map((row: any) => row.id).filter(Boolean);
+        customerNames = new Map((customerResult.data ?? []).map((row: any) => [row.id, row.name || row.phone || ""]));
+
+        const queries: any[] = [
+          baseInvoices().ilike("invoice_number", `%${term}%`).limit(limit),
+        ];
+        if (customerIds.length) queries.push(baseInvoices().in("customer_id", customerIds).limit(limit));
+        if (/^\d+(\.\d+)?$/.test(term)) queries.push(baseInvoices().eq("total", Math.round(Number(term) * 100)).limit(limit));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(term)) queries.push(baseInvoices().eq("date", term).limit(limit));
+
+        const results = await Promise.all(queries);
+        const failed = results.find((result) => result.error);
+        if (failed?.error) throw failed.error;
+        const byId = new Map<string, any>();
+        results.forEach((result) => (result.data ?? []).forEach((row: any) => byId.set(row.id, row)));
+        rows = [...byId.values()]
+          .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+          .slice(0, limit);
       }
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []).map((row: any) => ({
+
+      return rows.map((row: any) => ({
         id: row.id,
         invoiceNumber: row.invoice_number,
         total: Number(row.total ?? 0) / 100,
         date: row.date,
         createdAt: row.created_at,
         customerId: row.customer_id,
+        customerName: customerNames.get(row.customer_id) || null,
       }));
     }
     let query: any = supabase.from("purchases").select("id,purchase_number,supplier_invoice_number,total,purchase_date,created_at,supplier_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
