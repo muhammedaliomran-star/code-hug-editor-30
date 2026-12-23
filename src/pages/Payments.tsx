@@ -36,6 +36,7 @@ const LEGACY_MONTHLY_INSTALLMENT = 500;
 type DisplayPaymentVoucher = PaymentVoucher & {
   isInstantSale?: boolean;
   sourceInvoiceId?: string;
+  isHistoricalInvoicePayment?: boolean;
 };
 
 const normalizePaymentMethod = (method?: string | null) => {
@@ -51,7 +52,7 @@ export default function PaymentsPage() {
   const confirm = useConfirm();
   const location = useLocation();
   const navigate = useNavigate();
-  const { paymentVouchers, customers, suppliers, invoices, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
+  const { paymentVouchers, payments, customers, suppliers, invoices, addPaymentVoucher, removePaymentVoucher, loading } = useDB();
   const { privacy, toggle } = usePrivacy();
   const { settings: shopSettings } = useShopSettings();
   const blurCls = privacy ? "privacy-blur" : "privacy-clear";
@@ -166,6 +167,42 @@ export default function PaymentsPage() {
       });
   }, [invoices, paymentVouchers, customers, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter]);
 
+  // Older invoice payments were written to `payments` without a linked
+  // payment voucher. Include them as read-only receipt rows until they are
+  // repaired, while excluding any payment that already has a voucher.
+  const historicalInvoicePayments = useMemo<DisplayPaymentVoucher[]>(() => {
+    const linkedPaymentIds = new Set(paymentVouchers.map((voucher) => voucher.paymentId).filter(Boolean));
+    return payments
+      .filter((payment) => !payment.voided && !linkedPaymentIds.has(payment.id))
+      .map((payment) => {
+        const invoice = invoices.find((item) => item.id === payment.invoiceId);
+        if (!invoice || invoice.deleted || invoice.archived || invoice.status === "cancelled") return null;
+        return {
+          id: `historical-invoice-payment:${payment.id}`,
+          customerId: invoice.customerId,
+          supplierId: null,
+          amount: payment.amount,
+          type: "receipt" as const,
+          paymentMethod: payment.paymentMethod || "cash",
+          description: "دفعة فاتورة",
+          voucherDate: payment.paidAt.slice(0, 10),
+          createdAt: payment.paidAt,
+          paymentId: payment.id,
+          invoiceNumber: invoiceNumber(invoices, invoice.id),
+          voucherNumber: null,
+          accountId: payment.accountId || "acc-cash-main",
+          status: "active" as const,
+          isHistoricalInvoicePayment: true,
+        };
+      })
+      .filter((voucher): voucher is DisplayPaymentVoucher => voucher !== null);
+  }, [payments, paymentVouchers, invoices]);
+
+  const allPaymentVouchers = useMemo(
+    () => [...paymentVouchers, ...historicalInvoicePayments],
+    [paymentVouchers, historicalInvoicePayments],
+  );
+
   const dialogInvoices = useMemo(
     () => invoices
       .filter((invoice) => invoice.customerId === dialogPartyId && invoice.status !== "cancelled" && invoice.paid < invoice.total)
@@ -279,7 +316,7 @@ export default function PaymentsPage() {
 
 
   const filteredVouchers = useMemo(() => {
-    return paymentVouchers.filter(v => {
+    return allPaymentVouchers.filter(v => {
       const customer = customers.find(c => c.id === v.customerId)?.name || "";
       const supplier = suppliers.find(s => s.id === v.supplierId)?.name || "";
       const matchesSearch = 
@@ -301,13 +338,13 @@ export default function PaymentsPage() {
       const matchesStatus = statusFilter === "all" || (v.status ?? "active") === statusFilter;
       return matchesSearch && matchesType && matchesDate && matchesMethod && matchesAccount && matchesStatus;
     });
-  }, [paymentVouchers, search, typeFilter, dateFilter, customers, suppliers, paymentMethodFilter, accountFilter, statusFilter]);
+  }, [allPaymentVouchers, search, typeFilter, dateFilter, customers, suppliers, paymentMethodFilter, accountFilter, statusFilter]);
 
 
   const stats = useMemo(() => {
     const from = dateFilter.from ? new Date(`${dateFilter.from}T00:00:00`) : null;
     const to = dateFilter.to ? new Date(`${dateFilter.to}T23:59:59.999`) : null;
-    const inRange = paymentVouchers.filter((v) => {
+    const inRange = allPaymentVouchers.filter((v) => {
       const date = new Date(v.voucherDate);
       return (!from || date >= from) && (!to || date <= to)
         && (typeFilter === "all" || v.type === typeFilter)
@@ -319,7 +356,7 @@ export default function PaymentsPage() {
     const payments = inRange.filter(v => v.type === "payment").reduce((s, v) => s + v.amount, 0);
     const instantReceipts = instantSaleVouchers.reduce((sum, voucher) => sum + voucher.amount, 0);
     return { receipts: receipts + instantReceipts, payments, balance: receipts + instantReceipts - payments };
-  }, [paymentVouchers, instantSaleVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter, statusFilter]);
+  }, [allPaymentVouchers, instantSaleVouchers, dateFilter, typeFilter, paymentMethodFilter, accountFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
@@ -744,8 +781,8 @@ export default function PaymentsPage() {
                             {format(new Date(voucher.voucherDate), "dd MMMM yyyy", { locale: ar })}
                           </span>
                           <span className="text-[11px]">إنشاء: {format(new Date(voucher.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</span>
-                          <span className={cn("text-[10px] font-bold", voucher.paymentId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
-                            {voucher.paymentId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
+                          <span className={cn("text-[10px] font-bold", voucher.paymentId || voucher.invoiceId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
+                            {voucher.paymentId || voucher.invoiceId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
                           </span>
                           <span className="flex items-center gap-1 truncate max-w-[200px]">
                             <Receipt className="h-3 w-3" />
@@ -790,7 +827,7 @@ export default function PaymentsPage() {
                           <RotateCcw className="h-4 w-4" />
                         </Button>
                       )}
-                      {voucher.paymentId && (
+                      {voucher.paymentId && !voucher.isHistoricalInvoicePayment && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -809,7 +846,7 @@ export default function PaymentsPage() {
                           <Wallet className="h-4 w-4" />
                         </Button>
                       )}
-                      {!isInstantSale && <Button
+                      {!isInstantSale && !voucher.isHistoricalInvoicePayment && <Button
                         variant="ghost"
                         size="icon"
                         disabled={voucher.status === "voided" || Boolean(voucher.paymentId)}
@@ -851,7 +888,7 @@ export default function PaymentsPage() {
                       >
                         <History className="h-4 w-4" />
                       </Button>
-                      {!isInstantSale && <Button
+                      {!isInstantSale && !voucher.isHistoricalInvoicePayment && <Button
                         variant="ghost" 
                         size="icon" 
                         onClick={async () => {

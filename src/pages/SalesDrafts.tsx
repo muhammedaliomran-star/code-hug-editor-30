@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { useDB, db, fmt } from "@/lib/store";
 import type { SalesDraft } from "@/types";
 import { DatePickerField } from "@/components/DatePickerField";
@@ -30,7 +29,6 @@ export default function SalesDrafts() {
 
 function SalesDraftsPage() {
   const data = useDB();
-  const confirm = useConfirm();
   const [drafts, setDrafts] = useState<SalesDraft[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get("filter") ?? "");
@@ -40,6 +38,7 @@ function SalesDraftsPage() {
   const [datePreset, setDatePreset] = useState<DraftDatePreset>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -101,19 +100,23 @@ function SalesDraftsPage() {
   }, [data.customers, dateFrom, dateTo, drafts, filter, query]);
 
   const cancel = async (draft: SalesDraft) => {
-    const approved = await confirm({
-      title: "إلغاء المسودة وتحرير الحجز",
-      description: `سيتم تحرير ${reservationQuantity(draft)} وحدة${draft.depositTotal > 0 ? ` ورد العربون ${fmt(draft.depositTotal)} ج.م` : ""}. هل تريد المتابعة؟`,
-      tone: "danger",
-      confirmLabel: "إلغاء المسودة",
-    });
+    if (cancellingId) return;
+    // This action can be launched from inside the draft details Dialog. Using
+    // the global nested AlertDialog here could leave the second modal unable
+    // to receive focus/clicks, making the button appear unresponsive.
+    const approved = window.confirm(
+      `سيتم تحرير ${reservationQuantity(draft)} وحدة${draft.depositTotal > 0 ? ` ورد العربون ${fmt(draft.depositTotal)} ج.م` : ""}. هل تريد إلغاء المسودة؟`,
+    );
     if (!approved) return;
+    setCancellingId(draft.id);
     try {
       await db.cancelSalesDraft(draft.id, true);
+      await load();
       setDrafts((current) => current.filter((item) => item.id !== draft.id));
       setSelectedDraft(null);
       toast.success("تم إلغاء المسودة وتحرير الكمية");
     } catch (error: any) { toast.error(error?.message ?? "تعذر إلغاء المسودة"); }
+    finally { setCancellingId(null); }
   };
 
   const continueDraft = (draft: SalesDraft) => {

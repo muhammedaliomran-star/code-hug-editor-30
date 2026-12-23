@@ -88,10 +88,10 @@ function InvoicesPage() {
   const { activeBranchId, activeBranch, mainBranchId, isAllBranches } = useActiveBranch();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
-  // The invoices screen opens on today's completed sales by default. The
-  // payment-type filter remains "all", so both cash and installment invoices
-  // are included.
-  const [tab, setTab] = useState<Tab>("settled");
+  // The sales total includes every invoice in the selected period. Start on
+  // the matching "all" view so fully-paid invoices are not hidden by the
+  // active-only tab on first load.
+  const [tab, setTab] = useState<Tab>("all");
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [viewInv, setViewInv] = useState<Invoice | null>(null);
   const [editInv, setEditInv] = useState<Invoice | null>(null);
@@ -344,9 +344,37 @@ function InvoicesPage() {
     navigate({ to: "/invoices/new" });
   };
 
+  const branchScopedInvoices = useMemo(() => {
+    if (branchFilter !== "all") {
+      return data.invoices.filter((invoice) => getInvoiceBranchId(invoice.id) === branchFilter);
+    }
+    if (isAllBranches || activeBranchId === "all") return data.invoices;
+    return getInvoicesForBranch(activeBranchId, data.invoices, mainBranchId);
+  }, [data.invoices, branchFilter, isAllBranches, activeBranchId, mainBranchId]);
+
+  // This is the single source of truth for the period shown on this page.
+  // Previously the cards used every invoice while the table used the selected
+  // date range, which made a paid invoice appear in the total but disappear
+  // from the list.
+  const periodInvoices = useMemo(() => {
+    const fromTs = dateFrom
+      ? new Date(dateFrom.getFullYear(), dateFrom.getMonth(), dateFrom.getDate()).getTime()
+      : null;
+    const toTs = dateTo
+      ? new Date(dateTo.getFullYear(), dateTo.getMonth(), dateTo.getDate(), 23, 59, 59, 999).getTime()
+      : null;
+
+    return branchScopedInvoices.filter((invoice) => {
+      const createdAt = new Date(invoice.date || invoice.createdAt).getTime();
+      if (fromTs !== null && createdAt < fromTs) return false;
+      if (toTs !== null && createdAt > toTs) return false;
+      return true;
+    });
+  }, [branchScopedInvoices, dateFrom, dateTo]);
+
   const counts = useMemo(() => {
     let active = 0, overdue = 0, settled = 0, cancelled = 0, archived = 0, deleted = 0;
-    for (const i of data.invoices) {
+    for (const i of periodInvoices) {
       if (i.deleted) { deleted++; continue; }
       if (i.archived) { archived++; continue; }
       if (i.status === "cancelled") { cancelled++; continue; }
@@ -356,24 +384,32 @@ function InvoicesPage() {
       else if (daysLate(i) > 0) { overdue++; active++; }
       else active++;
     }
-    return { active, overdue, settled, cancelled, archived, deleted, all: data.invoices.filter((i) => !i.deleted && Number(i.total ?? 0) > 0).length };
-  }, [data.invoices, data.returns]);
+    return { active, overdue, settled, cancelled, archived, deleted, all: periodInvoices.filter((i) => !i.deleted && Number(i.total ?? 0) > 0).length };
+  }, [periodInvoices]);
 
   const stats = useMemo(() => {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    // Cards must use the same date range selected above. Previously this card
+    // always used the current month, even when the page was filtered to today.
+    const periodStart = dateFrom
+      ? new Date(dateFrom.getFullYear(), dateFrom.getMonth(), dateFrom.getDate())
+      : null;
+    const periodEnd = dateTo
+      ? new Date(dateTo.getFullYear(), dateTo.getMonth(), dateTo.getDate(), 23, 59, 59, 999)
+      : null;
     
     let totalPaid = 0;
     let totalSales = 0;
-    const liveInvoices = data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
-    let invoiceCount = liveInvoices.length;
+    const periodLiveInvoices = periodInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
+    const collectionInvoices = branchScopedInvoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && Number(invoice.total ?? 0) > 0);
+    let invoiceCount = periodLiveInvoices.length;
     let overdueCount = 0;
-    let monthCollections = 0;
+    let periodCollections = 0;
     let activeSalesTotal = 0;
     let monthSales = 0;
-
-    for (const i of liveInvoices) {
+    for (const i of periodLiveInvoices) {
       totalSales += i.total;
       totalPaid += i.paid;
       const remaining = i.total - i.paid;
@@ -386,12 +422,33 @@ function InvoicesPage() {
       }
     }
 
-    for (const p of data.payments) {
-      if (p.voided) continue;
-      const d = new Date(p.paidAt);
-      if (d >= monthStart && d <= monthEnd) monthCollections += p.amount;
+    // Invoice collections only: down payments are counted on invoice date,
+    // while later payments are counted on their actual payment date. Standalone
+    // customer receipt vouchers and opening-balance receipts are intentionally
+    // excluded from this card.
+    const inPeriod = (value: string) => {
+      const d = new Date(`${value.slice(0, 10)}T12:00:00`);
+      return (!periodStart || d >= periodStart) && (!periodEnd || d <= periodEnd);
+    };
+
+    for (const payment of data.payments) {
+      if (payment.voided || !collectionInvoices.some((invoice) => invoice.id === payment.invoiceId)) continue;
+      if (inPeriod(payment.paidAt)) periodCollections += Number(payment.amount) || 0;
     }
 
+    // A down payment is stored on the invoice baseline rather than in
+    // `payments`, so count it using the invoice issue date. A fully paid cash
+    // invoice with no payment rows contributes its total once.
+    for (const invoice of collectionInvoices) {
+      const invoiceDate = invoice.date || invoice.createdAt;
+      if (!inPeriod(invoiceDate)) continue;
+      const hasInvoicePayments = data.payments.some((payment) => payment.invoiceId === invoice.id && !payment.voided);
+      const baseline = Number(invoice.downPayment ?? 0);
+      if (baseline > 0) periodCollections += baseline;
+      else if (!hasInvoicePayments && invoice.monthlyInstallment <= 0 && invoice.paid >= invoice.total - 0.01) {
+        periodCollections += invoice.total;
+      }
+    }
     const collectionRate = totalSales > 0 ? (totalPaid / totalSales) * 100 : 0;
     const avgInvoiceValue = invoiceCount > 0 ? totalSales / invoiceCount : 0;
 
@@ -400,13 +457,23 @@ function InvoicesPage() {
       totalSales, 
       invoiceCount, 
       overdueCount, 
-      monthCollections, 
+      periodCollections,
       activeSalesTotal, 
       collectionRate, 
       avgInvoiceValue, 
       monthSales 
     };
-  }, [data.invoices, data.payments]);
+  }, [periodInvoices, branchScopedInvoices, data.invoices, data.payments, dateFrom, dateTo]);
+
+  const collectionsLabel = datePreset === "today"
+    ? "تحصيلات اليوم"
+    : datePreset === "week"
+      ? "تحصيلات الأسبوع"
+      : datePreset === "month"
+        ? "تحصيلات الشهر"
+        : datePreset === "custom"
+          ? "تحصيلات الفترة"
+          : "إجمالي التحصيلات";
 
   const applyDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
@@ -468,7 +535,10 @@ function InvoicesPage() {
       .sort((a, b) => +new Date(b.date || b.createdAt) - +new Date(a.date || a.createdAt));
   }, [data, q, tab, dateFrom, dateTo, customerFilter, paymentFilter, invoicePaymentStatusFilter, branchFilter, isAllBranches, activeBranchId, mainBranchId, shopSettings.invoicePrefix]);
 
-  const serverPagingEligible = true;
+  // Invoice branch assignments are maintained locally for backwards
+  // compatibility. Server-side paging cannot see that mapping and can omit
+  // valid invoices from the page, so use the already unified local result.
+  const serverPagingEligible = false;
   useEffect(() => {
     if (!serverPagingEligible) {
       setServerPageRows(null);
@@ -612,7 +682,7 @@ function InvoicesPage() {
         </div>
         <div className="grid auto-rows-fr grid-cols-2 gap-3 lg:grid-cols-5">
           <MetricCard mini className="h-full" icon={AlertCircle} label="الفواتير المتأخرة" value={stats.overdueCount} tone="danger" format={(n) => String(Math.round(n))} masked={privacy} />
-          <MetricCard mini className="h-full" icon={CalendarDays} label="تحصيلات الشهر" value={stats.monthCollections} tone="positive" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
+          <MetricCard mini className="h-full" icon={CalendarDays} label={collectionsLabel} value={stats.periodCollections} tone="positive" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
           <MetricCard mini className="h-full" icon={TrendingUp} label="نسبة التحصيل" value={stats.collectionRate} tone={stats.collectionRate >= 80 ? "positive" : stats.collectionRate > 0 ? "warning" : "neutral"} format={(n) => `%${n.toFixed(1)}`} masked={privacy} />
           <MetricCard mini className="h-full" icon={FileText} label="متوسط الفاتورة" value={stats.avgInvoiceValue} format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
           <MetricCard mini className="h-full" icon={CalendarDays} label="مبيعات الشهر" value={stats.monthSales} tone="info" format={(n) => `${fmt(n)} ج.م`} masked={privacy} />
@@ -872,7 +942,7 @@ function InvoicesPage() {
                   )}
                   style={{ animationDelay: `${Math.min(idx, 12) * 45}ms` }}
                 >
-                  <div className="bezel-core grid grid-cols-1 items-center gap-5 p-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto] md:gap-6">
+                  <div className="bezel-core grid grid-cols-1 items-center gap-5 p-5 md:grid-cols-[minmax(0,1fr)_360px_230px] md:gap-6">
                     {/* الهوية */}
                     <div className="flex min-w-0 items-center gap-3">
                       <Checkbox
@@ -901,14 +971,18 @@ function InvoicesPage() {
 
                     {/* المبالغ */}
                     <div className="min-w-0 w-full md:w-auto">
-                      <div className="flex items-center justify-between md:justify-start gap-4">
-                        <div className="flex flex-col text-right">
+                      <div className="grid grid-cols-3 items-center gap-4">
+                        <div className="flex flex-col items-center text-center">
                           <div className="text-[10px] text-muted-foreground mb-0.5">الإجمالي</div>
-                          <div className={cn("text-numeric font-bold", privacy && "privacy-blur")}>{fmt(inv.total)}</div>
+                          <div className={cn("text-numeric font-bold tabular-nums", privacy && "privacy-blur")}>{fmt(inv.total)}</div>
                         </div>
-                        <div className="flex flex-col text-right">
+                        <div className="flex flex-col items-center text-center">
+                          <div className="text-[10px] text-muted-foreground mb-0.5">المدفوع</div>
+                          <div className={cn("text-numeric font-bold tabular-nums text-success", privacy && "privacy-blur")}>{fmt(inv.paid)}</div>
+                        </div>
+                        <div className="flex flex-col items-center text-center">
                           <div className="text-[10px] text-muted-foreground mb-0.5">المتبقي</div>
-                          <div className={cn("text-numeric text-xl font-extrabold", remaining > 0 ? "text-danger" : "text-success", privacy && "privacy-blur")}>{fmt(remaining)}</div>
+                          <div className={cn("text-numeric text-xl font-extrabold tabular-nums", remaining > 0 ? "text-danger" : "text-success", privacy && "privacy-blur")}>{fmt(remaining)}</div>
                         </div>
                       </div>
                     </div>
@@ -1202,6 +1276,8 @@ function printReceipt(
     badge: "إيصال معتمد",
     title: "إيصال بيع بالتقسيط",
     lede: "إيصال رسمي يوضّح تفاصيل الفاتورة والأقساط.",
+    brandName: shop.logoUrl ? "" : "سِجلّي",
+    brandLogoUrl: shop.logoUrl || "/segilly-logo-mark.png",
     brandSub: shop.shopName || undefined,
     meta: [
       { label: "تاريخ الإصدار", value: today },

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { InfoPageLayout } from "@/components/InfoPageLayout";
+import { siteUrl } from "@/lib/site";
 
 function PrivacyPage() {
   return (
@@ -56,7 +57,7 @@ function PrivacyPage() {
 }
 
 export const Route = createFileRoute("/privacy")({
-  ssr: false,
+  ssr: true,
   component: PrivacyPage,
   head: () => ({
     meta: [
@@ -74,6 +75,6 @@ export const Route = createFileRoute("/privacy")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "/privacy" }],
+    links: [{ rel: "canonical", href: siteUrl("/privacy") }],
   }),
 });

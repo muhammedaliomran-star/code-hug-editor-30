@@ -110,7 +110,7 @@ const ORGANIZATION_JSON_LD = {
   name: "سِجلّي",
   alternateName: "Segilly",
   url: siteUrl("/landing"),
-  logo: siteUrl("/icon-512.png"),
+  logo: siteUrl("/segilly-app-icon-v2.png"),
   contactPoint: [
     {
       "@type": "ContactPoint",
@@ -196,7 +196,12 @@ function Landing() {
       {/* ── nav ─────────────────────────────────────────── */}
       <header className="fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-5">
         <nav className="glass flex w-full max-w-4xl items-center justify-between gap-6 rounded-full py-2 pe-2 ps-6">
-          <span className="text-display text-xl font-extrabold tracking-tight">سِجلّي</span>
+          <span className="inline-flex items-center gap-2 text-display text-xl font-extrabold tracking-tight">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 ring-1 ring-primary/20">
+              <img src="/segilly-logo-mark.png" alt="شعار سِجلّي" className="h-6 w-6 object-contain" />
+            </span>
+            <span>سِجلّي</span>
+          </span>
           <div className="hidden items-center gap-7 md:flex">
             {NAV.map((n) => (
               <a
@@ -238,12 +243,12 @@ function Landing() {
           <Reveal className="max-w-2xl">
             <span className="mb-6 block text-xs font-semibold tracking-[0.14em] text-muted-foreground">نظام إدارة الفواتير والأقساط</span>
             <h1 className="text-hero">
-              دفترك كله.
+              برنامج إدارة فواتير وأقساط
               <br />
-              في مكان واحد.
+              للمحلات في مصر.
             </h1>
             <p className="text-lede mt-7 max-w-md">
-              من الفاتورة لآخر قسط — عملاء ومخزون ومصروفات، محسوبة بالمليم.
+              سِجلّي يجمع العملاء والفواتير والتحصيلات والمخزون والمصروفات في نظام عربي واحد، من أول الفاتورة لآخر قسط.
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-3">
               <Link to="/auth" className="group island-btn bg-primary text-primary-foreground">

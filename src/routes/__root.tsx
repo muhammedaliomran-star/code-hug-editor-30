@@ -127,6 +127,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "google-site-verification", content: "Qc1q5z2IZq9OjJSAqwuCmsWheuiI_AN5loMcdEcJ8oo" },
       { title: "لوحة التحكم — سِجلّي" },
       { name: "description", content: "نظرة سريعة على المبيعات والتحصيلات والأرباح والمخزون في محلك." },
       { property: "og:title", content: "لوحة التحكم — سِجلّي" },
@@ -146,8 +147,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
-      { rel: "apple-touch-icon", href: "/icon-192.png" },
+      { rel: "icon", type: "image/x-icon", href: "/segilly-favicon-v2.ico" },
+      { rel: "icon", type: "image/png", href: "/segilly-favicon-v2.png" },
+      { rel: "apple-touch-icon", href: "/segilly-app-icon-192-v2.png" },
 
 
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

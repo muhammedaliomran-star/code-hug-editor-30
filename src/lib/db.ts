@@ -10,6 +10,7 @@ type TableRow<T extends keyof Database["public"]["Tables"]> =
 type VoucherRow = TableRow<"payment_vouchers"> & {
   party_name?: string | null;
   party_phone?: string | null;
+  invoice_id?: string | null;
 };
 /** courier_token lands in generated types on next regen; read tolerantly meanwhile. */
 type CarrierRow = TableRow<"shipping_carriers"> & {
@@ -358,6 +359,7 @@ async function fetchAllInner() {
       paymentMethod: r.payment_method, description: r.description,
       voucherDate: r.voucher_date, createdAt: r.created_at, partyName: r.party_name, partyPhone: r.party_phone,
       paymentId: (r as any).payment_id ?? null,
+      invoiceId: (r as any).invoice_id ?? null,
       createdBy: (r as any).created_by ?? null,
       createdByName: (r as any).created_by_name ?? null,
       voucherNumber: r.voucher_number == null ? null : Number(r.voucher_number),
@@ -501,6 +503,7 @@ export async function invalidateCache(table?: string) {
         description: r.description, voucherDate: r.voucher_date, createdAt: r.created_at,
         partyName: r.party_name, partyPhone: r.party_phone,
         paymentId: (r as any).payment_id ?? null,
+        invoiceId: (r as any).invoice_id ?? null,
         accountId: (r as any).account_id ?? null,
         status: ((r as any).status ?? "active") as "active" | "voided",
         voidedAt: (r as any).voided_at ?? null,
@@ -747,6 +750,43 @@ export const db = {
         id: row.id, paperMonth: row.paper_month, paidDate: row.paid_date,
         amount: Number(row.amount_cents ?? 0) / 100, notes: row.notes ?? null,
       })),
+    };
+  },
+
+  async getCustomerInstallmentPlan(customerId: string): Promise<any | null> {
+    const { data, error } = await (supabase.rpc as any)("get_customer_installment_plan", { p_customer_id: customerId });
+    if (error) throw error;
+    if (!data) return null;
+    return {
+      id: data.id,
+      customerId: data.customer_id,
+      mode: data.mode ?? "flexible",
+      monthlyAmount: Number(data.monthly_amount_cents ?? 0) / 100,
+      targetMonths: Number(data.target_months ?? 0),
+      firstDueDate: data.first_due_date,
+      isActive: Boolean(data.is_active),
+      updatedAt: data.updated_at,
+    };
+  },
+
+  async saveCustomerInstallmentPlan(customerId: string, plan: { monthlyAmount: number; targetMonths: number; firstDueDate: string; mode?: "flexible" | "fixed" }): Promise<any> {
+    const { data, error } = await (supabase.rpc as any)("upsert_customer_installment_plan", {
+      p_customer_id: customerId,
+      p_monthly_amount: plan.monthlyAmount,
+      p_target_months: plan.targetMonths,
+      p_first_due_date: plan.firstDueDate,
+      p_mode: plan.mode ?? "flexible",
+    });
+    if (error) throw error;
+    return {
+      id: data?.id,
+      customerId: data?.customer_id ?? customerId,
+      mode: data?.mode ?? plan.mode ?? "flexible",
+      monthlyAmount: Number(data?.monthly_amount_cents ?? Math.round(plan.monthlyAmount * 100)) / 100,
+      targetMonths: Number(data?.target_months ?? plan.targetMonths),
+      firstDueDate: data?.first_due_date ?? plan.firstDueDate,
+      isActive: Boolean(data?.is_active ?? true),
+      updatedAt: data?.updated_at ?? new Date().toISOString(),
     };
   },
 
@@ -1179,6 +1219,29 @@ export const db = {
     expiresAt?: string | null;
   }): Promise<{ id: string; draftNumber: number }> {
     const id = input.id ?? crypto.randomUUID();
+    // Resuming a draft must update the existing record. Calling
+    // create_sales_draft with an existing id intentionally used to be a no-op,
+    // which made the editor look successful while keeping the old items.
+    if (input.id) {
+      await this.updateSalesDraftItems(input.id, {
+        customerId: input.customerId,
+        total: input.total,
+        discountPct: input.discountPct,
+        discountAmount: input.discountAmount,
+        taxPct: input.taxPct,
+        taxAmount: input.taxAmount,
+        notes: input.notes,
+        items: input.items,
+        expiresAt: input.expiresAt,
+        deposit: input.deposit,
+        depositMethod: input.depositMethod,
+        depositAccountId: input.depositAccountId,
+        depositReference: input.depositReference,
+      });
+      const drafts = await this.listSalesDrafts();
+      const updated = drafts.find((draft) => draft.id === input.id);
+      return { id: input.id, draftNumber: updated?.draftNumber ?? 0 };
+    }
     const rpcArgs = {
       p_draft_id: id,
       p_customer_id: input.customerId ?? null,
@@ -1245,6 +1308,10 @@ export const db = {
     notes?: string | null;
     items: Array<{ name: string; cost: number; price: number; quantity: number; discountPct?: number; taxPct?: number; stockId?: string | null }>;
     expiresAt?: string | null;
+    deposit?: number;
+    depositMethod?: string;
+    depositAccountId?: string | null;
+    depositReference?: string | null;
   }) {
     const { error } = await (supabase.rpc as any)("update_sales_draft_items", {
       p_draft_id: id,
@@ -1267,6 +1334,10 @@ export const db = {
         stock_item_id: item.stockId ?? null,
       })),
       p_expires_at: input.expiresAt ?? null,
+      p_deposit: (input.deposit ?? 0) * 100,
+      p_deposit_method: input.depositMethod ?? "cash",
+      p_deposit_account_id: input.depositAccountId ?? null,
+      p_deposit_reference: input.depositReference ?? null,
     });
     if (error) throw error;
     await fetchAll();
@@ -1720,26 +1791,53 @@ export const db = {
   async listReturnSources(type: "sale" | "supplier", search = "", limit = 50) {
     const term = search.trim().replace(/[,%()]/g, " ");
     if (type === "sale") {
-      let query: any = supabase.from("invoices").select("id,invoice_number,total,date,created_at,customer_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
-      if (term) {
-        const parts = [`invoice_number.ilike.%${term}%`];
-        const customerResult = await supabase.from("customers").select("id").or(`name.ilike.%${term}%,phone.ilike.%${term}%`).limit(100);
+      const invoiceSelect = "id,invoice_number,total,date,created_at,customer_id";
+      const baseInvoices = () => supabase.from("invoices").select(invoiceSelect).eq("deleted", false);
+      let rows: any[] = [];
+      let customerNames = new Map<string, string>();
+
+      if (!term) {
+        const { data, error } = await baseInvoices().order("created_at", { ascending: false }).limit(limit);
+        if (error) throw error;
+        rows = data ?? [];
+      } else {
+        // Search customers first, then fetch their invoices in a separate query.
+        // Combining `customer_id.in (...)` with invoice-number OR conditions in
+        // one PostgREST expression was intermittently returning no rows.
+        const customerResult = await supabase
+          .from("customers")
+          .select("id,name,phone")
+          .or(`name.ilike.%${term}%,phone.ilike.%${term}%`)
+          .limit(100);
         if (customerResult.error) throw customerResult.error;
-        const customerIds = (customerResult.data ?? []).map((row: any) => row.id);
-        if (customerIds.length) parts.push(`customer_id.in.(${customerIds.join(",")})`);
-        if (/^\d+(\.\d+)?$/.test(term)) parts.push(`total.eq.${Math.round(Number(term) * 100)}`);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(term)) parts.push(`date.eq.${term}`);
-        query = query.or(parts.join(","));
+        const customerIds = (customerResult.data ?? []).map((row: any) => row.id).filter(Boolean);
+        customerNames = new Map((customerResult.data ?? []).map((row: any) => [row.id, row.name || row.phone || ""]));
+
+        const queries: any[] = [
+          baseInvoices().ilike("invoice_number", `%${term}%`).limit(limit),
+        ];
+        if (customerIds.length) queries.push(baseInvoices().in("customer_id", customerIds).limit(limit));
+        if (/^\d+(\.\d+)?$/.test(term)) queries.push(baseInvoices().eq("total", Math.round(Number(term) * 100)).limit(limit));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(term)) queries.push(baseInvoices().eq("date", term).limit(limit));
+
+        const results = await Promise.all(queries);
+        const failed = results.find((result) => result.error);
+        if (failed?.error) throw failed.error;
+        const byId = new Map<string, any>();
+        results.forEach((result) => (result.data ?? []).forEach((row: any) => byId.set(row.id, row)));
+        rows = [...byId.values()]
+          .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+          .slice(0, limit);
       }
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []).map((row: any) => ({
+
+      return rows.map((row: any) => ({
         id: row.id,
         invoiceNumber: row.invoice_number,
         total: Number(row.total ?? 0) / 100,
         date: row.date,
         createdAt: row.created_at,
         customerId: row.customer_id,
+        customerName: customerNames.get(row.customer_id) || null,
       }));
     }
     let query: any = supabase.from("purchases").select("id,purchase_number,supplier_invoice_number,total,purchase_date,created_at,supplier_id").eq("deleted", false).order("created_at", { ascending: false }).limit(limit);
@@ -1824,21 +1922,25 @@ export const db = {
     if (error) throw error;
     const rawRows = (data ?? []) as Array<any>;
     const paymentIds = rawRows.map((row) => row.payment_id).filter(Boolean);
+    const directInvoiceIds = rawRows.map((row) => row.invoice_id).filter(Boolean);
     const invoiceByPayment = new Map<string, string | number | null>();
+    const linkedInvoiceIds = new Set<string>(directInvoiceIds);
+    let linkedPaymentRows: Array<{ id: string; invoice_id: string | null }> = [];
     if (paymentIds.length) {
       const { data: payments, error: paymentsError } = await supabase
         .from("payments")
         .select("id,invoice_id")
         .in("id", paymentIds);
       if (paymentsError) throw paymentsError;
-      const invoiceIds = (payments ?? []).map((payment: any) => payment.invoice_id).filter(Boolean);
-      const { data: invoices, error: invoicesError } = invoiceIds.length
-        ? await supabase.from("invoices").select("id,invoice_number").in("id", invoiceIds)
-        : { data: [], error: null };
-      if (invoicesError) throw invoicesError;
-      const invoiceNumbers = new Map((invoices ?? []).map((invoice: any) => [invoice.id, invoice.invoice_number]));
-      for (const payment of payments ?? []) invoiceByPayment.set(payment.id, invoiceNumbers.get(payment.invoice_id) ?? null);
+      linkedPaymentRows = (payments ?? []) as Array<{ id: string; invoice_id: string | null }>;
+      for (const payment of linkedPaymentRows) if (payment.invoice_id) linkedInvoiceIds.add(payment.invoice_id);
     }
+    const { data: linkedInvoices, error: linkedInvoicesError } = linkedInvoiceIds.size
+      ? await supabase.from("invoices").select("id,invoice_number").in("id", Array.from(linkedInvoiceIds))
+      : { data: [], error: null };
+    if (linkedInvoicesError) throw linkedInvoicesError;
+    const invoiceNumbers = new Map((linkedInvoices ?? []).map((invoice: any) => [invoice.id, invoice.invoice_number]));
+    for (const payment of linkedPaymentRows) invoiceByPayment.set(payment.id, invoiceNumbers.get(payment.invoice_id) ?? null);
     const rows = rawRows.map((row) => ({
       id: row.id,
       customerId: row.customer_id,
@@ -1850,9 +1952,12 @@ export const db = {
       voucherDate: row.voucher_date,
       createdAt: row.created_at,
       paymentId: row.payment_id ?? null,
+      invoiceId: row.invoice_id ?? null,
       createdBy: row.created_by ?? null,
       createdByName: row.created_by_name ?? null,
-      invoiceNumber: row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
+      invoiceNumber: row.invoice_id
+        ? invoiceNumbers.get(row.invoice_id) ?? null
+        : row.payment_id ? invoiceByPayment.get(row.payment_id) ?? null : null,
       voucherNumber: row.voucher_number == null ? null : Number(row.voucher_number),
       accountId: row.account_id ?? null,
       status: (row.status ?? "active") as "active" | "voided",
@@ -2287,21 +2392,27 @@ export const db = {
     await fetchAll();
   },
   async recordPayment(invoiceId: string, amount: number, details?: { paymentMethod?: string; accountId?: string | null; referenceNumber?: string | null; paidAt?: string }): Promise<string> {
+    const invoice = cache.invoices.find((row) => row.id === invoiceId);
+    if (!invoice) throw new Error("الفاتورة غير موجودة");
     const rpcArgs = {
       p_invoice_id: invoiceId,
+      p_customer_id: invoice.customerId,
       p_amount: (amount ?? 0) * 100,
       p_payment_id: crypto.randomUUID(),
+      p_voucher_id: crypto.randomUUID(),
       p_paid_at: details?.paidAt ?? new Date().toISOString(),
       p_payment_method: details?.paymentMethod ?? "cash",
       p_account_id: details?.accountId ?? null,
-      p_reference_number: details?.referenceNumber ?? null,
+      p_description: details?.referenceNumber
+        ? `تحصيل دفعة فاتورة — ${details.referenceNumber}`
+        : "تحصيل دفعة فاتورة",
     };
     try {
-      const { error } = await supabase.rpc("record_invoice_payment", rpcArgs);
+      const { error } = await (supabase.rpc as any)("record_invoice_payment_with_voucher", rpcArgs);
       if (error) throw error;
     } catch (error) {
       if (!isOfflineMutationError(error)) throw error;
-      await enqueueFinancialRpc("record_invoice_payment", rpcArgs);
+      await enqueueFinancialRpc("record_invoice_payment_with_voucher", rpcArgs);
       return rpcArgs.p_payment_id;
     }
     await fetchAll();
@@ -3127,7 +3238,17 @@ export const db = {
       };
       try {
         const { error } = await (supabase.rpc as any)("create_sale_return_with_refund", rpcArgs);
-        if (error) throw error;
+        if (error) {
+          const message = String(error.message ?? error.details ?? error);
+          const missingSignature = /could not find the function|function .*create_sale_return_with_refund.*does not exist|p_return_id/i.test(message);
+          if (!missingSignature) throw error;
+
+          // Compatibility with production databases that still expose the
+          // previous six-argument function signature.
+          const { p_return_id: _ignoredReturnId, ...legacyArgs } = rpcArgs;
+          const retry = await (supabase.rpc as any)("create_sale_return_with_refund", legacyArgs);
+          if (retry.error) throw retry.error;
+        }
       } catch (error) {
         if (!isOfflineMutationError(error)) throw error;
         await enqueueFinancialRpc("create_sale_return_with_refund", rpcArgs);

@@ -201,7 +201,10 @@ function ReturnsPage() {
       setReturnRefreshKey((value) => value + 1);
       toast.success("تم تسجيل المرتجع بنجاح");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع");
+      const message = error && typeof error === "object" && "message" in error
+        ? String((error as { message?: unknown }).message || "")
+        : error instanceof Error ? error.message : "";
+      toast.error(message || "تعذر تسجيل المرتجع");
     } finally {
       setIsSubmitting(false);
     }
@@ -333,8 +336,8 @@ function ReturnsPage() {
                             {returnType === "sale"
                               ? `فاتورة ${source.invoiceNumber ?? invoiceNumber(data.invoices, source.id)}`
                               : `شراء #${source.purchaseNumber ?? source.supplierInvoiceNumber ?? source.id.slice(0, 8)}`}
-                            {returnType === "sale" && data.customers.find((customer) => customer.id === source.customerId)?.name
-                              ? ` — ${data.customers.find((customer) => customer.id === source.customerId)?.name}`
+                            {returnType === "sale" && (source.customerName || data.customers.find((customer) => customer.id === source.customerId)?.name)
+                              ? ` — ${source.customerName || data.customers.find((customer) => customer.id === source.customerId)?.name}`
                               : ""}
                             {returnType === "supplier" && data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name
                               ? ` — ${data.suppliers.find((supplier) => supplier.id === source.supplierId)?.name}`

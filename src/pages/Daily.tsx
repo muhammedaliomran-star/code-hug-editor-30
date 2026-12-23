@@ -52,6 +52,8 @@ import {
   ArrowDownRight, ArrowUpRight, Clock, RotateCcw, Printer,
 } from "lucide-react";
 import { pdfDocument, openPdfDocument } from "@/lib/pdf-doc";
+import { useActiveBranch } from "@/hooks/use-active-branch";
+import { getInvoicesForBranch } from "@/lib/branch-system";
 
 export default function Page() {
   const confirm = useConfirm();
@@ -157,6 +159,7 @@ function EmptyState({
 
 function DailyPage() {
   const { invoices, customers, expenses, payments, returns, returnItems, paymentVouchers, invoiceItems, carriers, zones, loading: dbLoading, fetchErrors, refresh } = useDB();
+  const { activeBranchId, mainBranchId, isAllBranches } = useActiveBranch();
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [editInvoice, setEditInvoice] = useState<Invoice | null>(null);
   const [returnInvoice, setReturnInvoice] = useState<Invoice | null>(null);
@@ -212,7 +215,6 @@ function DailyPage() {
   const [noteStatus, setNoteStatus] = useState<"saved" | "local">("saved");
   const [treasuryTick, setTreasuryTick] = useState(0);
   const [quickPreset, setQuickPreset] = useState<QuickPreset>(urlSearch.quickPreset ?? "today");
-  const [serverDailySummary, setServerDailySummary] = useState<Awaited<ReturnType<typeof db.getDailySalesSummary>> | null>(null);
 
   const [openExpense, setOpenExpense] = useState(false);
   const [editingExpense, setEditingExpense] = useState<any>(null);
@@ -374,6 +376,16 @@ function DailyPage() {
     [customers],
   );
 
+  // Use the same branch scope as the invoices page. The daily RPC previously
+  // aggregated every branch, while the visible invoice list used the active
+  // branch mapping, producing totals for 3 invoices beside a list of 2.
+  const branchScopedInvoices = useMemo(
+    () => isAllBranches || activeBranchId === "all"
+      ? invoices
+      : getInvoicesForBranch(activeBranchId, invoices, mainBranchId),
+    [invoices, isAllBranches, activeBranchId, mainBranchId],
+  );
+
   // Category filter options: base list + any custom category found in the data.
   const expenseCategoryOptions = useMemo(() => {
     const opts = EXPENSE_CATEGORIES.map((c) => ({ value: c.value as string, label: c.label }));
@@ -388,14 +400,14 @@ function DailyPage() {
   }, [expenses]);
 
   const invoiceById = useMemo(
-    () => new Map(invoices.map((inv) => [inv.id, inv])),
-    [invoices]
+    () => new Map(branchScopedInvoices.map((inv) => [inv.id, inv])),
+    [branchScopedInvoices]
   );
 
   // Invoices filtered by created date
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return invoices
+    return branchScopedInvoices
       .filter((inv) => {
         if (inv.deleted || inv.archived || inv.status === "cancelled") return false;
         const day = new Date(inv.createdAt).toLocaleDateString("en-CA");
@@ -412,15 +424,7 @@ function DailyPage() {
         return true;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [invoices, customerById, from, to, customerId, typeFilter, statusFilter, search]);
-
-  useEffect(() => {
-    let cancelled = false;
-    db.getDailySalesSummary(from, to, customerId, typeFilter)
-      .then((summary) => { if (!cancelled) setServerDailySummary(summary); })
-      .catch(() => { if (!cancelled) setServerDailySummary(null); });
-    return () => { cancelled = true; };
-  }, [from, to, customerId, typeFilter]);
+  }, [branchScopedInvoices, customerById, from, to, customerId, typeFilter, statusFilter, search]);
 
   // Actual Payments collected during period (including old invoice installment collections)
   const periodPayments = useMemo(() => {
@@ -599,7 +603,7 @@ function DailyPage() {
     // رصيد الخزينة (الحالي) — من نظام الخزينة (مصدر الحقيقة)
     const mainAccount = getTreasuryAccounts().find((a) => a.isDefault || a.id === "acc-cash-main");
     const cashboxBalance = mainAccount
-      ? calculateAccountBalance(mainAccount, invoices, payments, expenses, manualTxs, transfers, paymentVouchers).currentBalance
+      ? calculateAccountBalance(mainAccount, branchScopedInvoices, payments, expenses, manualTxs, transfers, paymentVouchers).currentBalance
       : null;
 
     // مقدم (down payment) على فواتير الفترة — يُحصَّل عند إنشاء الفاتورة (لا يوجد له صف في payments).
@@ -624,12 +628,11 @@ function DailyPage() {
     // صافي الخزينة / الدرج الحقيقي اليوم: كل المحصل الفعلي - المصروفات - المرتجعات
     const netCashDrawer = totalCollectedActual - periodExpenses - periodReturnsTotal + manualIn - manualOut;
 
-    const useServerSummary = !search.trim() && statusFilter === "all" && categoryFilter === "all" && serverDailySummary !== null;
     return {
-      count: useServerSummary ? serverDailySummary.invoiceCount : rows.length,
-      sales: useServerSummary ? serverDailySummary.salesTotal : sales,
-      cashSales: useServerSummary ? serverDailySummary.cashSalesTotal : cashSales,
-      instSales: useServerSummary ? serverDailySummary.installmentSalesTotal : instSales,
+      count: rows.length,
+      sales,
+      cashSales,
+      instSales,
       paid: paidFromNewInvoices,
       totalCollectedActual,
       customerPaymentsTotal,
@@ -637,7 +640,7 @@ function DailyPage() {
       independentReceiptVouchersCount: independentReceiptVouchers.length,
       periodDownPayments,
       cashPaid, instPaid,
-      remaining: useServerSummary ? serverDailySummary.remainingTotal : Math.max(0, sales - paidFromNewInvoices),
+      remaining: Math.max(0, sales - paidFromNewInvoices),
       periodExpenses,
       periodReturnsTotal,
       periodVoucherReceipts,
@@ -652,7 +655,7 @@ function DailyPage() {
         collected: sCollected,
       },
     };
-  }, [rows, customerById, periodPayments, periodExpensesList, periodReturnsList, periodVouchersList, payments, invoices, expenses, from, to, treasuryTick, search, statusFilter, categoryFilter, serverDailySummary]);
+  }, [rows, customerById, periodPayments, periodExpensesList, periodReturnsList, periodVouchersList, payments, branchScopedInvoices, expenses, from, to, treasuryTick, search, statusFilter, categoryFilter]);
 
   const pagedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pagedPayments = periodPayments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);

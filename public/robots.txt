@@ -1,34 +1,22 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
-# AI answer-engine crawlers: explicitly allowed. Blocking them means
-# disappearing from AI-generated answers (GEO). No sensitive paths exist
-# outside authenticated routes, which crawlers cannot access anyway.
-User-agent: GPTBot
-Allow: /
-
-User-agent: ChatGPT-User
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
 User-agent: *
 Allow: /
 
-Sitemap: https://lavida55.lovable.app/sitemap.xml
+# Private application screens should not consume crawl budget or appear in search.
+Disallow: /auth
+Disallow: /app
+Disallow: /admin
+Disallow: /customers
+Disallow: /invoices
+Disallow: /inventory
+Disallow: /payments
+Disallow: /daily
+Disallow: /reports
+Disallow: /settings
+Disallow: /owner
+Disallow: /audit
+Disallow: /reconciliation
+Disallow: /paper-ledger
+Disallow: /paper-ledger-share
+Disallow: /receipt/
+
+Sitemap: https://sigli.lovable.app/sitemap.xml
