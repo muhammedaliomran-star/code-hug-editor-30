@@ -10,7 +10,6 @@ export const Route = createFileRoute("/")({
     meta: [
       { title: "لوحة التحكم — سِجلّي" },
       { name: "description", content: "نظرة سريعة على المبيعات والتحصيلات والأرباح والمخزون في محلك." },
-      { name: "robots", content: "noindex, nofollow" },
       { property: "og:title", content: "لوحة التحكم — سِجلّي" },
       { property: "og:description", content: "نظرة سريعة على المبيعات والتحصيلات والأرباح والمخزون في محلك." },
       { property: "og:type", content: "website" },

@@ -670,6 +670,57 @@ export type Database = {
           },
         ]
       }
+      customer_installment_plans: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          first_due_date: string
+          id: string
+          is_active: boolean
+          mode: string
+          monthly_amount_cents: number
+          target_months: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          first_due_date: string
+          id?: string
+          is_active?: boolean
+          mode?: string
+          monthly_amount_cents: number
+          target_months: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          first_due_date?: string
+          id?: string
+          is_active?: boolean
+          mode?: string
+          monthly_amount_cents?: number
+          target_months?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_installment_plans_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_legacy_installment_payments: {
         Row: {
           amount: number
@@ -1779,6 +1830,7 @@ export type Database = {
           customer_id: string | null
           description: string | null
           id: string
+          invoice_id: string | null
           party_name: string | null
           party_phone: string | null
           payment_id: string | null
@@ -1804,6 +1856,7 @@ export type Database = {
           customer_id?: string | null
           description?: string | null
           id?: string
+          invoice_id?: string | null
           party_name?: string | null
           party_phone?: string | null
           payment_id?: string | null
@@ -1828,6 +1881,7 @@ export type Database = {
           customer_id?: string | null
           description?: string | null
           id?: string
+          invoice_id?: string | null
           party_name?: string | null
           party_phone?: string | null
           payment_id?: string | null
@@ -1849,6 +1903,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_vouchers_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
             referencedColumns: ["id"]
           },
           {
@@ -4350,6 +4411,10 @@ export type Database = {
         Args: { p_customer_id: string }
         Returns: Json
       }
+      get_customer_installment_plan: {
+        Args: { p_customer_id: string }
+        Returns: Json
+      }
       get_customer_paper_ledger: {
         Args: { p_customer_id: string }
         Returns: Json
@@ -4953,6 +5018,16 @@ export type Database = {
           p_status: Database["public"]["Enums"]["shipment_status"]
         }
         Returns: undefined
+      }
+      upsert_customer_installment_plan: {
+        Args: {
+          p_customer_id: string
+          p_first_due_date: string
+          p_mode?: string
+          p_monthly_amount: number
+          p_target_months: number
+        }
+        Returns: Json
       }
       verify_admin_pin: { Args: { _pin: string }; Returns: boolean }
       verify_manager_pin: { Args: { _pin: string }; Returns: boolean }
