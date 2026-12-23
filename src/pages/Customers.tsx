@@ -143,6 +143,7 @@ const CUSTOMERS_LIST_STATE_KEY = "segilly_customers_list_state";
 type CustomersListState = {
   anchorId?: string;
   scrollTop?: number;
+  pageY?: number;
   q?: string;
   customerBookNumber?: string;
   filter?: FilterTab;
@@ -190,13 +191,19 @@ function CustomersPage() {
     }
   }, [location.search]);
 
+  // مرجع كارت القائمة عشان نلاقي الـ viewport بتاعها بس (مفيش داعي نعدّي على ScrollAreas تانية في السايدبار)
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const getListViewport = () =>
+    listScrollRef.current?.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]") ?? null;
+
   // حفظ موضع التمرير وحالة القائمة قبل فتح بروفايل عميل
   const persistListState = (anchorId: string) => {
     try {
-      const viewport = document.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+      const viewport = getListViewport();
       const state: CustomersListState = {
         anchorId,
         scrollTop: viewport?.scrollTop ?? 0,
+        pageY: window.scrollY,
         q,
         customerBookNumber,
         filter,
@@ -342,16 +349,39 @@ function CustomersPage() {
     setDueDayFilter("all");
   };
 
-  // إرجاع موضع التمرير للفهرس نفسه بعد العودة من صفحة العميل
+  // إرجاع القائمة لنفس العميل (بطاقة العميل في منتصف الرف + الصفحة في مكانها)
   const listRestoredRef = useRef(false);
   useEffect(() => {
     if (listRestoredRef.current || data.loading || list.length === 0 || !savedListState?.anchorId) return;
-    listRestoredRef.current = true;
-    const viewport = document.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+    const viewport = getListViewport();
     if (!viewport) return;
-    const target = Math.max(0, Number(savedListState.scrollTop ?? 0));
+    listRestoredRef.current = true;
+    const anchorId = savedListState.anchorId;
+    const card = viewport.querySelector<HTMLElement>(`[data-customer-card="${anchorId}"]`);
+    const targetTop = Math.max(0, Number(savedListState.scrollTop ?? 0));
+    const savedPageY = savedListState.pageY;
     requestAnimationFrame(() => {
-      viewport.scrollTop = target;
+      requestAnimationFrame(() => {
+        if (card) {
+          // وقّف بطاقة العميل في منتصف الرف مهما تغيّر طول القائمة
+          const delta =
+            card.getBoundingClientRect().top -
+            viewport.getBoundingClientRect().top -
+            (viewport.clientHeight - card.offsetHeight) / 2;
+          viewport.scrollTop += delta;
+        } else {
+          viewport.scrollTop = targetTop;
+        }
+        if (typeof savedPageY === "number") {
+          window.scrollTo({ top: Math.max(0, savedPageY) });
+        } else {
+          // مفيش موضع صفحة محفوظ — وقّف القائمة نفسها فوق الشاشة
+          const root = listScrollRef.current;
+          if (root) {
+            window.scrollTo({ top: Math.max(0, root.getBoundingClientRect().top + window.scrollY - 32) });
+          }
+        }
+      });
     });
   }, [data.loading, list.length, savedListState]);
 
@@ -753,6 +783,7 @@ function CustomersPage() {
           </BezelCard>
         ) : (
           <ScrollArea
+            ref={listScrollRef}
             className="h-[60vh] min-h-[18rem] max-h-[44rem] overscroll-contain sm:h-[64vh]"
             aria-label="قائمة العملاء"
           >
@@ -773,6 +804,7 @@ function CustomersPage() {
                 return (
                   <div
                     key={c.id}
+                    data-customer-card={c.id}
                     role="button"
                     tabIndex={0}
                     aria-label={`عرض تفاصيل العميل ${c.name}`}
