@@ -544,6 +544,30 @@ function NewInvoicePage() {
     }).catch((error: any) => toast.error(error?.message ?? "تعذر تحميل المسودة"));
   }, []);
 
+  // عميل مسبق عبر الرابط (?customer=ID) — زر «إنشاء فاتورة» في قائمة العملاء
+  const prefillCustomerRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("customer");
+    if (id) prefillCustomerRef.current = id;
+  }, []);
+
+  useEffect(() => {
+    const id = prefillCustomerRef.current;
+    if (!id || data.customers.length === 0) return;
+    const preset = data.customers.find((c) => c.id === id);
+    prefillCustomerRef.current = null;
+    if (!preset) return;
+    setCustomerId(preset.id);
+    setCustomerSearch("");
+    setCustomerPickerOpen(false);
+    setSaleType(preset.customerType === "cash" ? "cash" : "installments");
+    if (preset.customerType !== "cash" && !date) setDate(addMonths(new Date(), 1));
+    toast.success(`تم تحديد العميل: ${preset.name}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.customers]);
+
   const reset = () => {
     setSaveMode("complete");
     setCustomerId("");

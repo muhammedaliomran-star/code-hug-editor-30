@@ -5,7 +5,7 @@ import { Users } from "lucide-react";
 import { PageTransition } from "@/components/PageTransition";
 import { Reveal } from "@/components/Reveal";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@/lib/router-compat";
 import { useLocation } from "@/lib/router-compat";
 import CustomerDetailsPage from "@/pages/CustomerDetails";
@@ -63,6 +63,7 @@ import {
   EyeOff,
   FileDown,
   FileSpreadsheet,
+  FilePlus2,
   Upload,
   AlertTriangle,
   Banknote,
@@ -136,22 +137,47 @@ const FILTERS: { value: FilterTab; label: string }[] = [
   { value: "archived", label: "المؤرشفون" },
 ];
 
+// ===== حفظ/استرجاع حالة قائمة العملاء عند الدخول لبروفايل عميل والعودة =====
+const CUSTOMERS_LIST_STATE_KEY = "segilly_customers_list_state";
+
+type CustomersListState = {
+  anchorId?: string;
+  scrollTop?: number;
+  q?: string;
+  customerBookNumber?: string;
+  filter?: FilterTab;
+  dueDayFilter?: string;
+  sortKey?: SortKey;
+  sortDir?: SortDir;
+};
+
+const readCustomersListState = (): CustomersListState | null => {
+  try {
+    const raw = sessionStorage.getItem(CUSTOMERS_LIST_STATE_KEY);
+    return raw ? (JSON.parse(raw) as CustomersListState) : null;
+  } catch {
+    return null;
+  }
+};
+
 function CustomersPage() {
   const data = useDB();
   const navigate = useNavigate();
   const location = useLocation();
-  const [q, setQ] = useState("");
-  const [customerBookNumber, setCustomerBookNumber] = useState("");
-  const [filter, setFilter] = useState<FilterTab>("debtors");
-  const [dueDayFilter, setDueDayFilter] = useState<string>("all");
+  // استرجاع حالة القائمة (بحث/فلتر/ترتيب) عند العودة من بروفايل عميل
+  const savedListState = useMemo(readCustomersListState, []);
+  const [q, setQ] = useState(savedListState?.q ?? "");
+  const [customerBookNumber, setCustomerBookNumber] = useState(savedListState?.customerBookNumber ?? "");
+  const [filter, setFilter] = useState<FilterTab>(savedListState?.filter ?? "debtors");
+  const [dueDayFilter, setDueDayFilter] = useState<string>(savedListState?.dueDayFilter ?? "all");
   const [scriptFor, setScriptFor] = useState<Customer | null>(null);
   const [historyFor, setHistoryFor] = useState<Customer | null>(null);
   const [quickPayFor, setQuickPayFor] = useState<{ customer: Customer; balance: number } | null>(null);
   const [cardFor, setCardFor] = useState<{ customer: Customer; balance: number } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const { privacy, toggle } = usePrivacy();
-  const [sortKey, setSortKey] = useState<SortKey>("bookNumber");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [sortKey, setSortKey] = useState<SortKey>(savedListState?.sortKey ?? "bookNumber");
+  const [sortDir, setSortDir] = useState<SortDir>(savedListState?.sortDir ?? "asc");
   const [permanentDeleteCustomer, setPermanentDeleteCustomer] = useState<Customer | null>(null);
   const [permanentDeletePin, setPermanentDeletePin] = useState("");
   const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
@@ -163,6 +189,26 @@ function CustomersPage() {
       setFilter(requestedFilter as FilterTab);
     }
   }, [location.search]);
+
+  // حفظ موضع التمرير وحالة القائمة قبل فتح بروفايل عميل
+  const persistListState = (anchorId: string) => {
+    try {
+      const viewport = document.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+      const state: CustomersListState = {
+        anchorId,
+        scrollTop: viewport?.scrollTop ?? 0,
+        q,
+        customerBookNumber,
+        filter,
+        dueDayFilter,
+        sortKey,
+        sortDir,
+      };
+      sessionStorage.setItem(CUSTOMERS_LIST_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // التخزين غير متاح — نتجاهل بهدوء
+    }
+  };
 
   const enriched = useMemo(() => data.customers.map((c) => {
     const standaloneReceipts = data.paymentVouchers
@@ -295,6 +341,19 @@ function CustomersPage() {
     setFilter("debtors");
     setDueDayFilter("all");
   };
+
+  // إرجاع موضع التمرير للفهرس نفسه بعد العودة من صفحة العميل
+  const listRestoredRef = useRef(false);
+  useEffect(() => {
+    if (listRestoredRef.current || data.loading || list.length === 0 || !savedListState?.anchorId) return;
+    listRestoredRef.current = true;
+    const viewport = document.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+    if (!viewport) return;
+    const target = Math.max(0, Number(savedListState.scrollTop ?? 0));
+    requestAnimationFrame(() => {
+      viewport.scrollTop = target;
+    });
+  }, [data.loading, list.length, savedListState]);
 
   if (data.loading) return <PageLoadingSkeleton type="table" />;
 
@@ -720,10 +779,14 @@ function CustomersPage() {
                     onClick={(event) => {
                       const target = event.target as HTMLElement;
                       if (target.closest("button, a, [role=menuitem]")) return;
+                      persistListState(c.id);
                       navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
+                      if (event.key === "Enter" || event.key === " ") {
+                        persistListState(c.id);
+                        navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
+                      }
                     }}
                     className="group bezel-shell bezel-lift cursor-pointer animate-[fade-in_0.5s_cubic-bezier(0.32,0.72,0,1)_both]"
                     style={{ animationDelay: `${Math.min(idx, 12) * 45}ms` }}
@@ -884,13 +947,24 @@ function CustomersPage() {
                             <DropdownMenuItem onClick={() => setHistoryFor(c)}>
                               <Eye className="me-2 h-4 w-4 text-primary" /> سجل المدفوعات
                             </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                window.location.assign(`/invoices/new?customer=${encodeURIComponent(c.id)}`)
+                              }
+                            >
+                              <FilePlus2 className="me-2 h-4 w-4 text-primary" /> إنشاء فاتورة
+                            </DropdownMenuItem>
                             {m.balance > 0.01 && !c.archived && (
                               <DropdownMenuItem onClick={() => setSettlementFor({ customer: c, balance: m.balance })}>
                                 <Wallet className="me-2 h-4 w-4 text-warning" /> تسوية/خصم من الحساب
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem asChild>
-                              <Link to="/customers/$customerId" params={{ customerId: c.id }}>
+                              <Link
+                                to="/customers/$customerId"
+                                params={{ customerId: c.id }}
+                                onClick={() => persistListState(c.id)}
+                              >
                                 <Info className="me-2 h-4 w-4" /> تفاصيل العميل
                               </Link>
                             </DropdownMenuItem>
