@@ -201,7 +201,10 @@ function ReturnsPage() {
       setReturnRefreshKey((value) => value + 1);
       toast.success("تم تسجيل المرتجع بنجاح");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع");
+      const message = error && typeof error === "object" && "message" in error
+        ? String((error as { message?: unknown }).message || "")
+        : error instanceof Error ? error.message : "";
+      toast.error(message || "تعذر تسجيل المرتجع");
     } finally {
       setIsSubmitting(false);
     }

@@ -3238,7 +3238,17 @@ export const db = {
       };
       try {
         const { error } = await (supabase.rpc as any)("create_sale_return_with_refund", rpcArgs);
-        if (error) throw error;
+        if (error) {
+          const message = String(error.message ?? error.details ?? error);
+          const missingSignature = /could not find the function|function .*create_sale_return_with_refund.*does not exist|p_return_id/i.test(message);
+          if (!missingSignature) throw error;
+
+          // Compatibility with production databases that still expose the
+          // previous six-argument function signature.
+          const { p_return_id: _ignoredReturnId, ...legacyArgs } = rpcArgs;
+          const retry = await (supabase.rpc as any)("create_sale_return_with_refund", legacyArgs);
+          if (retry.error) throw retry.error;
+        }
       } catch (error) {
         if (!isOfflineMutationError(error)) throw error;
         await enqueueFinancialRpc("create_sale_return_with_refund", rpcArgs);
