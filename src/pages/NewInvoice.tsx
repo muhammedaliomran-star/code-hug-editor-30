@@ -6,13 +6,13 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { PageTransition } from "@/components/PageTransition";
 import { StockProductPicker } from "@/components/invoices";
+import { customerAccountBalance, standaloneReceiptsOf } from "@/components/customers/customer-helpers";
 import type { ProductRow } from "@/types";
 
 import {
   useDB,
   db,
   fmt,
-  customerBalance,
   useShopSettings,
   useAuth,
   type ProductVariant,
@@ -206,7 +206,21 @@ function NewInvoicePage() {
         .some((value) => String(value).toLocaleLowerCase().includes(query)),
     );
   }, [customerSearch, data.customers]);
-  const blocked = customer && (customer.frozen || customer.status === "defaulter");
+
+  // المديونية الفعلية للعميل — بنفس معادلة كارت العملاء (تُخصم منها سندات القبض
+  // المستقلة وتسوية الحساب) حتى لا تتناقض الشاشتان: الكارت قد يقول «خالص» هنا 300.
+  const customerDebt = useMemo(() => {
+    if (!customer) return 0;
+    return customerAccountBalance(
+      data.invoices,
+      customer,
+      standaloneReceiptsOf(data.paymentVouchers, customer.id),
+    );
+  }, [customer, data.invoices, data.paymentVouchers]);
+
+  // الحظر يسري فقط طالما عليه رصيد فعلي — بعد تسوية الحساب (الرصيد = صفر) يُرفع للحالتين.
+  const blocked =
+    !!customer && (customer.frozen || customer.status === "defaulter") && customerDebt > 0;
 
   const totalCost = products.reduce((s, p) => s + Number(p.cost || 0) * Number(p.quantity || 1), 0);
   const lineMetrics = (p: ProductRow) => {
@@ -347,11 +361,10 @@ function NewInvoicePage() {
 
   const customerInfo = useMemo(() => {
     if (!customer) return null;
-    const balance = customerBalance(data.invoices, customer.id, customer.openingBalance);
     const limit = customer.creditLimit || 0;
-    const wouldExceed = limit > 0 && balance + remaining > limit;
-    return { balance, limit, wouldExceed };
-  }, [customer, data.invoices, remaining]);
+    const wouldExceed = limit > 0 && customerDebt + remaining > limit;
+    return { balance: customerDebt, limit, wouldExceed };
+  }, [customer, customerDebt, remaining]);
 
   const addProduct = () => {
     // عند الانتقال من صنف واحد إلى عدة أصناف، يبقى خصم الصنف على الصنف

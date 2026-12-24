@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { fmt, daysLate, customerBalance, invoiceNumber, type Invoice, type Customer, type InvoiceItem, type Payment } from "@/lib/store";
+import { fmt, daysLate, invoiceNumber, type Invoice, type Customer, type InvoiceItem, type Payment } from "@/lib/store";
+import { customerAccountBalance } from "@/components/customers/customer-helpers";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +33,9 @@ export function HistoryDialog({ customer, onClose, invoices, payments, items, bl
   const myInvoiceIds = new Set(myInvoices.map((i) => i.id));
   const payList = payments.filter((p) => myInvoiceIds.has(p.invoiceId)).sort((a, b) => +new Date(b.paidAt) - +new Date(a.paidAt));
   const totalPaid = payList.reduce((s, p) => s + p.amount, 0);
-  const balance = customerBalance(invoices, customer.id, customer.openingBalance);
+  // نفس معادلة كارت العملاء (تُخصم منها تسوية الحساب) — سندات القبض المستقلة
+  // غير ممرّرة لهذا الحوار، فتُترك خارج الحساب هنا.
+  const balance = customerAccountBalance(invoices, customer);
 
   return (
     <Dialog open={!!customer} onOpenChange={(o) => !o && onClose()}>

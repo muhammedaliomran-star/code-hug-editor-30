@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { useDB, db, fmt, customerBalance } from "@/lib/store";
+import { useDB, db, fmt } from "@/lib/store";
+import { customerAccountBalance, standaloneReceiptsOf } from "@/components/customers/customer-helpers";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,7 @@ interface QuickPayModalProps {
 }
 
 export function QuickPayModal({ open, onOpenChange, defaultCustomerId }: QuickPayModalProps) {
-  const { customers, invoices } = useDB();
+  const { customers, invoices, paymentVouchers } = useDB();
   const [search, setSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(defaultCustomerId || "");
   const [customAmount, setCustomAmount] = useState<string>("");
@@ -44,8 +45,12 @@ export function QuickPayModal({ open, onOpenChange, defaultCustomerId }: QuickPa
 
   const totalBalance = useMemo(() => {
     if (!selectedCustomer) return 0;
-    return customerBalance(invoices, selectedCustomer.id, selectedCustomer.openingBalance);
-  }, [invoices, selectedCustomer]);
+    return customerAccountBalance(
+      invoices,
+      selectedCustomer,
+      standaloneReceiptsOf(paymentVouchers, selectedCustomer.id),
+    );
+  }, [invoices, selectedCustomer, paymentVouchers]);
 
   const handlePay = async (amountToPay: number) => {
     if (!activeInvoice) {
@@ -106,7 +111,11 @@ export function QuickPayModal({ open, onOpenChange, defaultCustomerId }: QuickPa
               </div>
               <div className="divide-y divide-border border rounded-lg overflow-hidden mt-2">
                 {filteredCustomers.map((c) => {
-                  const debt = customerBalance(invoices, c.id, c.openingBalance);
+                  const debt = customerAccountBalance(
+                    invoices,
+                    c,
+                    standaloneReceiptsOf(paymentVouchers, c.id),
+                  );
                   return (
                     <button
                       key={c.id}

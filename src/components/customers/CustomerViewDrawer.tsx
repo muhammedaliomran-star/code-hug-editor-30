@@ -223,7 +223,7 @@ export function CustomerViewDrawer({
                       <div className="flex items-center gap-2">
                         <QuickAddInvoice
                           customerId={c.id}
-                          blocked={c.frozen || c.status === "defaulter"}
+                          blocked={(c.frozen || c.status === "defaulter") && m.balance > 0}
                         />
                         <QuickAddPayment invoices={myInvoices} />
                       </div>

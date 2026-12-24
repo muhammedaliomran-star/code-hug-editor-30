@@ -1,4 +1,4 @@
-import { fmt, daysLate, invoiceNumber, type Customer, type Invoice, type Payment } from "@/lib/store";
+import { fmt, daysLate, invoiceNumber, type Customer, type Invoice, type Payment, type PaymentVoucher } from "@/lib/store";
 import { isoToDDMMYYYY } from "@/lib/date-utils";
 import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -59,12 +59,38 @@ export function SortChip({
   );
 }
 
+/**
+ * الرصيد الفعلي للمديونية — المصدر الوحيد المطابق لكروت العملاء:
+ * إجمالي المعاملات − المسدد − سندات القبض المستقلة − تسوية الحساب (balanceAdjustment)،
+ * ولا يقل عن صفر. أي شاشة تعرض «مديونية العميل» يجب أن تعتمد هذه الدالة
+ * حتى لا يظهر رقم مخالف للكارت (مثل صفحة فاتورة جديدة).
+ */
+export function customerAccountBalance(
+  invoices: Invoice[],
+  c: Customer,
+  standaloneReceipts = 0,
+) {
+  const mine = invoices.filter((i) => i.customerId === c.id);
+  const totalCharged = mine.reduce((s, i) => s + i.total, 0) + (c.openingBalance || 0);
+  const totalPaid = mine.reduce((s, i) => s + i.paid, 0) + standaloneReceipts;
+  const adjustment = Math.max(0, c.balanceAdjustment ?? 0);
+  return Math.max(0, totalCharged - totalPaid - adjustment);
+}
+
+/** إجمالي سندات القبض المستقلة (غير المرتبطة بفاتورة) لعميل — تُخصم من المديونية. */
+export function standaloneReceiptsOf(paymentVouchers: PaymentVoucher[], customerId: string) {
+  return paymentVouchers
+    .filter((v) => v.customerId === customerId && v.type === "receipt")
+    .filter((v) => (v.status ?? "active") === "active" && !v.paymentId)
+    .reduce((sum, v) => sum + v.amount, 0);
+}
+
 export function customerMetrics(invoices: Invoice[], c: Customer, standaloneReceipts = 0) {
   const mine = invoices.filter((i) => i.customerId === c.id);
   const totalCharged = mine.reduce((s, i) => s + i.total, 0) + (c.openingBalance || 0);
   const totalPaid = mine.reduce((s, i) => s + i.paid, 0) + standaloneReceipts;
   const adjustment = Math.max(0, c.balanceAdjustment ?? 0);
-  const balance = Math.max(0, totalCharged - totalPaid - adjustment);
+  const balance = customerAccountBalance(invoices, c, standaloneReceipts);
   const worstLate = Math.max(0, ...mine.map(daysLate));
   const paidPct =
     totalCharged > 0 ? Math.min(100, Math.round(((totalPaid + adjustment) / totalCharged) * 100)) : 0;

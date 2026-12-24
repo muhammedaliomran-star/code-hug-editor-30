@@ -67,6 +67,7 @@ import { CallLogsViewer } from "@/components/alerts/CallLogsViewer";
 import { useCollectionTracker } from "@/lib/collection-store";
 import { printDemandLetterA4, printCollectorSheetA4, CollectorSheetItem } from "@/lib/collection-docs";
 import { invoiceAlertKey, markAlertRead, markAlertsRead, stockAlertKey, useAlertReadState } from "@/lib/alert-read-state";
+import { standaloneReceiptsOf } from "@/components/customers/customer-helpers";
 
 export default function Page() {
   return (
@@ -195,10 +196,18 @@ function AlertsPage() {
         else bracket = "due_today";
 
         const remaining = inv.total - inv.paid;
+        // إجمالي مديونية العميل بنفس معادلة الكارت: تُخصم منها سندات القبض
+        // المستقلة وتسوية الحساب حتى لا يُطالب العميل بمبلغ قد سُوّى بالفعل.
         const totalBal = customer
-          ? customer.openingBalance + data.invoices
-            .filter((invoice) => activeInvoiceIds.has(invoice.id) && invoice.customerId === customer.id)
-            .reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.paid), 0)
+          ? Math.max(
+              0,
+              customer.openingBalance
+                + data.invoices
+                  .filter((invoice) => activeInvoiceIds.has(invoice.id) && invoice.customerId === customer.id)
+                  .reduce((sum, invoice) => sum + Math.max(0, invoice.total - invoice.paid), 0)
+                - standaloneReceiptsOf(data.paymentVouchers, customer.id)
+                - Math.max(0, customer.balanceAdjustment ?? 0),
+            )
           : remaining;
 
         return {

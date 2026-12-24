@@ -606,30 +606,52 @@ async function assertInvoiceAllowed(inv: {
 }) {
   const { data: c, error } = await supabase
     .from("customers")
-    .select("id,name,frozen,status,credit_limit,opening_balance,customer_type")
+    .select("id,name,frozen,status,credit_limit,opening_balance,customer_type,balance_adjustment")
     .eq("id", inv.customerId)
     .maybeSingle();
   if (error) throw error;
   if (!c) throw new Error("العميل غير موجود");
-  if (c.frozen) throw new Error(`العميل «${c.name}» مجمّد — لا يمكن فتح فاتورة جديدة قبل تسوية حسابه`);
-  if (c.status === "defaulter") throw new Error(`العميل «${c.name}» مماطل — لا يمكن فتح فاتورة جديدة قبل تسوية حسابه`);
 
   const paid = inv.paid ?? inv.downPayment;
   const remaining = Math.max(0, Number(inv.total) - Number(paid));
+  const limit = Number(c.credit_limit ?? 0);
+  const flagged = Boolean(c.frozen) || c.status === "defaulter";
+
+  // دفتر حساب العميل بالقروش (نفس وحدات credit_limit): إجمالي − سداد − سندات قبض مستقلة − تسوية.
+  let netBalance = 0;
+  if (flagged || (limit > 0 && remaining > 0)) {
+    const { data: invs, error: invsErr } = await supabase
+      .from("invoices").select("total,paid").eq("customer_id", inv.customerId);
+    if (invsErr) throw invsErr;
+    const { data: pvs, error: pvsErr } = await supabase
+      .from("payment_vouchers")
+      .select("amount,type,payment_id,status")
+      .eq("customer_id", inv.customerId)
+      .eq("type", "receipt")
+      .is("payment_id", null);
+    if (pvsErr) throw pvsErr;
+    const gross =
+      (invs ?? []).reduce((s: number, r: any) => s + (Number(r.total) - Number(r.paid)), 0)
+      + Number(c.opening_balance ?? 0);
+    const receipts = (pvs ?? [])
+      .filter((v: any) => (v.status ?? "active") === "active")
+      .reduce((s: number, v: any) => s + Number(v.amount ?? 0), 0);
+    netBalance = gross - receipts - Number(c.balance_adjustment ?? 0);
+  }
+
+  // الحظر يسري فقط طالما عليه رصيد فعلي: بعد تسوية الحساب (الرصيد = صفر)
+  // يُرفع الحظر عن «المجمد» و«المماطل» معًا — مطابقًا لواجهة فاتورة جديدة.
+  if (netBalance > 0) {
+    if (c.frozen) throw new Error(`العميل «${c.name}» مجمّد — لا يمكن فتح فاتورة جديدة قبل تسوية حسابه`);
+    if (c.status === "defaulter") throw new Error(`العميل «${c.name}» مماطل — لا يمكن فتح فاتورة جديدة قبل تسوية حسابه`);
+  }
 
   if (c.customer_type === "cash" && (remaining > 0 || Number(inv.monthlyInstallment) > 0)) {
     throw new Error(`«${c.name}» عميل فوري (نقدي) — لازم تحصيل كامل المبلغ، أو غيّر نوع العميل لقسط أولًا`);
   }
 
-  const limit = Number(c.credit_limit ?? 0);
-  if (limit > 0 && remaining > 0) {
-    const { data: invs } = await supabase
-      .from("invoices").select("total,paid").eq("customer_id", inv.customerId);
-    const openBalance = (invs ?? []).reduce((s: number, r: any) => s + (Number(r.total) - Number(r.paid)), 0)
-      + Number(c.opening_balance ?? 0);
-    if (openBalance + remaining > limit) {
-      throw new Error(`تجاوز سقف المديونية: الحد ${Math.round(limit)} والمديونية بعد الفاتورة ${Math.round(openBalance + remaining)}`);
-    }
+  if (limit > 0 && remaining > 0 && netBalance + remaining > limit) {
+    throw new Error(`تجاوز سقف المديونية: الحد ${Math.round(limit)} والمديونية بعد الفاتورة ${Math.round(netBalance + remaining)}`);
   }
 }
 

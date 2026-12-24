@@ -11,11 +11,11 @@ import {
   fmt,
   invoiceNumber,
   daysLate,
-  customerBalance,
   expenseCategoryLabel,
   useShopSettings,
   type Invoice,
 } from "@/lib/store";
+import { customerAccountBalance, standaloneReceiptsOf } from "@/components/customers/customer-helpers";
 import { useMyRole } from "@/lib/roles";
 import { roundCurrency } from "@/lib/financial-engine";
 import { waLink, renderInstallmentReminder } from "@/lib/whatsapp-templates";
@@ -71,6 +71,7 @@ export default function OwnerCockpit() {
     returns: returnRecords,
     purchases,
     supplierPayments,
+    paymentVouchers,
   } = useDB();
 
   const { settings } = useShopSettings();
@@ -160,10 +161,10 @@ export default function OwnerCockpit() {
     const netProfit = grossProfit - totalExpenses;
     const profitMargin = totalSales > 0 ? (netProfit / totalSales) * 100 : 0;
 
-    // 5. Total customers debt
+    // 5. Total customers debt — نفس معادلة كروت العملاء (تُخصم التسويات وسندات القبض)
     const totalReceivables = customers.reduce((sum, c) => {
-      const bal = customerBalance(invoices, c.id);
-      return sum + (bal > 0 ? bal : 0);
+      const bal = customerAccountBalance(invoices, c, standaloneReceiptsOf(paymentVouchers, c.id));
+      return sum + bal;
     }, 0);
 
     return {
@@ -175,7 +176,7 @@ export default function OwnerCockpit() {
       profitMargin: roundCurrency(profitMargin),
       totalReceivables: roundCurrency(totalReceivables),
     };
-  }, [filteredInvoices, filteredExpenses, filteredPayments, invoiceItems, customers, invoices]);
+  }, [filteredInvoices, filteredExpenses, filteredPayments, invoiceItems, customers, invoices, paymentVouchers]);
 
   // Defaulters & Overdue radar
   const overdueInvoices = useMemo(() => {
