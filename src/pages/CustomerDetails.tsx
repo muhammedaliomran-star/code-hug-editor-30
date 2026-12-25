@@ -117,7 +117,8 @@ export default function CustomerDetailsPage({ customerId: customerIdProp }: { cu
   // بدفعة فاتورة مستبعد هنا لأن قيمة الدفعة موجودة بالفعل في payments.
   const standaloneReceipts = data.paymentVouchers
     .filter((voucher) => voucher.customerId === c.id && voucher.type === "receipt")
-    .filter((voucher) => (voucher.status ?? "active") === "active" && !voucher.paymentId);
+    // سند المقدم مستبعد لأن مبلغه داخل invoices.paid بالفعل (يمنع احتسابه مرتين).
+    .filter((voucher) => (voucher.status ?? "active") === "active" && !voucher.paymentId && !voucher.invoiceId);
   const standaloneReceiptTotal = standaloneReceipts.reduce((sum, voucher) => sum + voucher.amount, 0);
   const metrics = customerMetrics(invoices, c, standaloneReceiptTotal);
   const downPaymentTotal = invoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.downPayment ?? 0)), 0);

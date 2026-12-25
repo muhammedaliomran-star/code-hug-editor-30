@@ -173,7 +173,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const standaloneReceiptsByCustomer = useMemo(() => {
     const totals = new Map<string, number>();
     for (const voucher of data.paymentVouchers) {
-      if (voucher.type !== "receipt" || !voucher.customerId || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      if (voucher.type !== "receipt" || !voucher.customerId || voucher.paymentId || voucher.invoiceId || (voucher.status ?? "active") !== "active") continue;
       totals.set(voucher.customerId, (totals.get(voucher.customerId) ?? 0) + voucher.amount);
     }
     return totals;
@@ -201,7 +201,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         && isInRange(invoice.createdAt))
       .reduce((s, invoice) => s + (invoice.downPayment || 0), 0);
     const standaloneReceipts = data.paymentVouchers
-      .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active")
+      // سند مقدم الفاتورة (invoice_id) مستبعد: مبلغه داخل invoiceDownPayments بالفعل.
+      .filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && !voucher.invoiceId && (voucher.status ?? "active") === "active")
       .filter((voucher) => isInRange(`${voucher.voucherDate}T12:00:00`))
       .reduce((s, voucher) => s + voucher.amount, 0);
     return {
@@ -430,7 +431,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       if (i >= 0) payments[i] += p.amount;
     }
     for (const voucher of data.paymentVouchers) {
-      if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      // سند المقدم مستبعد لأن inv.downPayment مضاف بالفعل في الأسفل.
+      if (voucher.type !== "receipt" || voucher.paymentId || voucher.invoiceId || (voucher.status ?? "active") !== "active") continue;
       const i = idxOf(`${voucher.voucherDate}T12:00:00`);
       if (i >= 0) payments[i] += voucher.amount;
     }
@@ -584,7 +586,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       if (slot) slot.total = (slot.total ?? 0) + invoice.downPayment;
     }
     for (const voucher of data.paymentVouchers) {
-      if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") continue;
+      // سند المقدم مستبعد لأن invoice.downPayment مضاف بالفعل للشهر نفسه.
+      if (voucher.type !== "receipt" || voucher.paymentId || voucher.invoiceId || (voucher.status ?? "active") !== "active") continue;
       const d = new Date(`${voucher.voucherDate}T12:00:00`);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       const slot = months.find((mm) => mm.key === key);

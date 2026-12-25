@@ -450,7 +450,7 @@ export function calculateAccountBalance(
     }
   });
   paymentVouchers.forEach((voucher) => {
-    if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") return;
+    if (voucher.type !== "receipt" || voucher.paymentId || voucher.invoiceId || (voucher.status ?? "active") !== "active") return;
     const targetAccount = voucher.accountId || "acc-cash-main";
     if (targetAccount === account.id) inflows += voucher.amount || 0;
   });
@@ -542,9 +542,9 @@ export function getUnifiedCashLedger(
     });
   });
 
-  // سندات القبض المستقلة (السند المرتبط بفاتورة مستبعد حتى لا يتكرر مع الدفعة)
+  // سندات القبض المستقلة (السند المرتبط بفاتورة/بدفعة مستبعد حتى لا يتكرر مع المقدم أو الدفعة)
   paymentVouchers.forEach((voucher) => {
-    if (voucher.type !== "receipt" || voucher.paymentId || (voucher.status ?? "active") !== "active") return;
+    if (voucher.type !== "receipt" || voucher.paymentId || voucher.invoiceId || (voucher.status ?? "active") !== "active") return;
     ledger.push({
       id: `voucher-${voucher.id}`,
       date: voucher.createdAt || voucher.voucherDate,

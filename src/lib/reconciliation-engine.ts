@@ -364,7 +364,7 @@ export function runComprehensiveReconciliation(
     const totalInvoiced = custInvoices.reduce((sum, inv) => sum + Number(inv.total || 0), 0);
     const totalPaid = custInvoices.reduce((sum, inv) => sum + Number(inv.paid || 0), 0);
     const standaloneReceipts = activeVouchers
-      .filter((voucher) => voucher.type === "receipt" && voucher.customerId === customer.id && !voucher.paymentId)
+      .filter((voucher) => voucher.type === "receipt" && voucher.customerId === customer.id && !voucher.paymentId && !voucher.invoiceId)
       .reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
     const openingBalance = Number(customer.openingBalance || 0);
     // إجمالي التعرض الائتماني = كل ما لم يُسدد (يشمل الأقساط المستقبلية)

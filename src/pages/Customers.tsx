@@ -220,7 +220,8 @@ function CustomersPage() {
   const enriched = useMemo(() => data.customers.map((c) => {
     const standaloneReceipts = data.paymentVouchers
       .filter((voucher) => voucher.customerId === c.id && voucher.type === "receipt")
-      .filter((voucher) => (voucher.status ?? "active") === "active" && !voucher.paymentId)
+      // سند المقدم مستبعد لأن مبلغه داخل invoices.paid بالفعل (يمنع احتسابه مرتين).
+      .filter((voucher) => (voucher.status ?? "active") === "active" && !voucher.paymentId && !voucher.invoiceId)
       .reduce((sum, voucher) => sum + voucher.amount, 0);
     return { c, m: customerMetrics(data.invoices, c, standaloneReceipts) };
   }), [data.customers, data.invoices, data.paymentVouchers]);

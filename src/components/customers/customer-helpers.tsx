@@ -77,11 +77,15 @@ export function customerAccountBalance(
   return Math.max(0, totalCharged - totalPaid - adjustment);
 }
 
-/** إجمالي سندات القبض المستقلة (غير المرتبطة بفاتورة) لعميل — تُخصم من المديونية. */
+/**
+ * إجمالي سندات القبض المستقلة (غير المرتبطة بفاتورة) لعميل — تُخصم من المديونية.
+ * سند «مقدم الفاتورة» (invoice_id مرتبط) مستبعد هنا: مبلغه محسوب بالفعل داخل
+ * invoices.paid، وإضافته كانت تُظهر المدفوع ضعفًا (200 + 200 = 400).
+ */
 export function standaloneReceiptsOf(paymentVouchers: PaymentVoucher[], customerId: string) {
   return paymentVouchers
     .filter((v) => v.customerId === customerId && v.type === "receipt")
-    .filter((v) => (v.status ?? "active") === "active" && !v.paymentId)
+    .filter((v) => (v.status ?? "active") === "active" && !v.paymentId && !v.invoiceId)
     .reduce((sum, v) => sum + v.amount, 0);
 }
 

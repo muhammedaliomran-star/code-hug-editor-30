@@ -612,7 +612,7 @@ function DailyPage() {
     // or calculateAccountBalance (which adds inv.downPayment + payments) would double-count.
     const periodDownPayments = rows.reduce((s, inv) => s + (inv.downPayment || 0), 0);
     const independentReceiptVouchers = periodVouchersList.filter(
-      (v) => v.type === "receipt" && !v.paymentId && v.status !== "voided",
+      (v) => v.type === "receipt" && !v.paymentId && !v.invoiceId && v.status !== "voided",
     );
     // Keep customer payments separate from invoice down payments. Both enter the
     // drawer, but they are different business events and should have separate KPIs.

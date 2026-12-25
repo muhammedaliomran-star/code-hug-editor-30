@@ -623,18 +623,32 @@ async function assertInvoiceAllowed(inv: {
     const { data: invs, error: invsErr } = await supabase
       .from("invoices").select("total,paid").eq("customer_id", inv.customerId);
     if (invsErr) throw invsErr;
-    const { data: pvs, error: pvsErr } = await supabase
-      .from("payment_vouchers")
-      .select("amount,type,payment_id,status")
-      .eq("customer_id", inv.customerId)
-      .eq("type", "receipt")
-      .is("payment_id", null);
-    if (pvsErr) throw pvsErr;
+    let pvs: any[] | null = null;
+    try {
+      const q = await supabase
+        .from("payment_vouchers")
+        .select("amount,type,payment_id,invoice_id,status")
+        .eq("customer_id", inv.customerId)
+        .eq("type", "receipt")
+        .is("payment_id", null);
+      if (q.error) throw q.error;
+      pvs = q.data;
+    } catch {
+      // عمود invoice_id غير موجود بعد (migration لم يُطبَّق) — نرجع للاختيار القديم
+      const fallback = await supabase
+        .from("payment_vouchers")
+        .select("amount,type,payment_id,status")
+        .eq("customer_id", inv.customerId)
+        .eq("type", "receipt")
+        .is("payment_id", null);
+      if (fallback.error) throw fallback.error;
+      pvs = fallback.data;
+    }
     const gross =
       (invs ?? []).reduce((s: number, r: any) => s + (Number(r.total) - Number(r.paid)), 0)
       + Number(c.opening_balance ?? 0);
     const receipts = (pvs ?? [])
-      .filter((v: any) => (v.status ?? "active") === "active")
+      .filter((v: any) => (v.status ?? "active") === "active" && !v.invoice_id)
       .reduce((s: number, v: any) => s + Number(v.amount ?? 0), 0);
     netBalance = gross - receipts - Number(c.balance_adjustment ?? 0);
   }
@@ -2274,6 +2288,14 @@ export const db = {
       if (!isOfflineMutationError(error)) throw error;
       await enqueueFinancialRpc("create_payment_voucher", rpcArgs);
       return;
+    }
+    // ربط سند المقدم بالفاتورة (best-effort): يمنع احتسابه مع invoices.paid مرتين.
+    if (v.invoiceId) {
+      try {
+        await supabase.from("payment_vouchers").update({ invoice_id: v.invoiceId }).eq("id", id);
+      } catch {
+        // تجاهل — السند يبقى مستقلًا في أسوأ الحالات
+      }
     }
     await fetchAll();
   },

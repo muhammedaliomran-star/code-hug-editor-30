@@ -335,7 +335,7 @@ export function CashboxProvider({ children }: { children: ReactNode }) {
     invoices.forEach((i) => (downPayments += i.downPayment || 0));
     payments.forEach((p) => (installments += p.amount || 0));
     paymentVouchers
-      .filter((v) => v.type === "receipt" && !v.paymentId && (v.status ?? "active") === "active")
+      .filter((v) => v.type === "receipt" && !v.paymentId && !v.invoiceId && (v.status ?? "active") === "active")
       .forEach((v) => (voucherInflows += v.amount || 0));
     manualTxs.filter((t) => t.type === "in").forEach((t) => (manualInflows += t.amount || 0));
     transfers.forEach((t) => (transferInflows += t.amount || 0));

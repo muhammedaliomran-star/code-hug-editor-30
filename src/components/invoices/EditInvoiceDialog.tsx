@@ -106,6 +106,7 @@ export function EditInvoiceDialog({ inv, invoiceNo, onClose }: { inv: Invoice | 
           description: `مقدم تعديل فاتورة${invoiceNo ? ` #${invoiceNo}` : ""}`,
           voucherDate: format(new Date(), "yyyy-MM-dd"),
           paymentId: null,
+          invoiceId: inv.id,
           status: "active",
         });
       }

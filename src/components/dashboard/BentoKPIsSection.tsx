@@ -48,7 +48,7 @@ export function BentoKPIsSection() {
     data.invoices.filter((invoice) => !invoice.deleted && !invoice.archived && invoice.status !== "cancelled" && isToday(invoice.createdAt)).length +
     data.payments.filter((payment) => isToday(payment.paidAt)).length +
     data.expenses.filter((expense) => isToday(expense.expenseDate)).length +
-    data.paymentVouchers.filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && (voucher.status ?? "active") === "active" && isToday(`${voucher.voucherDate}T12:00:00`)).length;
+    data.paymentVouchers.filter((voucher) => voucher.type === "receipt" && !voucher.paymentId && !voucher.invoiceId && (voucher.status ?? "active") === "active" && isToday(`${voucher.voucherDate}T12:00:00`)).length;
 
   return (
     <section className="mb-14">
