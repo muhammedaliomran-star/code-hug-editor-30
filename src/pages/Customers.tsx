@@ -186,12 +186,22 @@ function CustomersPage() {
 
   // العملاء المتأخرون فعليًا حسب جدول الأقساط (RPC get_overdue_customers).
   // لو الـ RPC مش متاح (migration لسه مش مطبّق) بنرجع للمعيار القديم worstLate.
+  // قبلها بنولّد جدول أقساط للأرصدة الافتتاحية الناقصة مرة واحدة لكل جلسة (idempotent).
   const [overdueMap, setOverdueMap] = useState<Record<string, { daysLate: number; amount: number }>>({});
   useEffect(() => {
     let alive = true;
-    db.getOverdueCustomers()
-      .then((map) => { if (alive) setOverdueMap(map); })
-      .catch(() => { /* نكمل بالمعيار القديم بهدوء */ });
+    (async () => {
+      try {
+        if (!sessionStorage.getItem("segilly_legacy_schedules_done")) {
+          await db.generateMissingLegacySchedules();
+          sessionStorage.setItem("segilly_legacy_schedules_done", "1");
+        }
+      } catch { /* الـ RPC لسه مش مطبّق — نتجاهل ونكمل */ }
+      try {
+        const map = await db.getOverdueCustomers();
+        if (alive) setOverdueMap(map);
+      } catch { /* نكمل بالمعيار القديم بهدوء */ }
+    })();
     return () => { alive = false; };
   }, [data.invoices, data.customers]);
 

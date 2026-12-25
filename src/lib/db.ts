@@ -754,6 +754,16 @@ export const db = {
    * العملاء المتأخرون فعليًا حسب جدول الأقساط (فواتير + أرصدة افتتاحية).
    * يعيد خريطة: customer_id → { daysLate, amount }.
    */
+  /**
+   * توليد جدول أقساط للأرصدة الافتتاحية الناقصة (idempotent).
+   * بيرجع عدد العملاء والأقساط اللي اتولّدت — لو الـ RPC مش متاح بيرمي خطأ.
+   */
+  async generateMissingLegacySchedules(monthly = 500): Promise<{ customers: number; installments: number }> {
+    const { data, error } = await (supabase.rpc as any)("generate_missing_legacy_installment_schedules", { p_monthly: monthly });
+    if (error) throw error;
+    const payload = (data ?? {}) as any;
+    return { customers: Number(payload.customers ?? 0), installments: Number(payload.installments ?? 0) };
+  },
   async getOverdueCustomers(): Promise<Record<string, { daysLate: number; amount: number }>> {
     const { data, error } = await (supabase.rpc as any)("get_overdue_customers");
     if (error) throw error;
