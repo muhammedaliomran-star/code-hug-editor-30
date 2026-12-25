@@ -82,3 +82,51 @@ export function notifyLateShipments(lateCount: number) {
   );
   localStorage.setItem(key, "true");
 }
+
+const OVERDUE_NOTIFIED_KEY = "segilly_overdue_notified_ids";
+
+/**
+ * تنبيه المالك بأي عميل تجاوز يوم استحقاق قسطه (دورة 15 ← 15).
+ * يُنبَّه على كل عميل جديد في القائمة مرة واحدة فقط، وتُمحى قائمته تلقائيًا
+ * بمجرد أن يُسدَّد — أي أن من يخرج منها ويتأخر مرة أخرى يُنبَّه عليه مجددًا.
+ * لو الإشعارات المتصفحية غير مفعّلة يرجع تنبيه toast (انظر sendNotification).
+ */
+export function notifyOverdueCustomers(entries: Array<{ id: string; name: string; daysLate: number }>) {
+  if (entries.length === 0) {
+    // الكل اتسدّد → امسح القائمة حتى يُنبَّه على من يتأخر مرة أخرى
+    if (localStorage.getItem(OVERDUE_NOTIFIED_KEY)) {
+      localStorage.setItem(OVERDUE_NOTIFIED_KEY, "[]");
+    }
+    return;
+  }
+
+  let prev: string[] = [];
+  try {
+    prev = JSON.parse(localStorage.getItem(OVERDUE_NOTIFIED_KEY) || "[]");
+  } catch {
+    prev = [];
+  }
+
+  const fresh = entries.filter((entry) => !prev.includes(entry.id));
+  if (fresh.length > 0) {
+    const top = fresh
+      .slice(0, 3)
+      .map((entry) => `${entry.name} — متأخر ${entry.daysLate} يوم`)
+      .join("، ");
+    const rest = fresh.length > 3 ? ` و${fresh.length - 3} آخرين` : "";
+    sendNotification(
+      fresh.length === 1 ? "عميل تجاوز موعد قسطه" : `${fresh.length} عملاء تجاوزوا مواعيد أقساطهم`,
+      `${top}${rest} — افتح صفحة التنبيهات للمراجعة.`,
+      { tag: "overdue-customers", data: { count: fresh.length } }
+    );
+  }
+
+  const currentIds = entries.map((entry) => entry.id);
+  const changed =
+    fresh.length > 0 ||
+    prev.length !== currentIds.length ||
+    prev.some((id) => !currentIds.includes(id));
+  if (changed) {
+    localStorage.setItem(OVERDUE_NOTIFIED_KEY, JSON.stringify(currentIds));
+  }
+}

@@ -45,7 +45,12 @@ export function customerBalance(invoices: Invoice[], customerId: string, opening
 
 export function daysLate(inv: Invoice) {
   if (inv.paid >= inv.total) return 0;
-  const diff = Math.floor((Date.now() - new Date(inv.firstDueDate).getTime()) / 86400000);
+  // دورة الاستحقاق من 15 إلى 15: الاستحقاق الفعلي يوم 15 من شهر التاريخ المسجّل،
+  // مهما كان يومه (استحقاق 19/12 يبدأ التأخير منه بعد 15/12 ويُحسب من 15/12).
+  const due = new Date(inv.firstDueDate);
+  if (Number.isNaN(due.getTime())) return 0;
+  const cycleDue = new Date(due.getFullYear(), due.getMonth(), 15);
+  const diff = Math.floor((Date.now() - cycleDue.getTime()) / 86400000);
   return diff > 0 ? diff : 0;
 }
 

@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { LogOut, MoreHorizontal, Search, ChevronDown, Crown, AlertTriangle, RefreshCw, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
-import { useDB, useShopSettings, isDueSoonOrOverdue } from "@/lib/store";
+import { useDB, useShopSettings, isDueSoonOrOverdue, db, daysLate } from "@/lib/store";
+import { notifyOverdueCustomers } from "@/lib/notifications";
 import { UserChip } from "@/components/UserChip";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BranchSwitcher } from "@/components/BranchSwitcher";
@@ -197,6 +198,37 @@ export function AppShell({ children, hideMobileNavigation = false }: { children:
   const overdueCount = settings.alertsEnabled
     ? alertKeys.filter((key) => !readKeys.has(key)).length
     : 0;
+
+  // تنبيه المالك: أي عميل تجاوز يوم استحقاق قسطه (دورة 15 ← 15) يُنبَّه عنه
+  // مرة واحدة فقط، ويُنسى من القائمة بمجرد أن يُسدَّد — راجع notifyOverdueCustomers.
+  useEffect(() => {
+    if (!settings.alertsEnabled || customers.length === 0) return;
+    let alive = true;
+    const run = async () => {
+      const eligible = customers.filter((customer) => !customer.archived && customer.dueNotifications !== false);
+      let overdue: Array<{ id: string; name: string; daysLate: number }> = [];
+      try {
+        const map = await db.getOverdueCustomers();
+        overdue = eligible
+          .filter((customer) => (map[customer.id]?.daysLate ?? 0) > 0)
+          .map((customer) => ({ id: customer.id, name: customer.name, daysLate: map[customer.id].daysLate }));
+      } catch {
+        // احتياطي لو الـ RPC مش متاح: من الفواتير فقط (نفس تقريب يوم 15)
+        const worst = new Map<string, number>();
+        for (const invoice of invoices) {
+          if (invoice.archived || invoice.deleted || invoice.status === "cancelled" || invoice.paid >= invoice.total) continue;
+          const late = daysLate(invoice);
+          if (late > (worst.get(invoice.customerId) ?? 0)) worst.set(invoice.customerId, late);
+        }
+        overdue = eligible
+          .filter((customer) => (worst.get(customer.id) ?? 0) > 0)
+          .map((customer) => ({ id: customer.id, name: customer.name, daysLate: worst.get(customer.id) ?? 0 }));
+      }
+      if (alive) notifyOverdueCustomers(overdue);
+    };
+    void run();
+    return () => { alive = false; };
+  }, [customers, invoices, settings.alertsEnabled]);
   // Phase 2: hide nav items the current license / staff role may not access.
   const { license } = useCurrentLicense();
   const { currentStaff } = useStaffAndShifts();
