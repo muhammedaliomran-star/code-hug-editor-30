@@ -750,6 +750,23 @@ async function enqueueFinancialRpc(name: string, args: Record<string, unknown>):
 }
 
 export const db = {
+  /**
+   * العملاء المتأخرون فعليًا حسب جدول الأقساط (فواتير + أرصدة افتتاحية).
+   * يعيد خريطة: customer_id → { daysLate, amount }.
+   */
+  async getOverdueCustomers(): Promise<Record<string, { daysLate: number; amount: number }>> {
+    const { data, error } = await (supabase.rpc as any)("get_overdue_customers");
+    if (error) throw error;
+    const map: Record<string, { daysLate: number; amount: number }> = {};
+    for (const row of (data ?? []) as any[]) {
+      if (!row?.customer_id) continue;
+      map[row.customer_id] = {
+        daysLate: Number(row.days_late ?? 0),
+        amount: Number(row.overdue_amount ?? 0) / 100,
+      };
+    }
+    return map;
+  },
   async getCustomerAccountDetails(customerId: string): Promise<{ customer: any; invoices: any[]; payments: any[]; legacyInstallments: any[]; paperPayments: any[] }> {
     const { data, error } = await (supabase.rpc as any)("get_customer_account_details", { p_customer_id: customerId });
     if (error) throw error;

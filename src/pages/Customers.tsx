@@ -184,6 +184,17 @@ function CustomersPage() {
   const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
   const [settlementFor, setSettlementFor] = useState<{ customer: Customer; balance: number } | null>(null);
 
+  // العملاء المتأخرون فعليًا حسب جدول الأقساط (RPC get_overdue_customers).
+  // لو الـ RPC مش متاح (migration لسه مش مطبّق) بنرجع للمعيار القديم worstLate.
+  const [overdueMap, setOverdueMap] = useState<Record<string, { daysLate: number; amount: number }>>({});
+  useEffect(() => {
+    let alive = true;
+    db.getOverdueCustomers()
+      .then((map) => { if (alive) setOverdueMap(map); })
+      .catch(() => { /* نكمل بالمعيار القديم بهدوء */ });
+    return () => { alive = false; };
+  }, [data.invoices, data.customers]);
+
   useEffect(() => {
     const requestedFilter = new URLSearchParams(location.search).get("filter");
     if (FILTERS.some(({ value }) => value === requestedFilter)) {
@@ -226,8 +237,20 @@ function CustomersPage() {
     return { c, m: customerMetrics(data.invoices, c, standaloneReceipts) };
   }), [data.customers, data.invoices, data.paymentVouchers]);
 
+  // معيار «المتأخر»: من جدول الأقساط (فواتير + أرصدة افتتاحية)،
+  // واحتياطيًا المعيار القديم worstLate لو الـ RPC لسه مش متاح.
+  const overdueById = useMemo(() => {
+    const map = new Map<string, { daysLate: number; amount: number }>();
+    for (const { c, m } of enriched) {
+      const od = overdueMap[c.id] ?? (m.worstLate > 1 ? { daysLate: m.worstLate, amount: 0 } : null);
+      if (od) map.set(c.id, od);
+    }
+    return map;
+  }, [enriched, overdueMap]);
+
   const counts = useMemo(() => {
     let overdue = 0,
+      overdueAmount = 0,
       bajah = 0,
       settled = 0,
       installment = 0,
@@ -239,8 +262,12 @@ function CustomersPage() {
       dueToday = 0;
     for (const { c, m } of enriched) {
       if (c.archived) continue;
-      if (m.worstLate > 1) overdue++;
-      if (c.status === "defaulter" || m.worstLate > 30) bajah++;
+      const od = overdueById.get(c.id);
+      if (od) {
+        overdue++;
+        overdueAmount += od.amount || 0;
+      }
+      if (c.status === "defaulter" || Math.max(m.worstLate, od?.daysLate ?? 0) > 30) bajah++;
       if (m.balance <= 0) settled++;
       if (m.balance > 0) debtors++;
       if (!String(c.paperLedgerNumber ?? "").trim()) outsideBook++;
@@ -252,8 +279,8 @@ function CustomersPage() {
         if (isDueDay(c.dueDay) && m.balance > 0) dueToday++;
       }
     }
-    return { all: enriched.filter(({ c }) => !c.archived).length, installment, cash, active, frozen, overdue, dueToday, bajah, debtors, outsideBook, settled, archived: enriched.filter(({ c }) => c.archived).length };
-  }, [enriched]);
+    return { all: enriched.filter(({ c }) => !c.archived).length, installment, cash, active, frozen, overdue, overdueAmount, dueToday, bajah, debtors, outsideBook, settled, archived: enriched.filter(({ c }) => c.archived).length };
+  }, [enriched, overdueById]);
 
   const debtStats = useMemo(() => {
     const totalDebt = enriched.reduce((s, x) => s + Math.max(0, x.m.balance), 0);
@@ -299,9 +326,9 @@ function CustomersPage() {
         if (filter === "active") return !c.frozen;
         if (filter === "debtors") return m.balance > 0;
         if (filter === "outsideBook") return !String(c.paperLedgerNumber ?? "").trim();
-        if (filter === "overdue") return m.worstLate > 1;
+        if (filter === "overdue") return overdueById.has(c.id);
         if (filter === "frozen") return !!c.frozen;
-        if (filter === "bajah") return c.status === "defaulter" || m.worstLate > 30;
+        if (filter === "bajah") return c.status === "defaulter" || Math.max(m.worstLate, overdueById.get(c.id)?.daysLate ?? 0) > 30;
         if (filter === "settled") return m.balance <= 0;
         return true;
       })
@@ -340,7 +367,7 @@ function CustomersPage() {
       }
       return a.c.name.localeCompare(b.c.name, "ar") * dir;
     });
-  }, [enriched, q, customerBookNumber, filter, dueDayFilter, sortKey, sortDir]);
+  }, [enriched, q, customerBookNumber, filter, dueDayFilter, sortKey, sortDir, overdueById]);
 
   const hasActiveFilters = q.trim().length > 0 || customerBookNumber.trim().length > 0 || filter !== "debtors" || dueDayFilter !== "all";
   const clearFilters = () => {
@@ -416,7 +443,7 @@ function CustomersPage() {
       "المديونية المتبقية (ج.م)": m.balance,
       "يوم القسط الشهري": c.customerType === "installment" ? `يوم ${c.dueDay}` : "—",
       "سقف المديونية (ج.م)": c.creditLimit > 0 ? c.creditLimit : "بدون حد",
-      "أقصى تأخير (أيام)": m.worstLate > 0 ? m.worstLate : 0,
+      "أقصى تأخير (أيام)": Math.max(m.worstLate, overdueById.get(c.id)?.daysLate ?? 0),
       "حالة الحساب": c.frozen ? "مجمد" : "نشط",
       "تاريخ الانضمام": isoToDDMMYYYY(c.joiningDate),
       "ملاحظات": c.notes || "—",
@@ -470,8 +497,9 @@ function CustomersPage() {
       day: "numeric",
     });
     const rows = list
-      .map(
-        ({ c, m }, i) => `
+      .map(({ c, m }, i) => {
+        const late = Math.max(m.worstLate, overdueById.get(c.id)?.daysLate ?? 0);
+        return `
       <tr>
         <td>${i + 1}</td>
         <td>${escapeHtml(c.name)}</td>
@@ -480,9 +508,9 @@ function CustomersPage() {
         <td class="num">${fmt(m.totalCharged)}</td>
         <td class="num ok">${fmt(m.totalPaid)}</td>
         <td class="num ${m.balance > 0 ? "due" : ""}">${fmt(m.balance)}</td>
-        <td>${m.worstLate > 0 ? `<span class="tag purchase">${m.worstLate} يوم</span>` : "—"}</td>
-      </tr>`,
-      )
+        <td>${late > 0 ? `<span class="tag purchase">${late} يوم</span>` : "—"}</td>
+      </tr>`;
+      })
       .join("");
     const totalDue = list.reduce((s, x) => s + Math.max(0, x.m.balance), 0);
     const totalCharged = list.reduce((s, x) => s + x.m.totalCharged, 0);
@@ -622,6 +650,7 @@ function CustomersPage() {
             value={counts.overdue}
             tone="danger"
             format={(n) => String(Math.round(n))}
+            sub={counts.overdueAmount > 0 ? `${fmt(counts.overdueAmount)} ج.م متأخر` : "أقساط متجاوزة الموعد"}
             masked={privacy}
           />
         </Reveal>
@@ -730,7 +759,7 @@ function CustomersPage() {
             <FilterChips
               value={filter}
               onChange={setFilter}
-              options={FILTERS.filter((item) => item.value === "all" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
+              options={FILTERS.filter((item) => item.value === "all" || item.value === "overdue" || counts[item.value] > 0 || filter === item.value).map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
               className="flex-wrap"
             />
           </div>
@@ -790,9 +819,11 @@ function CustomersPage() {
           >
             <div className="flex flex-col gap-3 pl-1">
               {list.map(({ c, m }, idx) => {
-                const overdue7 = m.worstLate > 7;
-                const lateLabel = m.worstLate > 0 ? `متأخر ${m.worstLate} يوم` : null;
-                const message = aiScript(c, m.balance, m.worstLate);
+                const od = overdueById.get(c.id);
+                const lateDays = Math.max(m.worstLate, od?.daysLate ?? 0);
+                const overdue7 = lateDays > 7;
+                const lateLabel = lateDays > 0 ? `متأخر ${lateDays} يوم` : null;
+                const message = aiScript(c, m.balance, lateDays);
                 const waPhone = c.phone.replace(/^0/, "20");
                 const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
                 const overLimit = c.creditLimit > 0 && m.balance >= c.creditLimit;
