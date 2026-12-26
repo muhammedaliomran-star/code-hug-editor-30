@@ -468,8 +468,8 @@ export default function PaymentsPage() {
       }
       setIsDialogOpen(false);
       setEditingVoucher(null);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "حدث خطأ أثناء التسجيل");
+    } catch (error: any) {
+      toast.error(error?.message || "حدث خطأ أثناء التسجيل");
     } finally {
       setIsSaving(false);
     }
