@@ -81,6 +81,7 @@ import {
   MoreHorizontal,
   MoreVertical,
   RotateCcw,
+  CheckCircle2,
 } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
 import { FilterChips } from "@/components/FilterChips";
@@ -183,6 +184,27 @@ function CustomersPage() {
   const [permanentDeletePin, setPermanentDeletePin] = useState("");
   const [permanentDeleteBusy, setPermanentDeleteBusy] = useState(false);
   const [settlementFor, setSettlementFor] = useState<{ customer: Customer; balance: number } | null>(null);
+  const [markPaidBusyId, setMarkPaidBusyId] = useState<string | null>(null);
+
+  // تعليم العميل كـ «مسدّد» بإعفاء من المديونية بدون أي حركة في الخزينة.
+  async function markCustomerPaid(customerId: string, balance: number) {
+    if (markPaidBusyId || balance <= 0) return;
+    setMarkPaidBusyId(customerId);
+    try {
+      await db.applyCustomerBalanceAdjustment({
+        customerId,
+        amount: balance,
+        kind: "write_off",
+        reason: "سداد يدوي من قبل المستخدم",
+        notes: "تم السداد من خارج النظام",
+      });
+      toast.success("تم تسوية مديونية العميل بدون تأثير على الخزينة");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تسوية مديونية العميل");
+    } finally {
+      setMarkPaidBusyId(null);
+    }
+  }
 
   // العملاء المتأخرون فعليًا حسب جدول الأقساط (RPC get_overdue_customers).
   // لو الـ RPC مش متاح (migration لسه مش مطبّق) بنرجع للمعيار القديم worstLate.
@@ -962,25 +984,23 @@ function CustomersPage() {
                               {lateLabel}
                             </span>
                           )}
-                          {/* زرマーク完済: Mark customer as paid */}
-                          {m.balance > 0 && m.status !== 'neutral' && (
+                          {/* زر «تم السداد»: إعفاء من المديونية بدون حركة خزينة */}
+                          {m.balance > 0 && (
                             <Button
+                              type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() =>
-                                db.apply_customer_balance_adjustment(
-                                  c.id,
-                                  m.balance,
-                                  'write_off',
-                                  'سداد يدوي من قبل المستخدم',
-                                  'تم السداد من خارج النظام'
-                                )
-                              }
-                              disabled={m.status === 'neutral'}
-                              className="ml-2"
+                              title="تعليم كمسدّد بدون تأثير على الخزينة"
+                              aria-label="تعليم كمسدّد بدون تأثير على الخزينة"
+                              disabled={markPaidBusyId !== null}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void markCustomerPaid(c.id, m.balance);
+                              }}
+                              className="h-6 gap-1 rounded-full border-success/30 bg-success/10 px-2 text-[10px] font-bold text-success hover:bg-success/20"
                             >
-                              <CheckCircle className="w-3 h-3" />
-                              マーク完済
+                              <CheckCircle2 className="h-3 w-3" />
+                              تم السداد
                             </Button>
                           )}
                           {overLimit && (
