@@ -108,11 +108,29 @@ export default function PaymentsPage() {
   // الفاتورة الفورية المدفوعة هي حركة قبض فعلية في الخزينة، حتى لو لم تُنشأ لها
   // payment_voucher منفصلة. نعرضها هنا افتراضيًا فقط حتى لا نسجل المبلغ مرتين.
   const instantSaleVouchers = useMemo<DisplayPaymentVoucher[]>(() => {
-    const linkedInvoiceNumbers = new Set(
-      paymentVouchers
-        .filter((voucher) => voucher.invoiceNumber !== null && voucher.invoiceNumber !== undefined)
-        .map((voucher) => String(voucher.invoiceNumber)),
-    );
+    const normalizeInvoiceNo = (value: string | number | null | undefined) =>
+      value == null ? "" : String(value).trim().replace(/^#/, "");
+
+    const linkedInvoiceIds = new Set<string>();
+    const linkedInvoiceNumbers = new Set<string>();
+    const paymentById = new Map(payments.map((payment) => [payment.id, payment]));
+
+    for (const voucher of paymentVouchers) {
+      if (voucher.status === "voided") continue;
+      if (voucher.invoiceId) linkedInvoiceIds.add(voucher.invoiceId);
+      if (voucher.paymentId) {
+        const linkedPayment = paymentById.get(voucher.paymentId);
+        if (linkedPayment?.invoiceId) linkedInvoiceIds.add(linkedPayment.invoiceId);
+      }
+      const normalizedNo = normalizeInvoiceNo(voucher.invoiceNumber);
+      if (normalizedNo) linkedInvoiceNumbers.add(normalizedNo);
+    }
+
+    for (const payment of payments) {
+      if (!payment.voided && payment.invoiceId) {
+        linkedInvoiceIds.add(payment.invoiceId);
+      }
+    }
 
     return invoices
       .filter((invoice) => {
@@ -120,7 +138,9 @@ export default function PaymentsPage() {
         const isActive = !invoice.deleted && !invoice.archived && invoice.status !== "cancelled";
         const isInstant = invoice.monthlyInstallment <= 0 && invoice.total > 0 && invoice.paid >= invoice.total - 0.01;
         const invoiceNo = String(invoiceNumber(invoices, invoice.id));
-        const alreadyDisplayed = linkedInvoiceNumbers.has(invoiceNo);
+        const alreadyDisplayed =
+          linkedInvoiceIds.has(invoice.id) ||
+          linkedInvoiceNumbers.has(normalizeInvoiceNo(invoiceNo));
         if (!isActive || !isInstant || alreadyDisplayed) return false;
 
         const customer = customers.find((item) => item.id === invoice.customerId);
@@ -165,7 +185,7 @@ export default function PaymentsPage() {
           sourceInvoiceId: invoice.id,
         };
       });
-  }, [invoices, paymentVouchers, customers, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter]);
+  }, [invoices, paymentVouchers, payments, customers, search, typeFilter, paymentMethodFilter, accountFilter, statusFilter, dateFilter]);
 
   // Older invoice payments were written to `payments` without a linked
   // payment voucher. Include them as read-only receipt rows until they are
@@ -782,7 +802,20 @@ export default function PaymentsPage() {
                           </span>
                           <span className="text-[11px]">إنشاء: {format(new Date(voucher.createdAt), "dd/MM/yyyy hh:mm a", { locale: ar })}</span>
                           <span className={cn("text-[10px] font-bold", voucher.paymentId || voucher.invoiceId || isInstantSale ? "text-primary" : "text-muted-foreground")}>
-                            {voucher.paymentId || voucher.invoiceId || isInstantSale ? `فاتورة #${voucher.invoiceNumber || "غير محدد"}` : "سند مستقل"}
+                            {(() => {
+                              const linkedInvId =
+                                voucher.invoiceId ||
+                                (voucher.paymentId ? payments.find((p) => p.id === voucher.paymentId)?.invoiceId ?? null : null);
+                              const resolvedNo =
+                                voucher.invoiceNumber != null && String(voucher.invoiceNumber).trim() !== ""
+                                  ? String(voucher.invoiceNumber).replace(/^#/, "")
+                                  : linkedInvId
+                                    ? String(invoiceNumber(invoices, linkedInvId)).replace(/^#/, "")
+                                    : null;
+                              return voucher.paymentId || voucher.invoiceId || isInstantSale
+                                ? `فاتورة #${resolvedNo || "غير محدد"}`
+                                : "سند مستقل";
+                            })()}
                           </span>
                           <span className="flex items-center gap-1 truncate max-w-[200px]">
                             <Receipt className="h-3 w-3" />
