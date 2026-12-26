@@ -186,19 +186,38 @@ function CustomersPage() {
   const [settlementFor, setSettlementFor] = useState<{ customer: Customer; balance: number } | null>(null);
   const [markPaidBusyId, setMarkPaidBusyId] = useState<string | null>(null);
 
+  // الرجوع في تسوية سابقة: يُعاد المبلغ إلى مديونية العميل بدون حركة خزينة.
+  async function undoSettlement(adjustmentId: string) {
+    if (markPaidBusyId) return;
+    setMarkPaidBusyId(adjustmentId);
+    try {
+      await db.voidCustomerBalanceAdjustment(adjustmentId);
+      toast.success("تم الرجوع في التسوية وإعادة المبلغ إلى مديونية العميل");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر الرجوع في التسوية");
+    } finally {
+      setMarkPaidBusyId(null);
+    }
+  }
+
   // تعليم العميل كـ «مسدّد» بإعفاء من المديونية بدون أي حركة في الخزينة.
   async function markCustomerPaid(customerId: string, balance: number) {
     if (markPaidBusyId || balance <= 0) return;
     setMarkPaidBusyId(customerId);
     try {
-      await db.applyCustomerBalanceAdjustment({
+      const result = await db.applyCustomerBalanceAdjustment({
         customerId,
         amount: balance,
         kind: "write_off",
         reason: "سداد يدوي من قبل المستخدم",
         notes: "تم السداد من خارج النظام",
       });
-      toast.success("تم تسوية مديونية العميل بدون تأثير على الخزينة");
+      toast.success("تم تسوية مديونية العميل بدون تأثير على الخزينة", {
+        duration: 12000,
+        action: result.adjustmentId
+          ? { label: "تراجع", onClick: () => void undoSettlement(result.adjustmentId) }
+          : undefined,
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر تسوية مديونية العميل");
     } finally {
@@ -1003,6 +1022,22 @@ function CustomersPage() {
                               تم السداد
                             </Button>
                           )}
+                          {m.balance <= 0.01 && (c.balanceAdjustment ?? 0) > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              title="عرض التسويات السابقة والرجوع فيها"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSettlementFor({ customer: c, balance: m.balance });
+                              }}
+                              className="h-6 gap-1 rounded-full border-warning/30 bg-warning/10 px-2 text-[10px] font-bold text-warning hover:bg-warning/20"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              تراجع عن التسوية
+                            </Button>
+                          )}
                           {overLimit && (
                             <TooltipProvider>
                               <Tooltip>
@@ -1069,9 +1104,10 @@ function CustomersPage() {
                             >
                               <FilePlus2 className="me-2 h-4 w-4 text-primary" /> إنشاء فاتورة
                             </DropdownMenuItem>
-                            {m.balance > 0.01 && !c.archived && (
+                            {!c.archived && (
                               <DropdownMenuItem onClick={() => setSettlementFor({ customer: c, balance: m.balance })}>
-                                <Wallet className="me-2 h-4 w-4 text-warning" /> تسوية/خصم من الحساب
+                                <Wallet className="me-2 h-4 w-4 text-warning" />
+                                {m.balance > 0.01 ? "تسوية/خصم من الحساب" : "التسويات السابقة / الرجوع فيها"}
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem asChild>
