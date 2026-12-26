@@ -174,59 +174,58 @@ export function QuickPayCustomerDialog({
             amount: payAmt,
             paidDate: paymentDate,
             paymentMethod: voucherPaymentMethod,
-            notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
+            description: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
           });
           recordedAmount += payAmt;
         }
-      } else if (openInvoices.length > 0) {
-        // Auto distribute across oldest unpaid invoices
-        for (const inv of openInvoices) {
+      } else if (openInvoices.length > 0 || legacyInstallments.length > 0) {
+        // توزيع «الأقدم أولاً» بين الفواتير والأقساط القديمة معًا:
+        // أي فلوس دخلت تنزل على أقدم استحقاق مفتوح (فاتورة أو قسط قديم)
+        // حتى لا تذهب الفاتورة الأحدث وتُترك الأقدم متأخرة رغم دخول الفلوس.
+        const parseTime = (value?: string | null) => {
+          const t = value ? new Date(value).getTime() : NaN;
+          return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+        };
+        const targets = [
+          ...openInvoices.map((inv) => ({
+            kind: "invoice" as const,
+            id: inv.id,
+            due: parseTime(inv.firstDueDate || inv.createdAt),
+            remaining: Math.max(0, inv.total - inv.paid),
+          })),
+          ...legacyInstallments.map((row) => ({
+            kind: "legacy" as const,
+            id: row.id as string,
+            due: parseTime(row.dueDate),
+            remaining: Math.max(0, Number(row.remainingAmount) || 0),
+          })),
+        ]
+          .filter((t) => t.remaining > 0)
+          .sort((a, b) => a.due - b.due);
+
+        for (const target of targets) {
           if (remainingToAllocate <= 0) break;
-          const invRem = Math.max(0, inv.total - inv.paid);
-          if (invRem > 0) {
-            const payAmt = Math.min(remainingToAllocate, invRem);
+          const payAmt = Math.min(remainingToAllocate, target.remaining);
+          if (payAmt <= 0) continue;
+          if (target.kind === "invoice") {
             await db.recordInvoicePaymentWithVoucher({
-              invoiceId: inv.id,
+              invoiceId: target.id,
               customerId: customer.id,
               amount: payAmt,
               paidAt,
               paymentMethod: voucherPaymentMethod,
               description: notes || `تحصيل دفعة - كود العميل ${getCustomerCode(customer)}`,
             });
-            remainingToAllocate -= payAmt;
-            recordedAmount += payAmt;
-          }
-        }
-        if (remainingToAllocate > 0) {
-          for (const installment of legacyInstallments) {
-            if (remainingToAllocate <= 0) break;
-            const payAmt = Math.min(remainingToAllocate, installment.remainingAmount);
-            if (payAmt <= 0) continue;
+          } else {
             await db.recordLegacyInstallmentPaymentWithVoucher({
-              installmentId: installment.id,
+              installmentId: target.id,
               customerId: customer.id,
               amount: payAmt,
               paidDate: paymentDate,
               paymentMethod: voucherPaymentMethod,
-              notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
+              description: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
             });
-            remainingToAllocate -= payAmt;
-            recordedAmount += payAmt;
           }
-        }
-      } else if (legacyInstallments.length > 0) {
-        for (const installment of legacyInstallments) {
-          if (remainingToAllocate <= 0) break;
-          const payAmt = Math.min(remainingToAllocate, installment.remainingAmount);
-          if (payAmt <= 0) continue;
-          await db.recordLegacyInstallmentPaymentWithVoucher({
-            installmentId: installment.id,
-            customerId: customer.id,
-            amount: payAmt,
-            paidDate: paymentDate,
-            paymentMethod: voucherPaymentMethod,
-            notes: notes || `سداد قسط قديم · وقت السداد ${paymentTime}`,
-          });
           remainingToAllocate -= payAmt;
           recordedAmount += payAmt;
         }

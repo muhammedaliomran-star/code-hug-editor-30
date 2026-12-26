@@ -45,10 +45,32 @@ export function customerBalance(invoices: Invoice[], customerId: string, opening
 
 export function daysLate(inv: Invoice) {
   if (inv.paid >= inv.total) return 0;
+
+  const credit = Math.max(0, inv.total - inv.downPayment);
+  const paidPool = Math.max(0, inv.paid - inv.downPayment);
+  // المدفوع غطّى كله (بما فيها المقدم) = صفر تأخير
+  if (paidPool >= credit) return 0;
+
+  const base = new Date(inv.firstDueDate);
+  if (Number.isNaN(base.getTime())) return 0;
+
+  let due: Date;
+  if (inv.monthlyInstallment > 0 && credit > 0) {
+    // فاتورة قسطية: نحسب «أول قسط غير مغطى بالدفع» — نفس منطق
+    // calculateInstallmentSchedule والـRPC get_overdue_customers،
+    // فلا يظهر العميل متأخرًا وهو دفع القسط المستحق فعلًا.
+    const covered = Math.floor(paidPool / inv.monthlyInstallment);
+    const month = base.getMonth() + covered;
+    // لو يوم الأساس 31 نأخذه آخر يوم في الشهر (نفس date + interval في Postgres)
+    const lastDay = new Date(base.getFullYear(), month + 1, 0).getDate();
+    due = new Date(base.getFullYear(), month, Math.min(base.getDate(), lastDay));
+  } else {
+    // فاتورة مستحقة دفعة واحدة: التأخير من أول استحقاق
+    due = base;
+  }
+
   // دورة الاستحقاق من 15 إلى 15: الاستحقاق الفعلي يوم 15 من شهر التاريخ المسجّل،
   // مهما كان يومه (استحقاق 19/12 يبدأ التأخير منه بعد 15/12 ويُحسب من 15/12).
-  const due = new Date(inv.firstDueDate);
-  if (Number.isNaN(due.getTime())) return 0;
   const cycleDue = new Date(due.getFullYear(), due.getMonth(), 15);
   const diff = Math.floor((Date.now() - cycleDue.getTime()) / 86400000);
   return diff > 0 ? diff : 0;
