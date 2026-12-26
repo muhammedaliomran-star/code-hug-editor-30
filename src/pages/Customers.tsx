@@ -962,6 +962,27 @@ function CustomersPage() {
                               {lateLabel}
                             </span>
                           )}
+                          {/* زرマーク完済: Mark customer as paid */}
+                          {m.balance > 0 && m.status !== 'neutral' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                db.apply_customer_balance_adjustment(
+                                  c.id,
+                                  m.balance,
+                                  'write_off',
+                                  'سداد يدوي من قبل المستخدم',
+                                  'تم السداد من خارج النظام'
+                                )
+                              }
+                              disabled={m.status === 'neutral'}
+                              className="ml-2"
+                            >
+                              <CheckCircle className="w-3 h-3" />
+                              マーク完済
+                            </Button>
+                          )}
                           {overLimit && (
                             <TooltipProvider>
                               <Tooltip>
